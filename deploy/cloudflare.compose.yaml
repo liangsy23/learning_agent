@@ -1,0 +1,25 @@
+# The dedicated remote-managed tunnel routes learn.lsyuan.bond to http://web:8080.
+services:
+  db:
+    restart: unless-stopped
+  backend:
+    restart: unless-stopped
+    ports: !reset []
+    environment:
+      COOKIE_SECURE: "true"
+  web:
+    restart: unless-stopped
+    ports: !reset []
+  tunnel:
+    image: cloudflare/cloudflared@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run", "--token-file", "/run/secrets/learning_tunnel"]
+    depends_on:
+      web: {condition: service_started}
+    networks: [clients]
+    secrets: [learning_tunnel]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+secrets:
+  learning_tunnel:
+    environment: LEARNING_TUNNEL_TOKEN
