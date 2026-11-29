@@ -1,0 +1,86 @@
+"""Acceptance tests against a live backend. Accounts are created in a disposable test DB."""
+
+import os
+import secrets
+from uuid import uuid4
+
+import httpx
+import pytest
+from learning.auth import hasher
+from learning.db import User, sessions
+
+
+@pytest.fixture
+def accounts():
+    names = ["test-" + uuid4().hex[:12] for _ in range(2)]
+    password = secrets.token_urlsafe(20)
+    with sessions.begin() as db:
+        db.add_all(User(name=n, password_hash=hasher.hash(password)) for n in names)
+    return names, password
+
+
+@pytest.fixture
+def client():
+    with httpx.Client(
+        base_url=os.getenv("TEST_BACKEND", "http://127.0.0.1:8010"),
+        headers={"X-Learning-Client": "1"},
+        trust_env=False,
+    ) as client:
+        yield client
+
+
+def test_user_and_files(accounts, client):
+    names, password = accounts
+    assert client.get("/api/me").status_code == 401
+    assert (
+        client.post(
+            "/api/login", json={"name": names[0], "password": "bad"}
+        ).status_code
+        == 401
+    )
+    login = client.post("/api/login", json={"name": names[0], "password": password})
+    assert login.status_code == 200 and "HttpOnly" in login.headers["set-cookie"]
+    assert client.get("/api/me").json()["name"] == names[0]
+    content = b"\x00phase1\xff"
+    uploaded = client.post("/api/files", params={"name": "讲义.bin"}, content=content)
+    assert uploaded.status_code == 201
+    path = "/api/files/" + uploaded.json()["id"]
+    assert client.get(path).content == content
+    mobile = client.post(
+        "/api/login?mobile=true", json={"name": names[0], "password": password}
+    ).json()["token"]
+    assert client.post("/api/logout").status_code == 204
+    assert client.get(path).status_code == 401
+    client.headers["Authorization"] = "Bearer " + mobile
+    assert client.get(path).content == content
+    assert client.get("/internal/runtime/probe").status_code == 403
+    assert client.post("/api/logout").status_code == 204
+    assert client.get(path).status_code == 401
+    del client.headers["Authorization"]
+    client.post(
+        "/api/login", json={"name": names[1], "password": password}
+    ).raise_for_status()
+    assert client.get(path).status_code == 404 and client.get("/api/files").json() == []
+    assert client.get("/api/integrations/workspace/notebooks").status_code == 503
+    assert client.post("/api/integrations/agent/tasks").status_code == 503
+    assert client.get("/internal/runtime/probe").status_code == 401
+
+
+def test_invalid_upload_and_request(accounts, client):
+    names, password = accounts
+    client.post(
+        "/api/login", json={"name": names[0], "password": password}
+    ).raise_for_status()
+    assert (
+        client.post(
+            "/api/files?name=large.bin", content=b"x" * (16 * 1024 * 1024 + 1)
+        ).status_code
+        == 413
+    )
+    assert (
+        client.post("/api/files", params={"name": "a/b"}, content=b"no").status_code
+        == 422
+    )
+    del client.headers["X-Learning-Client"]
+    assert client.post("/api/files?name=example", content=b"x").status_code == 403
+    assert client.get("/api/files").json() == []

@@ -1,0 +1,87 @@
+# Learning Agent · Phase 1
+
+Android 和 Web 通过 Learning Backend 共用账号与文件。Backend 负责身份、授权、服务绑定和持久化。QwenPaw 负责执行 Agent 任务，DeepTutor 提供独立工作空间。本阶段可用笔记本创建和回读来验证 DeepTutor 连接。
+
+## 启动 Backend 和 Web
+
+需要 Docker Engine、支持 BuildKit 的 Docker Compose v2 和 OpenSSL。从仓库根目录运行以下命令。首次执行会创建本机开发配置。
+
+```sh
+cp .env.example .env
+chmod 600 .env
+sed -i "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" .env
+docker compose up -d --build
+curl --fail http://127.0.0.1:8010/health/ready
+docker compose exec backend python -m learning.admin create-user alice
+```
+
+在提示符输入至少 10 个字符的密码，保存返回的用户 UUID。用该账号登录 `http://127.0.0.1:8080`。Web 和 Backend 默认仅绑定宿主机回环地址。开发环境通过 HTTP 访问时使用示例中的 `COOKIE_SECURE=false`。团队部署使用 HTTPS 反向代理并设置 `COOKIE_SECURE=true`。发布给客户端的入口只需代理 Web 的 `/` 和 `/api/`。
+
+PostgreSQL 16 保存用户、会话摘要、文件元数据和外部服务绑定，文件内容写入独立的 Docker 卷。Backend 启动时运行 Alembic 迁移。命名卷在 `docker compose stop` 和 `docker compose down` 后保留。备份时需同时保留数据库和文件卷。日志可用 `docker compose logs backend` 查看，客户端可用响应头 `X-Request-ID` 对应请求。
+
+## Android
+
+需要 JDK 17、Android SDK Platform 35、Android SDK Build Tools 和 API 26 以上模拟器或设备。设置 `ANDROID_HOME`，或通过 Android Studio 打开 `apps/android`。命令行方式如下。
+
+```sh
+cd apps/android
+./gradlew :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -n dev.learning.agent/.MainActivity
+```
+
+Android 模拟器默认 Backend 地址是 `http://10.0.2.2:8010`。模拟器没有虚拟网络路由或使用 USB 真机时，可运行 `adb reverse tcp:8010 tcp:8010` 并在登录页填写 `http://127.0.0.1:8010`。同一账号可以查看 Web 上传的文件，点击文件可用系统文件选择器保存副本。Android 的 Bearer 凭据仅保存在进程内存，关闭进程后需要重新登录。明文 HTTP 仅在 debug 构建开启。
+
+## 接入独立的 QwenPaw 和 DeepTutor
+
+下面的 Compose 覆盖文件服务于一个指定账号。其他账号仍可使用核心服务，要使用集成能力，需要各自独立的上游实例、地址、存储和回调密钥。客户端只访问 Backend。上游容器没有发布宿主机端口，也没有 Backend 数据库凭据。
+
+1. 把两个上游仓库克隆到同一个父目录，并检出已验证版本。构建上下文使用独立检出目录。
+
+   ```sh
+   mkdir -p ../integration-upstream
+   git clone https://github.com/HKUDS/DeepTutor ../integration-upstream/DeepTutor
+   git -C ../integration-upstream/DeepTutor checkout --detach 122cd9846e692fe8e5637815a626e906d4f7dc9c
+   git clone https://github.com/agentscope-ai/QwenPaw ../integration-upstream/QwenPaw
+   git -C ../integration-upstream/QwenPaw checkout --detach 0853f0cad2ad76e7b96bb87ec9afe4e2a77e727b
+   ```
+
+2. 在 `.env` 中，将 `UPSTREAM_DIR` 设为该父目录的绝对路径，`DEPLOY_DIR` 设为本仓库 `deploy` 的绝对路径。将 `LEARNING_SUBJECT` 设为创建账号时输出的 UUID，将 `TOOL_TICKET` 设为本实例专用的随机密钥，可通过 `openssl rand -hex 32` 生成。
+
+3. 启动服务、绑定账号，并在 QwenPaw 中安装本项目的探测工具。绑定命令会提示输入同一份 `TOOL_TICKET`。
+
+   ```sh
+   stack() { docker compose -f compose.yaml -f deploy/upstreams.compose.yaml "$@"; }
+   stack up -d --build qwenpaw deeptutor
+   stack exec backend python -m learning.admin bind alice http://qwenpaw:8088 http://deeptutor:8001
+   stack exec qwenpaw python -c "import httpx; r=httpx.post('http://127.0.0.1:8088/api/plugins/install',json={'source':'/opt/foundation-probe'},timeout=60); r.raise_for_status(); print(r.json()['status'])"
+   ```
+
+   待 QwenPaw 启动后执行安装，预期状态为 `active`。用 `stack logs qwenpaw deeptutor` 查看服务启动进度。模型供应商可在 `stack exec qwenpaw python -m qwenpaw --host 127.0.0.1 --port 8088 models config` 中配置和选择。调用任务和流式接口需要支持工具调用的模型。DeepTutor 笔记本验证无需模型密钥。
+
+4. 账号登录后可使用以下 Backend 端点。除 GET 外的客户端 API 请求需要 `X-Learning-Client: 1`，Web 使用同源 HttpOnly Cookie，Android 使用 `Authorization: Bearer …`。
+
+   | 操作 | 请求 |
+   | --- | --- |
+   | 创建连接验证笔记本、读取列表 | `POST /api/integrations/workspace/notebooks`、`GET /api/integrations/workspace/notebooks` |
+   | 发起固定探测任务、查询结果 | `POST /api/integrations/agent/tasks`、`GET /api/integrations/agent/tasks/{task_id}` |
+   | 实时接收 SSE | `POST /api/integrations/agent/stream` |
+   | 工具访问 Backend | QwenPaw 插件携带专用票据访问 `GET /internal/runtime/probe`，返回绑定用户 UUID 和当次请求回执 |
+
+未绑定账号访问集成端点会收到 503。任务和笔记本请求只发往管理员为当前账号登记的实例。账号密码使用 Argon2，服务票据与会话凭据分别校验。每份文件按所有者鉴权，最大 16 MiB。文件上传采用原始请求体，文件名由 `POST /api/files?name=...` 的查询参数提供，文件列表和下载分别使用 `GET /api/files`、`GET /api/files/{id}`。
+
+## 开发与测试
+
+| 目录 | 内容 |
+| --- | --- |
+| `services/backend/` | FastAPI、SQLAlchemy、Alembic、账号管理 CLI 和 HTTP 验收测试 |
+| `apps/android/` | Kotlin、Jetpack Compose、OkHttp |
+| `apps/web/` | React、TypeScript、Vite，部署使用 Nginx 同源转发 |
+| `integrations/qwenpaw/` | 自定义工具及插件清单 |
+| `deploy/` | 独立服务镜像、Compose 覆盖文件、浏览器和集成验证脚本 |
+
+Web 热更新用 Node.js 22，在 `apps/web` 执行 `npm ci && npm run dev`，默认向本机 8010 端口转发 API，可用 `BACKEND_ORIGIN` 覆盖。Backend 原生开发用 Python 3.12，在 `services/backend` 安装 `requirements.txt`，设置 `DATABASE_URL`（postgresql+psycopg 连接串）、`FILE_ROOT` 和本地 HTTP 所需的 `COOKIE_SECURE=false`，随后执行 `alembic upgrade head` 和 `uvicorn learning.main:app --port 8010 --no-access-log`。
+
+含企业代理的构建环境可将 `BUILD_CA_FILE` 指向可信 PEM 证书包，在 Compose 命令中追加 `-f deploy/build-ca.compose.yaml`。构建上游时同时追加 `-f deploy/upstreams-ca.compose.yaml`。证书以 BuildKit secret 提供。
+
+见 [Phase 1 验证记录](docs/phase1-validation.md)。

@@ -1,0 +1,3 @@
+services:
+  deeptutor: {build: {secrets: [build_ca]}}
+  qwenpaw: {build: {secrets: [build_ca]}}

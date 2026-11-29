@@ -1,0 +1,7 @@
+# Optional when the build environment has an enterprise TLS trust bundle.
+services:
+  backend: {build: {secrets: [build_ca]}}
+  web: {build: {secrets: [build_ca]}}
+secrets:
+  build_ca:
+    file: ${BUILD_CA_FILE:-/etc/ssl/certs/ca-certificates.crt}

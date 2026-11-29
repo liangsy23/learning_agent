@@ -1,0 +1,31 @@
+# Add to the root compose file for ONE explicitly provisioned account.
+services:
+  deeptutor:
+    build:
+      context: ${UPSTREAM_DIR:-/workspace/integration-upstream}/DeepTutor
+      dockerfile: ${DEPLOY_DIR:?absolute path to deploy}/deeptutor.Dockerfile
+    environment:
+      DEEPTUTOR_HOME: /runtime
+    volumes: [dt-home:/runtime]
+    networks: [integrations]
+  qwenpaw:
+    build:
+      context: ${UPSTREAM_DIR:-/workspace/integration-upstream}/QwenPaw
+      dockerfile: ${DEPLOY_DIR}/qwenpaw.Dockerfile
+      additional_contexts:
+        foundation_plugin: ./integrations/qwenpaw
+    environment:
+      LEARNING_SUBJECT: ${LEARNING_SUBJECT:?create an account first}
+      TOOL_TICKET: ${TOOL_TICKET:?set TOOL_TICKET}
+      LEARNING_BACKEND: http://backend:8010
+      QWENPAW_WORKING_DIR: /runtime/work
+      QWENPAW_SECRET_DIR: /runtime/secret
+      QWENPAW_BACKUP_DIR: /runtime/backups
+      QWENPAW_DEPENDENCY_STATE_DIR: /runtime/dependencies
+      QWENPAW_RUNNING_IN_CONTAINER: "true"
+    volumes:
+      - qp-home:/runtime
+    networks: [integrations]
+volumes:
+  dt-home: {}
+  qp-home: {}
