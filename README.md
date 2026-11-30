@@ -33,6 +33,8 @@ PostgreSQL 16 保存用户、会话摘要、文件元数据和外部服务绑定
 
 4. 公网检查应覆盖 HTTP 到 HTTPS 的跳转、证书有效性、首页及未登录访问 `/api/me` 返回 401。通过 Backend 管理命令创建验证账号，设置 `WEB_ORIGIN=https://learn.lsyuan.bond`，按[浏览器验证说明](docs/phase1-validation.md)执行登录、文件上传、下载和退出。
 
+Codex 临时演示的启动、备份和恢复步骤见[演示源站恢复说明](docs/demo-recovery.md)。
+
 ## Android
 
 需要 JDK 17、Android SDK Platform 35、Android SDK Build Tools 和 API 26 以上模拟器或设备。设置 `ANDROID_HOME`，或通过 Android Studio 打开 `apps/android`。命令行方式如下。
