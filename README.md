@@ -10,20 +10,40 @@ Web 和 Android 提供「学习助手」入口，支持接续同一段对话并�
 
 个人工作空间可以从课堂建议定位到录音和课件，跨端编辑笔记与批注，并开展基于出处的练习、讨论和知识梳理。[Phase 5 部署与验证](docs/phase5-workspace.md)
 
-## 启动 Backend 和 Web
+## Windows 本地开发
 
-需要 Docker Engine、支持 BuildKit 的 Docker Compose v2 和 OpenSSL。从仓库根目录运行以下命令。首次执行会创建本机开发配置。
+1. 安装 Git 和带 Linux 引擎的 [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/)，打开 Docker Desktop 并等引擎启动。
+2. 克隆仓库，双击根目录的 `start-dev.cmd`。首次运行可以输入私下收到的 `team-api.env` 文件路径，或直接回车先体验登录、课表和文件功能。按提示创建本机账号。
+3. 用脚本打印的 Web 地址和本机账号登录。再次启动会复用 `.env`、账号和 Docker 数据卷。宿主机只运行批处理和 PowerShell，Python 随容器提供。
+
+团队配置可参照 [team-api.env.example](deploy/team-api.env.example) 填写并私下发放。导入时脚本只读取两家供应商相关字段。DeepSeek 可启用 QwenPaw 和 DeepTutor 的模型配置，课堂转写和分析需要同时提供 DeepSeek 和火山引擎的配置。密钥保存在本地忽略的 `.env` 中。把填好的团队配置放在仓库之外。
+
+在仓库目录的 PowerShell 中也可运行以下命令。将示例地址换成 `ipconfig` 显示的当前 Wi-Fi IPv4。
+
+```powershell
+.\start-dev.cmd -ApiConfig 'C:\private\team-api.env'
+.\start-dev.cmd -LanAddress 192.168.1.20
+.\start-dev.cmd -Verify
+```
+
+`-Verify` 使用合成语音检查配置好的转写接口，并用一次测试笔记本和 Agent 任务验证完整集成。它会调用真实 API 并产生测试数据，日常启动可以直接双击。Docker 拉取超时时，先检查 Docker Desktop 的网络或代理设置。已有本机 HTTP 构建代理时，可在 `.env` 设置 `LEARNING_DOCKER_PROXY`。
+
+需要手动部署或交给自己的 AI 协助时，按下方「手动启动 Backend 和 Web」「接入独立的 QwenPaw 和 DeepTutor」和 [课堂处理配置](docs/phase2-classroom.md) 顺序执行。验收时检查 Web 登录、手机 Wi-Fi 连接、DeepSeek 回复、火山引擎返回转写片段，以及两个上游服务的连通结果。使用已有数据卷时请保留原 Compose 项目名和数据库密码。
+
+## 手动启动 Backend 和 Web
+
+需要带 BuildKit 的 Docker Engine 和 Docker Compose。以下命令使用 Bash 和 OpenSSL，从仓库根目录运行。已有 `.env` 时直接执行 `docker compose`，沿用原有配置。
 
 ```sh
 cp .env.example .env
 chmod 600 .env
 sed -i "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" .env
-docker compose up -d --build
+docker compose up -d --build db backend advice-worker web
 curl --fail http://127.0.0.1:8010/health/ready
 docker compose exec backend python -m learning.admin create-user alice
 ```
 
-在提示符输入至少 10 个字符的密码，保存返回的用户 UUID。用该账号登录 `http://127.0.0.1:8080`。Web 和 Backend 默认仅绑定宿主机回环地址。开发环境通过 HTTP 访问时使用示例中的 `COOKIE_SECURE=false`。团队部署使用 HTTPS 反向代理并设置 `COOKIE_SECURE=true`。发布给客户端的入口只需代理 Web 的 `/` 和 `/api/`。
+在提示符输入至少 10 个字符的密码，保存返回的用户 UUID。用该账号登录 `http://127.0.0.1:8080`。Web 和 Backend 默认仅绑定宿主机回环地址。开发环境通过 HTTP 访问时使用示例中的 `COOKIE_SECURE=false`。团队部署使用 HTTPS 反向代理并设置 `COOKIE_SECURE=true`。发布给客户端的入口只需代理 Web 的 `/` 和 `/api/`。两家 API 配置好后，执行 `docker compose up -d classroom-worker` 启用课堂处理。
 
 PostgreSQL 16 保存用户、会话摘要、文件元数据和外部服务绑定，文件内容写入独立的 Docker 卷。Backend 启动时运行 Alembic 迁移。命名卷在 `docker compose stop` 和 `docker compose down` 后保留。备份时需同时保留数据库和文件卷。日志可用 `docker compose logs backend` 查看，客户端可用响应头 `X-Request-ID` 对应请求。
 
@@ -54,7 +74,15 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n dev.learning.agent/.MainActivity
 ```
 
-Android 模拟器默认 Backend 地址是 `http://10.0.2.2:8010`。模拟器没有虚拟网络路由或使用 USB 真机时，可运行 `adb reverse tcp:8010 tcp:8010` 并在登录页填写 `http://127.0.0.1:8010`。同一账号可以查看 Web 上传的文件，点击文件可用系统文件选择器保存副本。Android 的 Bearer 凭据仅保存在进程内存，关闭进程后需要重新登录。明文 HTTP 仅在 debug 构建开启。
+Android 模拟器默认 Backend 地址是 `http://10.0.2.2:8010`。模拟器没有虚拟网络路由或使用 USB 真机时，可运行 `adb reverse tcp:8010 tcp:8010` 并在登录页填写 `http://127.0.0.1:8010`。同一账号可以查看 Web 上传的文件，点击文件可用系统文件选择器保存副本。Android 使用 Android Keystore 保护本机保存的登录令牌，重新打开 App 时自动恢复会话。主动退出会在服务端撤销令牌。升级前的会话需要重新登录一次。明文 HTTP 仅在 debug 构建开启。
+
+### Android 真机局域网调试
+
+在可信的同一个局域网连接手机和电脑。在项目的 `.env` 中设置 `LAN_WEB_BIND_ADDRESS` 为电脑的局域网 IPv4 地址，再从仓库根目录运行：
+
+    docker compose -f compose.yaml -f deploy/lan.compose.yaml up -d --build --wait backend web
+
+如 Windows 防火墙拦截连接，在当前可信网络上允许局域网设备访问 Web 端口 8080。手机 App 的服务地址填写电脑局域网的 HTTP 地址和 Web 端口。访客网络或校园网的设备隔离可能阻断同一 Wi-Fi 下的设备互访。
 
 ## 接入独立的 QwenPaw 和 DeepTutor
 

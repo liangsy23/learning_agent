@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+team-api.env
 .local/
 __pycache__/
 .pytest_cache/
