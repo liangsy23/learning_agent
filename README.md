@@ -12,29 +12,13 @@ Web 和 Android 提供「学习助手」入口，支持接续同一段对话并�
 
 ## Windows 本地开发
 
-第一次接手请从[队友本地部署与验收](docs/team-handoff.md)开始，里面有克隆命令、密钥清单、Android 安装和交付验收。
+安装 Git 和 Docker Desktop 后，克隆 `main`，在仓库根目录运行 `start-dev.cmd`。按提示创建本机账号，打开脚本打印的 Web 地址，默认为 `http://127.0.0.1:8080`。
 
-1. 安装 Git 和带 Linux 引擎的 [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/)，打开 Docker Desktop 并等引擎启动。
-2. 克隆仓库，双击根目录的 `start-dev.cmd`。首次运行可以输入私下收到的 `team-api.env` 文件路径，或直接回车先体验登录、课表和文件功能。按提示创建本机账号。
-3. 用脚本打印的 Web 地址和本机账号登录。再次启动会复用 `.env`、账号和 Docker 数据卷。宿主机只运行批处理和 PowerShell，Python 随容器提供。
-
-团队配置可参照 [team-api.env.example](deploy/team-api.env.example) 填写并私下发放。导入时脚本只读取两家供应商相关字段。DeepSeek 可启用 QwenPaw 和 DeepTutor 的模型配置，课堂转写和分析需要同时提供 DeepSeek 和火山引擎的配置。密钥保存在本地忽略的 `.env` 中。把填好的团队配置放在仓库之外。
-
-在仓库目录的 PowerShell 中也可运行以下命令。将示例地址换成 `ipconfig` 显示的当前 Wi-Fi IPv4。
-
-```powershell
-.\start-dev.cmd -ApiConfig 'C:\private\team-api.env'
-.\start-dev.cmd -LanAddress 192.168.1.20
-.\start-dev.cmd -Verify
-```
-
-`-Verify` 使用合成语音检查配置好的转写接口，并用一次测试笔记本和 Agent 任务验证完整集成。它会调用真实 API 并产生测试数据，日常启动可以直接双击。Docker 拉取超时时，先检查 Docker Desktop 的网络或代理设置。已有本机 HTTP 构建代理时，可在 `.env` 设置 `LEARNING_DOCKER_PROXY`。
-
-需要手动部署或交给自己的 AI 协助时，按下方「手动启动 Backend 和 Web」「接入独立的 QwenPaw 和 DeepTutor」和 [课堂处理配置](docs/phase2-classroom.md) 顺序执行。验收时检查 Web 登录、手机 Wi-Fi 连接、DeepSeek 回复、火山引擎返回转写片段，以及两个上游服务的连通结果。使用已有数据卷时请保留原 Compose 项目名和数据库密码。
+首次部署、已有环境升级、API 密钥、Android 真机和整体验收请按[队友本地部署与验收](docs/team-handoff.md)操作。
 
 ## 手动启动 Backend 和 Web
 
-需要带 BuildKit 的 Docker Engine 和 Docker Compose。以下命令使用 Bash 和 OpenSSL，从仓库根目录运行。已有 `.env` 时直接执行 `docker compose`，沿用原有配置。
+需要带 BuildKit 的 Docker Engine 和 Docker Compose。以下命令使用 Bash 和 OpenSSL，从仓库根目录运行。已有 `.env` 时保留该文件，跳过前三条命令。使用已有数据卷时沿用原 Compose 项目名和数据库密码。
 
 ```sh
 cp .env.example .env
@@ -67,7 +51,7 @@ Codex 临时演示的启动、备份和恢复步骤见[演示源站恢复说明]
 
 ## Android
 
-需要 JDK 17、Android SDK Platform 35、Android SDK Build Tools 和 API 26 以上模拟器或设备。设置 `ANDROID_HOME`，或通过 Android Studio 打开 `apps/android`。命令行方式如下。
+需要 JDK 17、Android SDK Platform 35、Android SDK Build Tools 和 API 26 以上模拟器或设备。设置 `ANDROID_HOME`，或通过 Android Studio 打开 `apps/android`。Windows 构建和真机连接见[队友部署指南](docs/team-handoff.md#3-安装-android-并连接)。以下为 Bash 命令。
 
 ```sh
 cd apps/android
@@ -78,7 +62,7 @@ adb shell am start -n dev.learning.agent/.MainActivity
 
 Android 模拟器默认 Backend 地址是 `http://10.0.2.2:8010`。模拟器没有虚拟网络路由或使用 USB 真机时，可运行 `adb reverse tcp:8010 tcp:8010` 并在登录页填写 `http://127.0.0.1:8010`。同一账号可以查看 Web 上传的文件，点击文件可用系统文件选择器保存副本。Android 使用 Android Keystore 保护本机保存的登录令牌，重新打开 App 时自动恢复会话。主动退出会在服务端撤销令牌。升级前的会话需要重新登录一次。明文 HTTP 仅在 debug 构建开启。
 
-### Android 真机局域网调试
+### 手动配置 Android 局域网连接
 
 在可信的同一个局域网连接手机和电脑。在项目的 `.env` 中设置 `LAN_WEB_BIND_ADDRESS` 为电脑的局域网 IPv4 地址，再从仓库根目录运行：
 
