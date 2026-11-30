@@ -4,7 +4,7 @@
 
 ## 升级已有环境
 
-1. 沿用原来的 Compose 项目、数据库、文件卷和每位学生的专属上游实例。使用根目录 README 的上游环境变量和绑定配置。Backend 启动时自动执行迁移 `0005`。此次更新同时涉及客户端、课堂分析、主动建议、DeepTutor 阅读依赖和 QwenPaw 插件，在仓库根目录运行以下命令。
+1. 沿用原来的 Compose 项目、数据库、文件卷和每位学生的专属上游实例。使用根目录 README 的上游环境变量和绑定配置。Backend 启动时自动升级到当前迁移版本。此次更新同时涉及客户端、课堂分析、主动建议、DeepTutor 阅读依赖和 QwenPaw 插件，在仓库根目录运行以下命令。
 
    ```sh
    stack() { docker compose -f compose.yaml -f deploy/upstreams.compose.yaml "$@"; }

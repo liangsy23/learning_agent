@@ -1,10 +1,13 @@
 """Exercise scheduling/recovery with real PostgreSQL locks in an isolated schema."""
 
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi import HTTPException
 from learning import advice_worker as worker
 from learning.advice_api import Change, act, configure, pending
@@ -12,7 +15,7 @@ from learning.advice_policy import Settings
 from learning.advice_schema import deliveries, jobs, outbox, schedule
 from learning.classroom import Slot, cancel, move
 from learning.classroom_schema import courses, personal_evidence, recordings, terms
-from learning.db import Base, Binding, User, engine
+from learning.db import Binding, User, engine
 from sqlalchemy import create_engine, select, text, update
 from sqlalchemy.orm import sessionmaker
 
@@ -27,10 +30,10 @@ def local(monkeypatch):
     )
     sessions = sessionmaker(test_engine, expire_on_commit=False)
     try:
-        Base.metadata.create_all(test_engine)
-        with test_engine.begin() as conn:
-            conn.execute(
-                text("ALTER TABLE lessons ADD revision integer NOT NULL DEFAULT 1")
+        with monkeypatch.context() as patch:
+            patch.setattr("learning.db.engine", test_engine)
+            command.upgrade(
+                Config(str(Path(__file__).resolve().parents[1] / "alembic.ini")), "head"
             )
         monkeypatch.setattr(worker, "sessions", sessions)
         yield sessions

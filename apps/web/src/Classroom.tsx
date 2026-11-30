@@ -8,6 +8,10 @@ type Lesson = {
   starts: number;
   ends: number;
   cancelled: boolean;
+  teacher: string;
+  location: string;
+  teaching_week: number | null;
+  week_pattern: "all" | "odd" | "even";
   material_id: string | null;
   chapter: string;
 };
@@ -26,6 +30,7 @@ type Recording = {
   segments: Segment[] | null;
   evidence: Evidence[] | null;
 };
+const patterns = { all: "每周", odd: "单周", even: "双周" };
 const labels: Record<string, string> = {
   uploading: "上传中",
   saved: "已保存",
@@ -54,6 +59,7 @@ export function Classroom({
   const [audio, setAudio] = useState<Recording[]>([]);
   const [edit, setEdit] = useState<Lesson | null>(null);
   const [error, setError] = useState("");
+  const [result, setResult] = useState("");
   const [busy, setBusy] = useState(false);
   async function reload() {
     const [list, records, marks] = await Promise.all([
@@ -71,6 +77,7 @@ export function Classroom({
   async function run(fn: () => Promise<void>) {
     setBusy(true);
     setError("");
+    setResult("");
     try {
       await fn();
       await reload();
@@ -88,6 +95,10 @@ export function Classroom({
       const body = {
         term: d.get("term"),
         course: d.get("course"),
+        teacher: d.get("teacher"),
+        location: d.get("location"),
+        first_week: Number(d.get("first_week") || 1),
+        week_pattern: d.get("week_pattern") || "all",
         weeks: Number(d.get("weeks") || 1),
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         starts: new Date(String(d.get("starts"))).toISOString(),
@@ -95,18 +106,63 @@ export function Classroom({
         material_id: d.get("material") || null,
         chapter: d.get("chapter"),
       };
-      await request("classroom/" + (edit ? "lessons/" + edit.id : "schedule"), {
-        method: edit ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
+      const saved = await request(
+        "classroom/" + (edit ? "lessons/" + edit.id : "schedule"),
+        {
+          method: edit ? "PUT" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      );
       form.reset();
       setEdit(null);
+      setResult(edit ? "课次已更新" : `已添加 ${saved.created} 个课次`);
+    });
+  }
+  function importCsv(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const file = new FormData(form).get("timetable");
+    if (!(file instanceof File) || !file.size) {
+      setResult("");
+      setError("请选择有内容的 CSV 文件");
+      return;
+    }
+    void run(async () => {
+      const saved = await request("classroom/schedule/import", {
+        method: "POST",
+        headers: { "Content-Type": "text/csv; charset=utf-8" },
+        body: file,
+      });
+      form.reset();
+      setResult(`已导入 ${saved.created} 个课次`);
     });
   }
   return (
     <article className="classroom">
       <h1>课堂采集</h1>
+      <details>
+        <summary>从 CSV 导入课表</summary>
+        <p>
+          使用北京时间填写起始教学周的上课、下课日期和时间。每行一项排课，单周或双周按教学周筛选。
+        </p>
+        <a href="/timetable-template.csv" download>
+          下载 CSV 模板
+        </a>
+        <form onSubmit={importCsv}>
+          <label>
+            课表 CSV 文件
+            <input
+              name="timetable"
+              type="file"
+              accept=".csv,text/csv"
+              required
+            />
+          </label>
+          <button disabled={busy}>导入课表</button>
+        </form>
+      </details>
+      <h2>{edit ? "修改课次" : "手动排课"}</h2>
       <form key={edit?.id || "new"} onSubmit={save}>
         {!edit && (
           <>
@@ -119,7 +175,28 @@ export function Classroom({
               <input name="course" required maxLength={120} />
             </label>
             <label>
-              连续周数
+              起始教学周
+              <input
+                name="first_week"
+                type="number"
+                min="1"
+                max="52"
+                defaultValue="1"
+                required
+              />
+            </label>
+            <label>
+              周次规则
+              <select aria-label="周次规则" name="week_pattern" defaultValue="all">
+                {Object.entries(patterns).map(([value, caption]) => (
+                  <option key={value} value={value}>
+                    {caption}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              覆盖周数（含跳过的周）
               <input
                 name="weeks"
                 type="number"
@@ -132,7 +209,7 @@ export function Classroom({
           </>
         )}
         <label>
-          上课时间
+          {edit ? "上课时间" : "起始教学周的上课时间"}
           <input
             type="datetime-local"
             name="starts"
@@ -141,12 +218,28 @@ export function Classroom({
           />
         </label>
         <label>
-          下课时间
+          {edit ? "下课时间" : "起始教学周的下课时间"}
           <input
             type="datetime-local"
             name="ends"
             required
             defaultValue={edit ? localInput(edit.ends) : ""}
+          />
+        </label>
+        <label>
+          教师
+          <input
+            name="teacher"
+            maxLength={120}
+            defaultValue={edit?.teacher || ""}
+          />
+        </label>
+        <label>
+          上课地点
+          <input
+            name="location"
+            maxLength={120}
+            defaultValue={edit?.location || ""}
           />
         </label>
         <label>
@@ -185,6 +278,7 @@ export function Classroom({
           刷新
         </button>
       </div>
+      {result && <p role="status">{result}</p>}
       {error && <p role="alert">{error}</p>}
       {lessons.map((l) => (
         <section key={l.id}>
@@ -192,7 +286,16 @@ export function Classroom({
             {l.course} · {new Date(l.starts * 1000).toLocaleString()}
           </strong>
           <p>
-            {l.term} · {l.cancelled ? "已取消" : l.chapter}
+            {[
+              l.term,
+              l.teaching_week &&
+                `第 ${l.teaching_week} 教学周（${patterns[l.week_pattern]}）`,
+              l.teacher && `教师 ${l.teacher}`,
+              l.location && `地点 ${l.location}`,
+              l.cancelled ? "已取消" : l.chapter,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
           {!l.cancelled && (
             <>

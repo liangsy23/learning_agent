@@ -5,6 +5,7 @@ RUN --mount=type=secret,id=build_ca \
     if [ -f /run/secrets/build_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build_ca; fi; \
     npm ci
 COPY index.html tsconfig.json vite.config.js ./
+COPY public public
 COPY src src
 RUN npm run build
 FROM nginx:stable-alpine

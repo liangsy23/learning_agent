@@ -6,8 +6,9 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, Request
 from sqlalchemy import select
 
+from .advice_schema import schedule as lessons
 from .auth import Db, digest
-from .classroom_schema import courses, lessons, personal_evidence, recordings, terms
+from .classroom_schema import courses, personal_evidence, recordings, terms
 from .db import Binding
 
 router = APIRouter(prefix="/internal/runtime")
@@ -39,6 +40,10 @@ def describe(row):
         "lesson_id": row.id,
         "course": row.course,
         "term": row.term,
+        "teacher": row.teacher,
+        "location": row.location,
+        "teaching_week": row.teaching_week,
+        "week_pattern": row.week_pattern,
         "starts_at": datetime.fromtimestamp(row.starts, UTC).isoformat(),
         "ends_at": datetime.fromtimestamp(row.ends, UTC).isoformat(),
     }

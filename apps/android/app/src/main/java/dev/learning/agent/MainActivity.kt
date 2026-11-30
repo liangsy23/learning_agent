@@ -364,6 +364,9 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         }
     }
 
+    var timetable by mutableStateOf(emptyList<JSONObject>())
+        private set
+
     fun syncClasses() = runAction {
         val failure =
             withContext(Dispatchers.IO) {
@@ -371,18 +374,12 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             }
         val rows = classes.rows()
         val now = System.currentTimeMillis() / 1000
-        val next =
+        val (upcoming, past) =
             (0 until rows.length())
                 .map { rows.getJSONObject(it) }
-                .firstOrNull { !it.getBoolean("cancelled") && it.getLong("ends") > now }
-        notice =
-            (next?.let {
-                "近期课程 · " +
-                    it.getString("course") +
-                    " · " +
-                    java.text.DateFormat.getDateTimeInstance()
-                        .format(java.util.Date(it.getLong("starts") * 1000))
-            } ?: "暂无已同步的近期课程") + "\n" + (failure?.localizedMessage ?: "课堂同步完成")
+                .partition { it.getLong("ends") > now }
+        timetable = upcoming + past.asReversed()
+        notice = if (failure == null) "课堂同步完成" else "同步失败，显示已缓存的课表"
     }
 
     fun refresh() = runAction {
@@ -395,6 +392,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             execute(request("logout", ByteArray(0).toRequestBody())) { Unit }
         }
         classes.logout()
+        timetable = emptyList()
         advice = emptyList()
         adviceSettings = null
         messages = emptyList()
@@ -456,12 +454,14 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 var password by remember { mutableStateOf("") }
                 var workspaceSource by remember { mutableStateOf<JSONObject?>(null) }
+                var showTimetable by remember { mutableStateOf(false) }
                 var showChat by remember { mutableStateOf(false) }
                 var showAdvice by remember { mutableStateOf(false) }
                 LaunchedEffect(openAdvice, client.signedIn, client.busy) {
                     if (openAdvice && client.signedIn && !client.busy) {
                         openAdvice = false
                         workspaceSource = null
+                        showTimetable = false
                         showChat = false
                         showAdvice = true
                         client.loadAdvice()
@@ -519,6 +519,60 @@ class MainActivity : ComponentActivity() {
                                 save.launch(asset.name)
                             },
                         )
+                    } else if (showTimetable && client.signedIn) {
+                        androidx.activity.compose.BackHandler { showTimetable = false }
+                        Row {
+                            TextButton(onClick = { showTimetable = false }) { Text("返回") }
+                            TextButton(onClick = { client.syncClasses() }, enabled = !client.busy) {
+                                Text("刷新课表")
+                            }
+                        }
+                        Text("我的课表", style = MaterialTheme.typography.titleLarge)
+                        if (client.busy) LinearProgressIndicator()
+                        if (client.notice.isNotEmpty()) Text(client.notice)
+                        if (client.timetable.isEmpty() && !client.busy) Text("暂无已同步的课次")
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(client.timetable, key = { it.getString("id") }) { lesson ->
+                                val date =
+                                    java.text.DateFormat.getDateTimeInstance(
+                                        java.text.DateFormat.SHORT,
+                                        java.text.DateFormat.SHORT,
+                                    )
+                                val starts =
+                                    date.format(java.util.Date(lesson.getLong("starts") * 1000))
+                                val ends =
+                                    date.format(java.util.Date(lesson.getLong("ends") * 1000))
+                                val details = buildList {
+                                    add(lesson.getString("term"))
+                                    if (!lesson.isNull("teaching_week")) {
+                                        val pattern =
+                                            when (lesson.optString("week_pattern")) {
+                                                "odd" -> "单周"
+                                                "even" -> "双周"
+                                                else -> "每周"
+                                            }
+                                        add("第 ${lesson.getInt("teaching_week")} 教学周（$pattern）")
+                                    }
+                                    lesson
+                                        .optString("teacher")
+                                        .takeIf { it.isNotBlank() }
+                                        ?.let { add("教师 $it") }
+                                    lesson
+                                        .optString("location")
+                                        .takeIf { it.isNotBlank() }
+                                        ?.let { add("地点 $it") }
+                                    if (lesson.getBoolean("cancelled")) add("已取消")
+                                }
+                                Column {
+                                    Text(
+                                        lesson.getString("course"),
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                    Text("$starts — $ends")
+                                    Text(details.joinToString(" · "))
+                                }
+                            }
+                        }
                     } else if (!client.signedIn) {
                         OutlinedTextField(
                             client.origin,
@@ -607,7 +661,13 @@ class MainActivity : ComponentActivity() {
                                 Text("学习助手")
                             }
                         }
-                        TextButton(onClick = { client.syncClasses() }, enabled = !client.busy) {
+                        TextButton(
+                            onClick = {
+                                showTimetable = true
+                                client.syncClasses()
+                            },
+                            enabled = !client.busy,
+                        ) {
                             Text("同步并查看课表")
                         }
                         Text(
@@ -630,7 +690,7 @@ class MainActivity : ComponentActivity() {
                         }
                         if (client.files.isEmpty() && !client.busy) Text("还没有文件")
                     }
-                    if (workspaceSource == null && !showChat && !showAdvice) {
+                    if (workspaceSource == null && !showChat && !showAdvice && !showTimetable) {
                         if (client.busy) LinearProgressIndicator()
                         if (client.notice.isNotEmpty()) Text(client.notice)
                         LazyColumn {

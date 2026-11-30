@@ -135,3 +135,72 @@ def test_personal_question_is_explicit_and_private(accounts, client):
     ).raise_for_status()
     assert client.get(base + "/questions").json() == []
     assert client.put(path + "/questions/0").status_code == 404
+
+
+def test_schedule_import_and_week_parity(accounts, client):
+    users, password = accounts
+    base = "/api/classroom"
+
+    def for_user(i):
+        client.post(
+            "/api/login", json={"name": users[i], "password": password}
+        ).raise_for_status()
+
+    def lessons():
+        return client.get(base + "/lessons").json()
+
+    header = "学期,课程,上课时间,下课时间,起始教学周,覆盖周数,周次规则,教师,地点\n"
+    line = '春季,物理,2027-03-08 08:00,2027-03-08 09:00,2,4,单周,李老师,"A楼,201"\n'
+
+    def upload(*rows):
+        return client.post(
+            base + "/schedule/import",
+            content=(header + "".join(rows)).encode("utf-8-sig"),
+            headers={"Content-Type": "text/csv"},
+        )
+
+    for_user(0)
+    assert upload(line).json() == {"created": 2}
+    first, last = lessons()
+    assert [first["teaching_week"], last["teaching_week"]] == [3, 5]
+    assert datetime.fromtimestamp(first["starts"], UTC) == datetime(
+        2027, 3, 15, tzinfo=UTC
+    )
+    assert last["starts"] - first["starts"] == 14 * 86400
+    assert first["week_pattern"] == "odd" and first["teacher"] == "李老师"
+    assert first["location"] == "A楼,201"
+
+    assert upload(line).status_code == 409
+    other = line.replace("物理", "化学")
+    conflict = upload(other, line)
+    assert conflict.status_code == 409 and "第 3 行" in conflict.json()["detail"]
+    assert upload(other, line.replace("单周", "未知")).status_code == 422
+    assert upload(other, line.replace("2,4,单周", "52,2,每周")).status_code == 422
+    assert len(lessons()) == 2
+
+    move = {"starts": "2027-03-16T00:00:00Z", "ends": "2027-03-16T01:00:00Z"}
+    url = f"{base}/lessons/{first['id']}"
+    client.put(url, json=move).raise_for_status()
+    assert lessons()[0]["teacher"] == "李老师"
+    client.put(url, json={**move, "location": "B楼", "teacher": ""}).raise_for_status()
+    assert lessons()[0]["location"] == "B楼" and lessons()[0]["teacher"] == ""
+    assert lessons()[1]["location"] == "A楼,201"
+
+    for_user(1)
+    assert lessons() == []
+    assert client.put(url, json=move).status_code == 404
+    manual = {
+        **move,
+        "term": "春季",
+        "course": "物理",
+        "first_week": 1,
+        "weeks": 5,
+        "week_pattern": "even",
+        "location": "实验室",
+    }
+    assert client.post(base + "/schedule", json=manual).json() == {"created": 2}
+    assert [r["teaching_week"] for r in lessons()] == [2, 4]
+    assert all(r["location"] == "实验室" for r in lessons())
+    assert (
+        client.post(base + "/schedule", json={**manual, "weeks": 1}).status_code == 422
+    )

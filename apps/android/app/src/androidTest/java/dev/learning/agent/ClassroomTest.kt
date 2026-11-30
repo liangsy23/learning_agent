@@ -14,6 +14,37 @@ import org.junit.Test
 
 class ClassroomTest {
     @Test
+    fun largeTimetableArmsUpcomingLessonsAndRefillsAfterCancellation() {
+        val c = Classes(InstrumentationRegistry.getInstrumentation().targetContext)
+        val previous = c.rows()
+        val starts = Instant.now().epochSecond + 3600
+        val rows = JSONArray()
+        for (i in 0 until 600) {
+            rows.put(
+                JSONObject()
+                    .put("id", "bulk-$i")
+                    .put("cancelled", false)
+                    .put("starts", starts + 3600L * i)
+                    .put("ends", starts + 3600L * i + 1800)
+            )
+        }
+        try {
+            c.replace(rows)
+            val armed = c.prefs.getStringSet("armed", null)!!
+            assertEquals(600, c.rows().length())
+            assertTrue("bulk-0" in armed && "bulk-599" !in armed)
+            val count = armed.size
+            rows.getJSONObject(0).put("cancelled", true)
+            c.replace(rows)
+            val refreshed = c.prefs.getStringSet("armed", null)!!
+            assertEquals(count, refreshed.size)
+            assertTrue("bulk-0" !in refreshed && "bulk-$count" in refreshed)
+        } finally {
+            c.replace(previous)
+        }
+    }
+
+    @Test
     fun reminderRequiresConfirmationThenSavesAudio() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val args = InstrumentationRegistry.getArguments()

@@ -48,6 +48,10 @@ schedule = sa.table(
     "lessons",
     *(sa.column(c.name, c.type) for c in lessons.c),
     sa.column("revision", sa.Integer),
+    sa.column("teacher", sa.String(120)),
+    sa.column("location", sa.String(120)),
+    sa.column("teaching_week", sa.Integer),
+    sa.column("week_pattern", sa.String(8)),
 )
 
 deliveries = table(

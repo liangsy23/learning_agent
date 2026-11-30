@@ -53,25 +53,62 @@ internal class Classes(val context: Context) {
     private fun byId(rows: JSONArray) =
         (0 until rows.length()).map { rows.getJSONObject(it) }.associateBy { it.getString("id") }
 
-    fun replace(rows: JSONArray, restore: Boolean = false) =
+    fun replace(rows: JSONArray, restore: Boolean = false, delivered: String? = null) =
         synchronized(Classes::class.java) {
             val old = byId(rows())
             val next = byId(rows)
-            val changed =
-                (old.keys + next.keys).filter {
-                    restore || old[it]?.toString() != next[it]?.toString()
+            val now = System.currentTimeMillis()
+            // A semester import can exceed Android's per-app alarm limit.
+            val upcoming =
+                next.values
+                    .asSequence()
+                    .filter { !it.getBoolean("cancelled") && it.getLong("starts") * 1000 > now }
+                    .sortedBy { it.getLong("starts") }
+                    .take(64)
+                    .map { it.getString("id") }
+                    .toSet()
+            // Older installations armed every future lesson.
+            val armed = prefs.getStringSet("armed", null)?.toSet() ?: old.keys
+            // A late or simultaneous alarm may still be waiting for the OS to deliver it.
+            val due =
+                armed.filterTo(mutableSetOf()) { id ->
+                    val item = next[id] ?: return@filterTo false
+                    val starts = item.getLong("starts")
+                    !restore &&
+                        id != delivered &&
+                        !item.getBoolean("cancelled") &&
+                        old[id]?.getLong("starts") == starts &&
+                        starts * 1000 <= now &&
+                        item.getLong("ends") * 1000 > now
                 }
-            prefs.edit().putString("lessons", rows.toString()).commit()
-            for (id in changed) {
-                alarms.cancel(alarm(id))
-                manager.cancel(id, 1)
-                val item = next[id] ?: continue
-                val time = item.getLong("starts") * 1000
-                if (item.getBoolean("cancelled") || time <= System.currentTimeMillis()) continue
+            for (id in armed - upcoming - due) alarms.cancel(alarm(id))
+            for ((id, before) in old) {
+                val after = next[id]
+                if (
+                    after == null ||
+                        (after.getBoolean("cancelled") && !before.getBoolean("cancelled")) ||
+                        before.getLong("starts") != after.getLong("starts")
+                )
+                    manager.cancel(id, 1)
+            }
+            for (id in upcoming) {
+                val start = next.getValue(id).getLong("starts")
+                if (!restore && id in armed && old[id]?.getLong("starts") == start) continue
+                val time = start * 1000
                 if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms())
                     alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, alarm(id))
                 else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, alarm(id))
             }
+            prefs
+                .edit()
+                .putString("lessons", rows.toString())
+                .putStringSet("armed", upcoming + due)
+                .commit()
+        }
+
+    fun rearmCached(restore: Boolean = false, delivered: String? = null) =
+        synchronized(Classes::class.java) {
+            if (identity.isNotEmpty()) replace(rows(), restore, delivered)
         }
 
     fun session(origin: String, user: String, token: String) =
@@ -131,10 +168,11 @@ class LessonAlarm : BroadcastReceiver() {
             intent.action == Intent.ACTION_BOOT_COMPLETED ||
                 intent.action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
         ) {
-            if (c.identity.isNotEmpty()) c.replace(c.rows(), restore = true)
+            c.rearmCached(restore = true)
             return
         }
         val id = intent.data?.schemeSpecificPart ?: return
+        c.rearmCached(delivered = id)
         val item = c.lesson(id) ?: return
         if (item.getLong("starts") * 1000 > System.currentTimeMillis()) return
         val confirm =
