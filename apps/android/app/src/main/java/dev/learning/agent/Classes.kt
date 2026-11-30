@@ -13,6 +13,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.*
 
+internal data class ClassSession(val origin: String, val account: String, val token: String)
+
 internal class Classes(val context: Context) {
     val prefs = context.getSharedPreferences("classroom", Context.MODE_PRIVATE)
     val manager = context.getSystemService(NotificationManager::class.java)
@@ -113,19 +115,37 @@ internal class Classes(val context: Context) {
 
     fun session(origin: String, user: String, token: String) =
         synchronized(Classes::class.java) {
+            val encrypted = SessionToken.encrypt(token)
             val key = origin.trim().trimEnd('/') + "|" + user
             if (identity != key) {
                 clearAdvice()
                 replace(JSONArray())
             }
-            prefs
-                .edit()
-                .putString("identity", key)
-                .putString("origin", origin.trim().trimEnd('/'))
-                .putString("token", token)
-                .commit()
+            check(
+                prefs.edit()
+                    .putString("identity", key)
+                    .putString("origin", origin.trim().trimEnd('/'))
+                    .putString("encryptedToken", encrypted)
+                    .remove("token")
+                    .commit()
+            ) { "无法保存登录状态" }
             jobs()
         }
+
+    fun rememberedSession(): ClassSession? {
+        val state = prefs.all
+        val origin = (state["origin"] as? String)?.takeIf { it.isNotBlank() } ?: return null
+        val account = (state["identity"] as? String)?.substringAfter('|', "")
+            ?.takeIf { it.isNotBlank() } ?: return null
+        val encrypted = state["encryptedToken"] as? String ?: return null
+        val token = SessionToken.decrypt(encrypted)?.takeIf { it.isNotBlank() } ?: return null
+        return ClassSession(origin, account, token)
+    }
+
+    fun sessionToken(state: Map<String, *>): String? {
+        val encrypted = state["encryptedToken"] as? String
+        return if (encrypted == null) state["token"] as? String else SessionToken.decrypt(encrypted)
+    }
 
     fun logout() =
         synchronized(Classes::class.java) {
@@ -201,7 +221,7 @@ internal class ClassSync(val c: Classes) {
     private val session = c.prefs.all
     private val identity = session["identity"] as? String ?: ""
     private val origin = session["origin"] as? String ?: ""
-    private val token = session["token"] as? String ?: ""
+    private val token = c.sessionToken(session).orEmpty()
 
     private fun call(path: String, body: RequestBody? = null, advice: Boolean = false): String {
         check(c.identity == identity && identity.isNotEmpty())

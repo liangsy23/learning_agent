@@ -4,7 +4,7 @@ from typing import Annotated
 
 from argon2 import PasswordHasher
 from fastapi import Depends, HTTPException, Request
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session as OrmSession
 
 from .db import Session, User, database
@@ -26,12 +26,17 @@ def credential(request: Request):
 
 
 def current(request: Request, db: Db):
+    valid = and_(
+        Session.persistent.is_(False), Session.expires > datetime.now(timezone.utc)
+    )
+    if request.headers.get("authorization", "").lower().startswith("bearer "):
+        valid = or_(valid, Session.persistent.is_(True))
     user = db.scalar(
         select(User)
         .join(Session, Session.owner == User.id)
         .where(
             Session.digest == digest(credential(request)),
-            Session.expires > datetime.now(timezone.utc),
+            valid,
         )
     )
     if not user:

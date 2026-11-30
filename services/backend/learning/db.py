@@ -2,7 +2,7 @@ import os
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import DateTime, ForeignKey, String, create_engine
+from sqlalchemy import DateTime, ForeignKey, String, create_engine, false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 
@@ -26,6 +26,7 @@ class Session(Base):
     digest: Mapped[str] = mapped_column(String(64), primary_key=True)
     owner: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
     expires: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    persistent: Mapped[bool] = mapped_column(default=False, server_default=false())
 
 
 class Asset(Base):

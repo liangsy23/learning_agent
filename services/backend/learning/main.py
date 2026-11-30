@@ -78,6 +78,7 @@ def ready(db: Db):
 class Login(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     password: SecretStr = Field(max_length=512)
+    remember_session: bool = False
 
 
 @app.post("/api/login")
@@ -97,6 +98,7 @@ def login(body: Login, response: Response, db: Db, mobile: bool = False):
             owner=user.id,
             digest=digest(token),
             expires=datetime.now(timezone.utc) + timedelta(days=7),
+            persistent=mobile and body.remember_session,
         )
     )
     db.commit()

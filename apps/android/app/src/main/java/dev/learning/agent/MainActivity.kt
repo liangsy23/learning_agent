@@ -35,6 +35,8 @@ import org.json.JSONObject
 
 data class Asset(val id: String, val name: String, val size: Long)
 
+private class SessionRejected : IOException("登录已失效，请重新登录")
+
 class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel(app) {
     private val classes = Classes(app)
     var origin by mutableStateOf("http://10.0.2.2:8010")
@@ -81,6 +83,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
 
     private fun <T> execute(request: Request, consume: (ResponseBody) -> T): T {
         return http.newCall(request).execute().use { response ->
+            if (response.code == 401 && token.isNotEmpty()) throw SessionRejected()
             val body = response.body ?: throw IOException("响应为空")
             if (!response.isSuccessful) throw IOException("请求失败（HTTP ${response.code}）")
             consume(body)
@@ -103,6 +106,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                     .build()
             workspaceHttp.newCall(req).execute().use { response ->
                 val data = response.body?.string().orEmpty()
+                if (response.code == 401) throw SessionRejected()
                 if (!response.isSuccessful)
                     throw IOException(
                         runCatching { JSONObject(data).getString("detail") }
@@ -171,6 +175,9 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         viewModelScope.launch {
             try {
                 action()
+            } catch (e: SessionRejected) {
+                clearSession()
+                notice = e.message.orEmpty()
             } catch (e: Exception) {
                 notice = e.localizedMessage ?: "连接失败"
             } finally {
@@ -180,8 +187,12 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     }
 
     fun login(password: String) = runAction {
-        val data = JSONObject().put("name", account).put("password", password).toString()
-        token =
+        val data = JSONObject()
+            .put("name", account)
+            .put("password", password)
+            .put("remember_session", true)
+            .toString()
+        val received =
             withContext(Dispatchers.IO) {
                 execute(
                     request(
@@ -193,7 +204,8 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                     JSONObject(it.string()).getString("token")
                 }
             }
-        classes.session(origin, account, token)
+        withContext(Dispatchers.IO) { classes.session(origin, account, received) }
+        token = received
         signedIn = true
         files = withContext(Dispatchers.IO) { listFiles() }
     }
@@ -391,6 +403,10 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         withContext(Dispatchers.IO) {
             execute(request("logout", ByteArray(0).toRequestBody())) { Unit }
         }
+        clearSession()
+    }
+
+    private fun clearSession() {
         classes.logout()
         timetable = emptyList()
         advice = emptyList()
@@ -435,6 +451,16 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         }
         notice = "文件已保存"
     }
+
+    init {
+        classes.rememberedSession()?.let {
+            origin = it.origin
+            account = it.account
+            token = it.token
+            signedIn = true
+            refresh()
+        }
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -450,6 +476,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         openAdvice = intent.action == ADVICE_CHANNEL
         super.onCreate(savedInstanceState)
+        val client = this.client
         setContent {
             MaterialTheme {
                 var password by remember { mutableStateOf("") }

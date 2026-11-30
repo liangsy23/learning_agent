@@ -1,0 +1,5 @@
+# Local Android testing. Only the Web gateway gets a second host binding.
+services:
+  web:
+    ports:
+      - "${LAN_WEB_BIND_ADDRESS:?set the computer's LAN IPv4 address}:${WEB_PORT:-8080}:8080"

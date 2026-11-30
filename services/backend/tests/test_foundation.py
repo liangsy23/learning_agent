@@ -1,5 +1,42 @@
 """Acceptance tests against a live backend. Accounts are created in a disposable test DB."""
 
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import update
+
+from learning.auth import digest
+from learning.db import Session, sessions
+
+
+def test_remembered_mobile_session_survives_expiration_and_can_be_revoked(accounts, client):
+    names, password = accounts
+    body = {"name": names[0], "password": password, "remember_session": True}
+    web = client.post("/api/login", json=body)
+    persistent = client.post("/api/login?mobile=true", json=body).json()["token"]
+    legacy = client.post(
+        "/api/login?mobile=true", json={"name": names[0], "password": password}
+    ).json()["token"]
+    tokens = (web.cookies["learning_session"], persistent, legacy)
+    with sessions.begin() as db:
+        db.execute(
+            update(Session)
+            .where(Session.digest.in_([digest(token) for token in tokens]))
+            .values(expires=datetime.now(timezone.utc) - timedelta(days=1))
+        )
+    assert client.get("/api/me").status_code == 401
+    assert (
+        client.get("/api/me", headers={"Cookie": "learning_session=" + persistent}).status_code
+        == 401
+    )
+    assert (
+        client.get("/api/me", headers={"Authorization": "Bearer " + legacy}).status_code
+        == 401
+    )
+    headers = {"Authorization": "Bearer " + persistent}
+    assert client.get("/api/me", headers=headers).json()["name"] == names[0]
+    assert client.post("/api/logout", headers=headers).status_code == 204
+    assert client.get("/api/me", headers=headers).status_code == 401
+
 
 def test_user_and_files(accounts, client):
     names, password = accounts
