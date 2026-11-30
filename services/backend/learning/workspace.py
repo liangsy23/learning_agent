@@ -1,0 +1,478 @@
+"""Student workspace gateway. Only an operator's binding selects the upstream."""
+
+import hashlib
+import os
+import re
+from pathlib import Path
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+
+import httpx
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+
+from .auth import Db, Principal
+from .classroom_schema import courses, lessons, recordings
+from .db import Asset, Binding
+from .learning_tools import runtime_owner
+from .workspace_schema import materials, notes
+
+router = APIRouter(prefix="/api/workspace")
+tools = APIRouter(prefix="/internal/runtime/workspace")
+
+
+def binding(db, owner):
+    value = db.get(Binding, owner)
+    if not value:
+        raise HTTPException(503, "当前账号尚未绑定个人工作空间")
+    return value
+
+
+def upstream(method, url, **kwargs):
+    with httpx.Client(trust_env=False, timeout=90) as client:
+        response = client.request(method, url, **kwargs)
+    if response.status_code == 409:
+        raise HTTPException(409, "另一端已修改，重新打开最新版本后再保存")
+    if response.status_code == 404:
+        raise HTTPException(404, "工作空间内容不存在")
+    if response.status_code in (400, 413, 415, 422):
+        raise HTTPException(422, "工作空间无法读取该文件或内容")
+    response.raise_for_status()
+    return response.json()
+
+
+class Source(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    recording_id: UUID | None = None
+    segment: int = Field(default=0, ge=0)
+    asset_id: UUID | None = None
+    page: int = Field(default=1, ge=1)
+
+
+def asset_for(db, owner, key):
+    asset = db.scalar(select(Asset).where(Asset.id == str(key), Asset.owner == owner))
+    if not asset:
+        raise HTTPException(404, "资料不存在")
+    return asset
+
+
+def slide_pdf(origin, asset):
+    with (
+        (Path(os.environ["FILE_ROOT"]) / asset.id).open("rb") as file,
+        httpx.Client(trust_env=False, timeout=100) as client,
+    ):
+        response = client.post(
+            origin + "/api/file-preview/pdf", files={"file": (asset.name, file)}
+        )
+    if response.status_code in (400, 415, 422):
+        raise HTTPException(422, "幻灯片无法转换为原页")
+    response.raise_for_status()
+    if not response.content.startswith(b"%PDF-"):
+        raise HTTPException(502, "课件预览格式有误")
+    return response.content
+
+
+def mapped_material(db, owner, key):
+    asset = asset_for(db, owner, key)
+    if Path(asset.name).suffix.lower() not in (".pdf", ".ppt", ".pptx", ".txt", ".md"):
+        raise HTTPException(415, "在线阅读支持 PDF、PPT、PPTX、TXT 和 Markdown")
+    origin = binding(db, owner).deeptutor
+    # Serialize the first import for this immutable asset. DeepTutor also deduplicates by content.
+    db.execute(select(Asset.id).where(Asset.id == asset.id).with_for_update())
+    row = (
+        db.execute(
+            select(materials).where(
+                materials.c.asset_id == asset.id,
+                materials.c.origin == origin,
+                materials.c.owner == owner,
+            )
+        )
+        .mappings()
+        .first()
+    )
+    if not row:
+        if asset.name.lower().endswith(".ppt"):
+            detail = upstream(
+                "POST",
+                origin + "/api/reading/materials",
+                files={
+                    "file": (
+                        asset.name + ".pdf",
+                        slide_pdf(origin, asset),
+                        "application/pdf",
+                    )
+                },
+            )
+        else:
+            with (Path(os.environ["FILE_ROOT"]) / asset.id).open("rb") as file:
+                detail = upstream(
+                    "POST",
+                    origin + "/api/reading/materials",
+                    files={"file": (asset.name, file)},
+                )
+        row = {
+            "id": str(uuid4()),
+            "owner": owner,
+            "asset_id": asset.id,
+            "origin": origin,
+            "upstream": detail["material_id"],
+            "pages": detail["unit_count"],
+            "unit": detail["unit"],
+        }
+        db.execute(materials.insert().values(**row))
+    return asset, row
+
+
+def unit_url(row):
+    return row["origin"] + "/api/reading/materials/" + row["upstream"]
+
+
+def read_page(db, owner, key, page):
+    asset, row = mapped_material(db, owner, key)
+    if page > row["pages"]:
+        raise HTTPException(422, "页码超出资料范围")
+    result = upstream("GET", unit_url(row) + f"/units/{page}")
+    annotation_url = unit_url(row) + "/annotations"
+    mark = next(
+        (
+            a["note"]
+            for a in upstream("GET", annotation_url)
+            if a["annotation_id"] == annotation_id(asset.id, page)
+        ),
+        "",
+    )
+    return {
+        "annotation": mark,
+        "annotation_version": hashlib.sha256(mark.encode()).hexdigest(),
+        "asset_id": asset.id,
+        "name": asset.name,
+        "pages": row["pages"],
+        "unit": row["unit"],
+        "page": page,
+        "text": result["text"],
+    }
+
+
+def annotation_id(key, page):
+    return uuid5(NAMESPACE_URL, f"learning-agent:{key}:page:{page}").hex
+
+
+class Annotation(BaseModel):
+    asset_id: UUID
+    page: int = Field(ge=1)
+    content: str = Field(max_length=8000)
+    version: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+def annotate(db, owner, body):
+    data = read_page(db, owner, body.asset_id, body.page)
+    if data["annotation"] == body.content:
+        return data
+    if data["annotation_version"] != body.version:
+        raise HTTPException(409, "批注已更新，请重新打开这一页")
+    row = (
+        db.execute(
+            select(materials).where(
+                materials.c.owner == owner,
+                materials.c.asset_id == str(body.asset_id),
+                materials.c.origin == binding(db, owner).deeptutor,
+            )
+        )
+        .mappings()
+        .one()
+    )
+    url = f"{row.origin}/api/reading/materials/{row.upstream}/annotations"
+    key = annotation_id(body.asset_id, body.page)
+    if body.content:
+        upstream(
+            "PUT",
+            url,
+            json={
+                "annotation_id": key,
+                "locator": body.page,
+                "kind": "note",
+                "note": body.content,
+            },
+        )
+    else:
+        upstream("DELETE", url + "/" + key)
+    db.commit()
+    data.update(
+        annotation=body.content,
+        annotation_version=hashlib.sha256(body.content.encode()).hexdigest(),
+    )
+    return data
+
+
+@router.put("/annotation")
+def save_annotation(body: Annotation, user: Principal, db: Db):
+    return annotate(db, user.id, body)
+
+
+@tools.post("/annotate")
+def tool_annotation(body: Annotation, request: Request, db: Db):
+    owner = runtime_owner(request, db)
+    return {"subject": owner, "material": annotate(db, owner, body)}
+
+
+def resolve(db, owner, source):
+    info = {}
+    if source.recording_id:
+        row = (
+            db.execute(
+                select(
+                    recordings, lessons.c.material_id, courses.c.name.label("course")
+                )
+                .join(lessons, lessons.c.id == recordings.c.lesson_id)
+                .join(courses, courses.c.id == lessons.c.course_id)
+                .where(
+                    recordings.c.owner == owner,
+                    recordings.c.id == str(source.recording_id),
+                    lessons.c.owner == owner,
+                )
+            )
+            .mappings()
+            .first()
+        )
+        if not row or source.segment >= len(row.segments or []):
+            raise HTTPException(404, "课堂片段不存在")
+        segment = row.segments[source.segment]
+        info = dict(
+            recording_id=row.id,
+            segment=source.segment,
+            lesson_id=row.lesson_id,
+            course=row.course,
+            start_ms=segment["start_ms"],
+            quote=segment["text"][:3000],
+        )
+        evidence = next(
+            (
+                e
+                for e in row.evidence or []
+                if e["segment"] == source.segment and e.get("material_id")
+            ),
+            None,
+        )
+        if evidence:
+            match = re.search(r"(\d+)$", evidence.get("chapter", ""))
+            if match and not source.asset_id:
+                info.update(asset_id=evidence["material_id"], page=int(match[1]))
+        if (
+            source.asset_id
+            and str(source.asset_id) != row.material_id
+            and (not evidence or str(source.asset_id) != evidence["material_id"])
+        ):
+            raise HTTPException(422, "资料与课次不对应")
+    if source.asset_id:
+        info.update(asset_id=str(source.asset_id), page=source.page)
+    if "asset_id" in info:
+        asset = asset_for(db, owner, info["asset_id"])
+        info["name"] = asset.name
+        if source.asset_id:
+            details = read_page(db, owner, asset.id, info["page"])
+            info["excerpt"] = details["text"][:3000]
+    return info
+
+
+@router.get("/materials/{key}")
+def material(key: UUID, user: Principal, db: Db, page: int = Query(1, ge=1)):
+    data = read_page(db, user.id, key, page)
+    db.commit()
+    return data
+
+
+@router.get("/materials/{key}/pdf")
+def original_pdf(key: UUID, user: Principal, db: Db):
+    asset = asset_for(db, user.id, key)
+    path = Path(os.environ["FILE_ROOT"]) / asset.id
+    if asset.name.lower().endswith((".ppt", ".pptx")):
+        pdf = slide_pdf(binding(db, user.id).deeptutor, asset)
+        return Response(
+            pdf,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": "inline",
+                "Content-Security-Policy": "sandbox",
+            },
+        )
+    with path.open("rb") as file:
+        if not asset.name.lower().endswith(".pdf") or file.read(5) != b"%PDF-":
+            raise HTTPException(415, "需要 PDF 文件")
+    return FileResponse(
+        path,
+        media_type="application/pdf",
+        filename=asset.name,
+        content_disposition_type="inline",
+        headers={"Content-Security-Policy": "sandbox"},
+    )
+
+
+class NoteText(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    content: str = Field(max_length=64000)
+
+
+class NewNote(NoteText):
+    id: UUID
+    source: Source = Field(default_factory=Source)
+
+
+class EditNote(NoteText):
+    revision: int = Field(ge=0)
+
+
+def lookup(db, owner, key):
+    origin = binding(db, owner).deeptutor
+    row = (
+        db.execute(
+            select(notes).where(
+                notes.c.owner == owner, notes.c.id == str(key), notes.c.origin == origin
+            )
+        )
+        .mappings()
+        .first()
+    )
+    if not row:
+        raise HTTPException(404, "笔记不存在")
+    return row
+
+
+def project(row, doc):
+    return {
+        **{k: doc[k] for k in ("title", "content", "revision")},
+        "id": row["id"],
+        "source": row["source"],
+    }
+
+
+def document_url(row):
+    return row["origin"] + "/api/documents/" + row["document"]
+
+
+def note_list(db, owner):
+    origin = binding(db, owner).deeptutor
+    docs = upstream("GET", origin + "/api/documents")["documents"]
+    rows = {
+        r.document: r
+        for r in db.execute(
+            select(notes).where(notes.c.owner == owner, notes.c.origin == origin)
+        ).mappings()
+    }
+    return [
+        {
+            "id": rows[d["id"]].id,
+            "title": d["title"],
+            "revision": d["revision"],
+            "source": rows[d["id"]].source,
+        }
+        for d in docs
+        if d["id"] in rows
+    ]
+
+
+@router.get("/notes")
+def list_notes(user: Principal, db: Db):
+    return note_list(db, user.id)
+
+
+@router.post("/notes")
+def create(body: NewNote, user: Principal, db: Db):
+    origin = binding(db, user.id).deeptutor
+    db.execute(select(Binding.owner).where(Binding.owner == user.id).with_for_update())
+    key = str(body.id)
+    existing = db.execute(select(notes).where(notes.c.id == key)).mappings().first()
+    if existing:
+        return initialize(db, user.id, key, body)
+    source = resolve(db, user.id, body.source)
+    # Recover an upstream creation if the API stopped before committing its mapping.
+    marker = "learning-agent/" + key
+    docs = upstream("GET", origin + "/api/documents")["documents"]
+    doc = next((d for d in docs if d["title"] == marker), None)
+    if doc is None:
+        doc = upstream(
+            "POST",
+            origin + "/api/documents",
+            json={"title": marker, "content": body.content},
+        )
+    row = dict(id=key, owner=user.id, origin=origin, document=doc["id"], source=source)
+    db.execute(notes.insert().values(**row))
+    # Rename after the mapping is durable. Retrying can finish the initial rename.
+    db.commit()
+    return initialize(db, user.id, key, body)
+
+
+def initialize(db, owner, key, body):
+    row = lookup(db, owner, key)
+    db.execute(select(notes.c.id).where(notes.c.id == row.id).with_for_update())
+    doc = upstream("GET", document_url(row))
+    if doc["revision"] == 0 and doc["title"] == "learning-agent/" + key:
+        doc = upstream(
+            "PUT", document_url(row), json={"title": body.title, "expected_revision": 0}
+        )
+    return project(row, doc)
+
+
+@router.get("/notes/{key}")
+def get_note(key: UUID, user: Principal, db: Db):
+    row = lookup(db, user.id, key)
+    return project(row, upstream("GET", document_url(row)))
+
+
+def edit(db, owner, key, body):
+    row = lookup(db, owner, key)
+    doc = upstream(
+        "PUT",
+        document_url(row),
+        json={
+            "title": body.title,
+            "content": body.content,
+            "expected_revision": body.revision,
+        },
+    )
+    return project(row, doc)
+
+
+@router.put("/notes/{key}")
+def edit_note(key: UUID, body: EditNote, user: Principal, db: Db):
+    return edit(db, user.id, key, body)
+
+
+@router.delete("/notes/{key}", status_code=204)
+def delete_note(key: UUID, user: Principal, db: Db):
+    row = lookup(db, user.id, key)
+    try:
+        upstream("DELETE", document_url(row))
+    except HTTPException as exc:
+        if exc.status_code != 404:
+            raise
+    db.execute(notes.delete().where(notes.c.id == row.id))
+    db.commit()
+    return Response(status_code=204)
+
+
+@tools.get("/notes")
+def inspect_notes(request: Request, db: Db, note_id: UUID | None = None):
+    owner = runtime_owner(request, db)
+    if not note_id:
+        return {"subject": owner, "notes": note_list(db, owner)}
+    row = lookup(db, owner, note_id)
+    return {"subject": owner, "note": project(row, upstream("GET", document_url(row)))}
+
+
+class ToolEdit(EditNote):
+    note_id: UUID
+
+
+@tools.post("/edit")
+def tool_edit(body: ToolEdit, request: Request, db: Db):
+    owner = runtime_owner(request, db)
+    return {"subject": owner, "note": edit(db, owner, body.note_id, body)}
+
+
+@tools.get("/page")
+def tool_page(asset_id: UUID, request: Request, db: Db, page: int = Query(1, ge=1)):
+    owner = runtime_owner(request, db)
+    data = read_page(db, owner, asset_id, page)
+    db.commit()
+    return {"subject": owner, "material": data}

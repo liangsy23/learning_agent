@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import select
 
+from . import study, workspace
 from .advice_api import router as advice_router
 from .assistant_api import router as assistant_router
 from .auth import Db, Principal, credential, digest, hasher
@@ -26,6 +27,9 @@ app.include_router(classroom_router)
 app.include_router(assistant_router)
 app.include_router(advice_router)
 app.include_router(tools_router)
+app.include_router(workspace.router)
+app.include_router(workspace.tools)
+app.include_router(study.router)
 store = Path(os.environ["FILE_ROOT"]).resolve()
 store.mkdir(parents=True, exist_ok=True)
 limit = 16 * 1024 * 1024

@@ -182,7 +182,7 @@ def verify_clients(name, pw, model, course, web, device, android_origin):
 
 
 @contextmanager
-def student_runtime(origin, provider_type=Provider):
+def student_runtime(origin, provider_type=Provider, deeptutor=None):
     with ExitStack() as stack:
         root = Path(
             stack.enter_context(tempfile.TemporaryDirectory(prefix="learning-chat-"))
@@ -215,7 +215,7 @@ def student_runtime(origin, provider_type=Provider):
 
         owner = admin("create-user", name)
         env["LEARNING_SUBJECT"] = owner
-        admin("bind", name, qp, f"http://127.0.0.1:{free_port()}")
+        admin("bind", name, qp, deeptutor or f"http://127.0.0.1:{free_port()}")
         service = subprocess.Popen(
             [
                 os.getenv("LAB_QP_PYTHON", "/tmp/int-qp/bin/python"),

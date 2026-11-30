@@ -19,6 +19,10 @@ TOOLS = {"learning_questions", "learning_lesson_evidence"}
 
 
 STUDY_TOOLS = {
+    "learning_notes",
+    "learning_material_page",
+    "learning_edit_note",
+    "learning_annotate_page",
     "memory_search",
     "learning_lessons",
     "learning_lesson_evidence",

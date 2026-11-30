@@ -9,7 +9,9 @@ type Settings = {
   quiet_to: number;
   daily_limit: number;
 };
+import type { StudySource } from "./StudyWorkspace";
 type Citation = {
+  segment: number;
   quote: string;
   start_ms: number;
   recording_id: string;
@@ -49,7 +51,13 @@ const state: Record<string, string> = {
   ignored: "已忽略",
 };
 
-export function Advice({ request }: { request: Request }) {
+export function Advice({
+  request,
+  openStudy,
+}: {
+  request: Request;
+  openStudy: (source: StudySource) => void;
+}) {
   const [items, setItems] = useState<Item[]>([]);
   const [records, setRecords] = useState<Decision[]>([]);
   const [prefs, setPrefs] = useState<Settings | null>(null);
@@ -121,6 +129,21 @@ export function Advice({ request }: { request: Request }) {
           <p>{m.body}</p>
           <details>
             <summary>建议依据</summary>
+            <button
+              onClick={() =>
+                openStudy({
+                  recording_id: m.citation.recording_id,
+                  segment: m.citation.segment,
+                  quote: m.citation.quote,
+                  start_ms: m.citation.start_ms,
+                  course: m.course,
+                  asset_id: m.citation.material_id || undefined,
+                  page: Number(m.citation.chapter?.match(/(\d+)$/)?.[1] || 1),
+                })
+              }
+            >
+              在工作空间学习
+            </button>
             <p>{m.reason}</p>
             <blockquote>{m.citation.quote}</blockquote>
             <audio

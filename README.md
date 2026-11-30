@@ -8,6 +8,8 @@ Web 和 Android 提供「学习助手」入口，支持接续同一段对话并�
 
 登录后可在「学习建议」查看基于本人课堂证据的课前预习和课后巩固建议，并设置免打扰时段及提醒频率。[Phase 4 启动与验证](docs/phase4-proactive.md)
 
+个人工作空间可以从课堂建议定位到录音和课件，跨端编辑笔记与批注，并开展基于出处的练习、讨论和知识梳理。[Phase 5 部署与验证](docs/phase5-workspace.md)
+
 ## 启动 Backend 和 Web
 
 需要 Docker Engine、支持 BuildKit 的 Docker Compose v2 和 OpenSSL。从仓库根目录运行以下命令。首次执行会创建本机开发配置。

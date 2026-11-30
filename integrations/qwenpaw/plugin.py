@@ -2,6 +2,7 @@ import json
 import os
 
 import httpx
+from qwenpaw.plugins.skills import SkillSpec
 from qwenpaw.plugins.tools import ToolResult, ToolSpec
 
 
@@ -20,15 +21,21 @@ async def probe(call, arguments):
     return ToolResult.text(json.dumps(data))
 
 
-def classroom_tool(path, name, description, properties, required=()):
+def classroom_tool(path, name, description, properties, required=(), write=False):
     async def query(call, arguments):
         if call.identity.user_id != os.environ["LEARNING_SUBJECT"]:
             raise ValueError("Runtime identity mismatch")
         async with httpx.AsyncClient(trust_env=False, timeout=15) as client:
-            response = await client.get(
+            if (
+                write
+                and call.identity.session_id != "learning-" + call.identity.user_id
+            ):
+                raise ValueError("Note edits require the student's interactive chat")
+            response = await client.request(
+                "POST" if write else "GET",
                 os.environ["LEARNING_BACKEND"] + "/internal/runtime/" + path,
                 headers={"Authorization": "Bearer " + os.environ["TOOL_TICKET"]},
-                params=arguments,
+                **({"json": arguments} if write else {"params": arguments}),
             )
             response.raise_for_status()
             data = response.json()
@@ -52,6 +59,7 @@ def classroom_tool(path, name, description, properties, required=()):
 
 class Plugin:
     def register(self, context):
+        context.register_skills(SkillSpec())
         offset = {"type": "integer", "minimum": 0}
         context.register_tool(
             classroom_tool(
@@ -84,6 +92,50 @@ class Plugin:
                 "learning_questions",
                 "查询学生标记过的疑问、原句和录音时间，按最近课次排序。",
                 {"offset": offset},
+            )
+        )
+
+        text = {"type": "string"}
+        context.register_tool(
+            classroom_tool(
+                "workspace/notes",
+                "learning_notes",
+                "列出本人笔记，或读取指定笔记的正文、课堂来源和当前 revision。",
+                {"note_id": text},
+            )
+        )
+        context.register_tool(
+            classroom_tool(
+                "workspace/page",
+                "learning_material_page",
+                "读取本人 PDF 的指定页或 PPTX 的指定幻灯片。",
+                {"asset_id": text, "page": {"type": "integer", "minimum": 1}},
+                ("asset_id", "page"),
+            )
+        )
+        context.register_tool(
+            classroom_tool(
+                "workspace/annotate",
+                "learning_annotate_page",
+                "学生要求修改资料批注时，先读取该页及 annotation_version，再提交批注。",
+                {
+                    "asset_id": text,
+                    "page": {"type": "integer", "minimum": 1},
+                    "version": text,
+                    "content": text,
+                },
+                ("asset_id", "page", "version", "content"),
+                write=True,
+            )
+        )
+        context.register_tool(
+            classroom_tool(
+                "workspace/edit",
+                "learning_edit_note",
+                "学生要求修改笔记时，先读最新正文与 revision，再提交完整更新。保留未要求修改的内容。",
+                {"note_id": text, "revision": offset, "title": text, "content": text},
+                ("note_id", "revision", "title", "content"),
+                write=True,
             )
         )
 

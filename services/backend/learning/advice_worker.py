@@ -15,9 +15,10 @@ from sqlalchemy.dialects.postgresql import insert
 
 from .advice_policy import delivery_time, lock_owner, settings
 from .advice_schema import deliveries, jobs, outbox, schedule
-from .assistant_api import STUDY_TOOLS
 from .classroom_schema import courses, personal_evidence, recordings
 from .db import Asset, Binding, sessions
+from .runtime_json import generate
+from .workspace_schema import activities
 
 DAY = 86400
 log = logging.getLogger(__name__)
@@ -121,6 +122,24 @@ def context(db, job, now):
             segs = r.segments or []
             evidence = {e["segment"]: e for e in r.evidence or []}
             kinds = {i: k for i, k in marks}
+            practice = {}
+            attempts = db.execute(
+                select(activities.c.source, activities.c.answer)
+                .where(
+                    activities.c.owner == job.owner,
+                    activities.c.recording_id == r.id,
+                    activities.c.kind == "quiz",
+                )
+                .order_by(activities.c.created.desc(), activities.c.id)
+            ).all()
+            for source, answer in attempts:
+                if answer is not None:
+                    practice.setdefault(
+                        source["segment"],
+                        {"correct": answer["correct"], "choice": answer["choice"]},
+                    )
+            for index in practice:
+                kinds.setdefault(index, "practice")
             for i in list(dict.fromkeys([*kinds, *evidence]))[:12]:
                 if not 0 <= i < len(segs):
                     continue
@@ -136,6 +155,7 @@ def context(db, job, now):
                         end_ms=seg["end_ms"],
                         quote=seg["text"][:600],
                         kind=kinds.get(i, "teaching"),
+                        practice=practice.get(i),
                         topic=e.get("topic", ""),
                         chapter=e.get("chapter", ""),
                         material_id=e.get("material_id"),
@@ -169,7 +189,27 @@ def context(db, job, now):
         if target.material_id
         else None
     )
+    asset_ids = {r.material_id for r in [target, *previous] if r.material_id}
+    material_practice = []
+    if asset_ids:
+        answers = db.execute(
+            select(activities.c.source, activities.c.answer)
+            .where(
+                activities.c.owner == job.owner,
+                activities.c.kind == "quiz",
+                activities.c.answer.is_not(None),
+                activities.c.source["asset_id"].as_string().in_(asset_ids),
+            )
+            .order_by(activities.c.created.desc())
+            .limit(8)
+        )
+        material_practice = [
+            {"name": s.get("name"), "page": s.get("page"), "correct": a["correct"]}
+            for s, a in answers
+            if a
+        ]
     return dict(
+        material_practice=material_practice,
         scheduled_material=material,
         course=target.course,
         lesson_id=target.id,
@@ -199,54 +239,9 @@ def decide(url, owner, job_id, data):
         "source 是 sources 从 0 开始的索引，delay_minutes 是推迟分钟数，channel 为 inbox/both。\n"
         + json.dumps(data, ensure_ascii=False)
     )
-    with httpx.Client(
-        base_url=url, headers={"X-Agent-Id": "default"}, trust_env=False, timeout=75
-    ) as client:
-        r = client.get("/api/tools")
-        r.raise_for_status()
-        if any(t["enabled"] and t["name"] not in STUDY_TOOLS for t in r.json()):
-            raise ValueError("dedicated runtime required")
-        payload = {
-            "session_id": "advice-" + job_id + "-" + uuid4().hex,
-            "user_id": owner,
-            "channel": "console",
-            "request_context": {"source": "cron"},
-            "input": [
-                {
-                    "type": "message",
-                    "role": "user",
-                    "content": [{"type": "text", "text": prompt}],
-                }
-            ],
-        }
-        with client.stream("POST", "/api/console/chat", json=payload) as response:
-            response.raise_for_status()
-            for line in response.iter_lines():
-                if not line.startswith("data:"):
-                    continue
-                raw = line[5:].strip()
-                if not raw or raw == "[DONE]":
-                    continue
-                event = json.loads(raw)
-                if event.get("status") == "completed" and "output" in event:
-                    replies = [
-                        "".join(
-                            p.get("text", "")
-                            for p in m.get("content", [])
-                            if p.get("type") == "text"
-                        )
-                        for m in event["output"]
-                        if m.get("type") == "message" and m.get("role") == "assistant"
-                    ]
-                    if replies:
-                        return Decision.model_validate_json(
-                            replies[-1]
-                            .strip()
-                            .removeprefix("```json")
-                            .removesuffix("```")
-                            .strip()
-                        )
-    raise ValueError("incomplete decision")
+    return generate(
+        url, owner, "advice-" + job_id + "-" + uuid4().hex, prompt, Decision, "cron"
+    )
 
 
 def claim(db, now):

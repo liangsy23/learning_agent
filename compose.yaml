@@ -42,7 +42,7 @@ services:
       CLASS_MODEL_KEY: ${CLASS_MODEL_KEY:-}
       CLASS_MODEL_NAME: ${CLASS_MODEL_NAME:-deepseek-chat}
     volumes: [files:/files]
-    networks: [data, clients]
+    networks: [data, clients, integrations]
   advice-worker:
     build: ./services/backend
     command: ["python", "-m", "learning.advice_worker"]

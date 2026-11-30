@@ -30,6 +30,18 @@ def material_pages(asset):
             str(i + 1): page.extract_text()[:1800]
             for i, page in enumerate(reader.pages[:40])
         }
+    if asset.name.lower().endswith((".ppt", ".pptx")):
+        from .db import Binding
+        from .workspace import mapped_material, unit_url, upstream
+
+        with sessions.begin() as db:
+            if not db.get(Binding, asset.owner):
+                return {}
+            _, row = mapped_material(db, asset.owner, asset.id)
+        return {
+            str(i): upstream("GET", unit_url(row) + f"/units/{i}")["text"][:1800]
+            for i in range(1, min(row["pages"], 40) + 1)
+        }
     if asset.name.lower().endswith((".txt", ".md")):
         return {"文本": path.read_bytes()[:8000].decode("utf8", errors="replace")}
     return {}

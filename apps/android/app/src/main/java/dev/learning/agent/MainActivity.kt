@@ -53,6 +53,9 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     private var token = ""
     private val http = OkHttpClient.Builder().followRedirects(false).build()
 
+    private val workspaceHttp =
+        http.newBuilder().readTimeout(150, java.util.concurrent.TimeUnit.SECONDS).build()
+
     private fun request(
         path: String,
         body: RequestBody? = null,
@@ -83,6 +86,75 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             consume(body)
         }
     }
+
+    suspend fun workspace(
+        path: String,
+        method: String = "GET",
+        payload: JSONObject? = null,
+        page: Int? = null,
+    ): Any? =
+        withContext(Dispatchers.IO) {
+            val params = page?.let { "page" to it.toString() }
+            val body = payload?.toString()?.toRequestBody("application/json".toMediaType())
+            val req =
+                request("workspace/" + path, query = params)
+                    .newBuilder()
+                    .method(method, body)
+                    .build()
+            workspaceHttp.newCall(req).execute().use { response ->
+                val data = response.body?.string().orEmpty()
+                if (!response.isSuccessful)
+                    throw IOException(
+                        runCatching { JSONObject(data).getString("detail") }
+                            .getOrDefault("请求失败（HTTP ${response.code}）")
+                    )
+                if (data.isBlank()) null else org.json.JSONTokener(data).nextValue()
+            }
+        }
+
+    suspend fun originalPage(key: String, number: Int): android.graphics.Bitmap =
+        withContext(Dispatchers.IO) {
+            val file =
+                java.io.File.createTempFile(
+                    "study-",
+                    ".pdf",
+                    getApplication<android.app.Application>().cacheDir,
+                )
+            try {
+                val req = request("workspace/materials/" + java.util.UUID.fromString(key) + "/pdf")
+                workspaceHttp.newCall(req).execute().use { r ->
+                    if (!r.isSuccessful) throw IOException("原页暂不可用（HTTP ${r.code}）")
+                    file.outputStream().use { out -> r.body!!.byteStream().copyTo(out) }
+                }
+                android.os.ParcelFileDescriptor.open(
+                        file,
+                        android.os.ParcelFileDescriptor.MODE_READ_ONLY,
+                    )
+                    .use { fd ->
+                        android.graphics.pdf.PdfRenderer(fd).use { pdf ->
+                            pdf.openPage(number - 1).use { page ->
+                                val scale = 1440f / maxOf(page.width, page.height)
+                                val bitmap =
+                                    android.graphics.Bitmap.createBitmap(
+                                        maxOf(1, (page.width * scale).toInt()),
+                                        maxOf(1, (page.height * scale).toInt()),
+                                        android.graphics.Bitmap.Config.ARGB_8888,
+                                    )
+                                bitmap.eraseColor(android.graphics.Color.WHITE)
+                                page.render(
+                                    bitmap,
+                                    null,
+                                    null,
+                                    android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY,
+                                )
+                                bitmap
+                            }
+                        }
+                    }
+            } finally {
+                file.delete()
+            }
+        }
 
     private fun listFiles(): List<Asset> {
         val rows = execute(request("files")) { JSONArray(it.string()) }
@@ -383,11 +455,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 var password by remember { mutableStateOf("") }
+                var workspaceSource by remember { mutableStateOf<JSONObject?>(null) }
                 var showChat by remember { mutableStateOf(false) }
                 var showAdvice by remember { mutableStateOf(false) }
                 LaunchedEffect(openAdvice, client.signedIn, client.busy) {
                     if (openAdvice && client.signedIn && !client.busy) {
                         openAdvice = false
+                        workspaceSource = null
                         showChat = false
                         showAdvice = true
                         client.loadAdvice()
@@ -424,10 +498,13 @@ class MainActivity : ComponentActivity() {
                             Text("停止并保存 · " + course)
                         }
                     }
-                    if (showAdvice && client.signedIn) {
+                    if (workspaceSource != null && client.signedIn) {
+                        StudentWorkspace(client, workspaceSource!!) { workspaceSource = null }
+                    } else if (showAdvice && client.signedIn) {
                         AdviceInbox(
                             client,
                             back = { showAdvice = false },
+                            openWorkspace = { workspaceSource = it },
                             download = { asset ->
                                 client.selected = asset
                                 save.launch(asset.name)
@@ -504,6 +581,12 @@ class MainActivity : ComponentActivity() {
                                 Text("允许准时提醒")
                             }
                         }
+                        TextButton(
+                            onClick = { workspaceSource = JSONObject() },
+                            enabled = !client.busy,
+                        ) {
+                            Text("学习工作空间")
+                        }
                         Row {
                             TextButton(
                                 onClick = {
@@ -547,7 +630,7 @@ class MainActivity : ComponentActivity() {
                         }
                         if (client.files.isEmpty() && !client.busy) Text("还没有文件")
                     }
-                    if (!showChat && !showAdvice) {
+                    if (workspaceSource == null && !showChat && !showAdvice) {
                         if (client.busy) LinearProgressIndicator()
                         if (client.notice.isNotEmpty()) Text(client.notice)
                         LazyColumn {

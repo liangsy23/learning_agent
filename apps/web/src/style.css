@@ -188,3 +188,69 @@ small {
 .assistant button {
   justify-self: start;
 }
+
+.study-workspace fieldset {
+  margin: 1.25rem 0;
+  padding: 1.15rem;
+  border: 1px solid #b9c9bf;
+  border-radius: 8px;
+  background: white;
+  min-width: 0;
+}
+.study-workspace legend,
+.study-workspace dt {
+  font-weight: 700;
+}
+.study-workspace textarea,
+.study-workspace select {
+  font: inherit;
+  padding: 0.6rem;
+  max-width: 100%;
+}
+.study-actions,
+.concept-map > div {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin: 0.75rem 0;
+}
+.concept-map button[aria-pressed="true"] {
+  border: 1px solid #b9c9bf;
+  border-radius: 0.5rem;
+  padding: 0.4rem 0.8rem;
+}
+.study-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 650px) {
+  header,
+  header aside {
+    flex-wrap: wrap;
+  }
+}
+
+@media (min-width: 900px) {
+  main:has(.study-workspace) {
+    width: min(76rem, 94%);
+  }
+  .study-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+    gap: 1.2rem;
+    align-items: start;
+  }
+  .study-workspace > h1,
+  .study-workspace > p[role="status"],
+  .study-workspace > fieldset:last-child {
+    grid-column: 1 / -1;
+  }
+  .study-workspace fieldset {
+    margin: 0;
+  }
+  .study-text {
+    max-height: 52vh;
+    overflow: auto;
+  }
+}

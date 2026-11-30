@@ -1,3 +1,4 @@
+import { StudyWorkspace, type StudySource } from "./StudyWorkspace";
 import { Advice } from "./Advice";
 import { Assistant } from "./Assistant";
 import { Classroom } from "./Classroom";
@@ -25,6 +26,11 @@ async function request(path: string, init: RequestInit = {}) {
 function Workspace() {
   const [user, setUser] = useState<User | null>(null);
   const [page, setPage] = useState("classroom");
+  const [studySource, setStudySource] = useState<StudySource>({});
+  function openStudy(source: StudySource) {
+    setStudySource(source);
+    setPage("workspace");
+  }
   const [unread, setUnread] = useState(0);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [message, setMessage] = useState("");
@@ -107,6 +113,14 @@ function Workspace() {
             <button
               className="plain"
               onClick={() =>
+                page === "workspace" ? setPage("classroom") : openStudy({})
+              }
+            >
+              {page === "workspace" ? "返回课堂" : "学习工作空间"}
+            </button>
+            <button
+              className="plain"
+              onClick={() =>
                 setPage(page === "assistant" ? "classroom" : "assistant")
               }
             >
@@ -170,7 +184,13 @@ function Workspace() {
             </form>
           </section>
         ) : page === "advice" ? (
-          <Advice request={request} />
+          <Advice request={request} openStudy={openStudy} />
+        ) : page === "workspace" ? (
+          <StudyWorkspace
+            request={request}
+            initial={studySource}
+            assets={assets}
+          />
         ) : page === "assistant" ? (
           <Assistant />
         ) : (
@@ -210,6 +230,14 @@ function Workspace() {
                     <a href={"/api/files/" + a.id} download={a.name}>
                       {a.name}
                     </a>
+                    {/\.(pdf|pptx?)$/i.test(a.name) && (
+                      <button
+                        className="plain"
+                        onClick={() => openStudy({ asset_id: a.id, page: 1 })}
+                      >
+                        阅读
+                      </button>
+                    )}
                     <small>{a.size.toLocaleString()} B</small>
                   </div>
                 ))

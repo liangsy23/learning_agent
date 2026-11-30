@@ -85,7 +85,12 @@ internal fun Classes.postAdvice(rows: JSONArray, subject: String): List<Pair<Str
     }
 
 @Composable
-fun AdviceInbox(client: Client, back: () -> Unit, download: (Asset) -> Unit) {
+fun AdviceInbox(
+    client: Client,
+    back: () -> Unit,
+    openWorkspace: (JSONObject) -> Unit,
+    download: (Asset) -> Unit,
+) {
     var showSettings by remember { mutableStateOf(false) }
     val settings = client.adviceSettings
     if (showSettings && settings != null) {
@@ -137,6 +142,24 @@ fun AdviceInbox(client: Client, back: () -> Unit, download: (Asset) -> Unit) {
                     )
                 TextButton(onClick = { player = client.playCitation(ref) }) {
                     Text("播放出处 · ${ref.milliseconds/1000} 秒")
+                }
+                TextButton(
+                    onClick = {
+                        val source = JSONObject(src.toString()).put("course", course)
+                        if (!src.isNull("material_id"))
+                            source
+                                .put("asset_id", src.getString("material_id"))
+                                .put(
+                                    "page",
+                                    Regex("""(\d+)$""")
+                                        .find(src.optString("chapter"))
+                                        ?.value
+                                        ?.toIntOrNull() ?: 1,
+                                )
+                        openWorkspace(source)
+                    }
+                ) {
+                    Text("在工作空间学习")
                 }
                 client.files
                     .find { it.id == ref.material }
