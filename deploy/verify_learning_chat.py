@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 import wave
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from http.server import ThreadingHTTPServer
@@ -181,7 +181,8 @@ def verify_clients(name, pw, model, course, web, device, android_origin):
     print("PASS Android login, Web history and ask", flush=True)
 
 
-def verify(origin, web=None, device=None, android_origin=None):
+@contextmanager
+def student_runtime(origin, provider_type=Provider):
     with ExitStack() as stack:
         root = Path(
             stack.enter_context(tempfile.TemporaryDirectory(prefix="learning-chat-"))
@@ -254,7 +255,7 @@ def verify(origin, web=None, device=None, android_origin=None):
             json={"source": str(ROOT / "integrations/qwenpaw")},
             timeout=90,
         )
-        provider = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
+        provider = ThreadingHTTPServer(("127.0.0.1", 0), provider_type)
         provider.tool_call_name = "learning_lessons"
         provider.tools = set()
         provider.preference_seen = False
@@ -276,6 +277,20 @@ def verify(origin, web=None, device=None, android_origin=None):
         client.post(
             "/api/login", json={"name": name, "password": pw}
         ).raise_for_status()
+        yield root, api, provider, client, name, pw, owner, course
+
+
+def verify(origin, web=None, device=None, android_origin=None):
+    with student_runtime(origin) as (
+        root,
+        api,
+        provider,
+        client,
+        name,
+        pw,
+        owner,
+        course,
+    ):
         start = datetime.now(UTC) - timedelta(hours=2)
         client.post(
             "/api/classroom/schedule",

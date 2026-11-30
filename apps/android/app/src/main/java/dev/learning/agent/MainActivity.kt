@@ -138,6 +138,60 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     var chatLoaded by mutableStateOf(false)
         private set
 
+    var advice by mutableStateOf(emptyList<JSONObject>())
+        private set
+
+    private fun inboxRows(): List<JSONObject> =
+        execute(request("advice/inbox")) {
+            val rows = JSONArray(it.string())
+            List(rows.length()) { i -> rows.getJSONObject(i) }
+        }
+
+    var adviceSettings by mutableStateOf<JSONObject?>(null)
+        private set
+
+    fun loadAdvice() = runAction {
+        advice = withContext(Dispatchers.IO) { inboxRows() }
+        adviceSettings =
+            withContext(Dispatchers.IO) {
+                execute(request("advice/settings")) { JSONObject(it.string()) }
+            }
+    }
+
+    fun saveAdviceSettings(settings: JSONObject) = runAction {
+        val body = settings.toString().toRequestBody("application/json".toMediaType())
+        adviceSettings =
+            withContext(Dispatchers.IO) {
+                execute(request("advice/settings").newBuilder().put(body).build()) {
+                    JSONObject(it.string())
+                }
+            }
+        advice = withContext(Dispatchers.IO) { inboxRows() }
+        classes.jobs()
+        notice = "提醒设置已保存"
+    }
+
+    fun adviceAction(row: JSONObject, action: String) = runAction {
+        advice =
+            withContext(Dispatchers.IO) {
+                val body =
+                    JSONObject()
+                        .put("action", action)
+                        .put("edition", row.getInt("edition"))
+                        .toString()
+                execute(
+                    request(
+                        "advice/" + row.getString("id") + "/action",
+                        body.toRequestBody("application/json".toMediaType()),
+                    )
+                ) {
+                    Unit
+                }
+                classes.manager.cancel(row.getString("id") + ":" + row.getInt("edition"), 4)
+                inboxRows()
+            }
+    }
+
     fun loadChat() = runAction {
         val history =
             withContext(Dispatchers.IO) {
@@ -269,6 +323,8 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             execute(request("logout", ByteArray(0).toRequestBody())) { Unit }
         }
         classes.logout()
+        advice = emptyList()
+        adviceSettings = null
         messages = emptyList()
         partial = ""
         preference = ""
@@ -314,12 +370,29 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
 class MainActivity : ComponentActivity() {
     private val client by viewModels<Client>()
 
+    private var openAdvice by mutableStateOf(false)
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == ADVICE_CHANNEL) openAdvice = true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        openAdvice = intent.action == ADVICE_CHANNEL
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme {
                 var password by remember { mutableStateOf("") }
                 var showChat by remember { mutableStateOf(false) }
+                var showAdvice by remember { mutableStateOf(false) }
+                LaunchedEffect(openAdvice, client.signedIn, client.busy) {
+                    if (openAdvice && client.signedIn && !client.busy) {
+                        openAdvice = false
+                        showChat = false
+                        showAdvice = true
+                        client.loadAdvice()
+                    }
+                }
                 val open =
                     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri
                         ->
@@ -351,7 +424,16 @@ class MainActivity : ComponentActivity() {
                             Text("停止并保存 · " + course)
                         }
                     }
-                    if (showChat && client.signedIn) {
+                    if (showAdvice && client.signedIn) {
+                        AdviceInbox(
+                            client,
+                            back = { showAdvice = false },
+                            download = { asset ->
+                                client.selected = asset
+                                save.launch(asset.name)
+                            },
+                        )
+                    } else if (showChat && client.signedIn) {
                         StudyChat(
                             client,
                             back = { showChat = false },
@@ -422,14 +504,25 @@ class MainActivity : ComponentActivity() {
                                 Text("允许准时提醒")
                             }
                         }
-                        TextButton(
-                            onClick = {
-                                showChat = true
-                                client.loadChat()
-                            },
-                            enabled = !client.busy,
-                        ) {
-                            Text("学习助手")
+                        Row {
+                            TextButton(
+                                onClick = {
+                                    showAdvice = true
+                                    client.loadAdvice()
+                                },
+                                enabled = !client.busy,
+                            ) {
+                                Text("学习建议")
+                            }
+                            TextButton(
+                                onClick = {
+                                    showChat = true
+                                    client.loadChat()
+                                },
+                                enabled = !client.busy,
+                            ) {
+                                Text("学习助手")
+                            }
                         }
                         TextButton(onClick = { client.syncClasses() }, enabled = !client.busy) {
                             Text("同步并查看课表")
@@ -454,7 +547,7 @@ class MainActivity : ComponentActivity() {
                         }
                         if (client.files.isEmpty() && !client.busy) Text("还没有文件")
                     }
-                    if (!showChat) {
+                    if (!showChat && !showAdvice) {
                         if (client.busy) LinearProgressIndicator()
                         if (client.notice.isNotEmpty()) Text(client.notice)
                         LazyColumn {

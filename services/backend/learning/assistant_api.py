@@ -18,6 +18,15 @@ SOURCE = re.compile(r"\[来源:([0-9a-fA-F-]{36}):(\d{1,9})\]")
 TOOLS = {"learning_questions", "learning_lesson_evidence"}
 
 
+STUDY_TOOLS = {
+    "memory_search",
+    "learning_lessons",
+    "learning_lesson_evidence",
+    "learning_questions",
+    "foundation_probe",
+}
+
+
 def runtime(user, db):
     binding = db.get(Binding, user.id)
     if not binding:
@@ -218,14 +227,7 @@ async def chat(body: Question, user: Principal, db: Db):
         # An existing Phase 1 binding may still point to a general-purpose workspace.
         tools = await client.get(url + "/api/tools")
         tools.raise_for_status()
-        allowed = {
-            "memory_search",
-            "learning_lessons",
-            "learning_lesson_evidence",
-            "learning_questions",
-            "foundation_probe",
-        }
-        if any(t["enabled"] and t["name"] not in allowed for t in tools.json()):
+        if any(t["enabled"] and t["name"] not in STUDY_TOOLS for t in tools.json()):
             raise HTTPException(503, "请先为此账号启用专用学习助手配置")
         upstream = await client.send(
             client.build_request("POST", url + "/api/console/chat", json=payload),

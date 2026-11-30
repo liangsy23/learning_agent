@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import select
 
+from .advice_api import router as advice_router
 from .assistant_api import router as assistant_router
 from .auth import Db, Principal, credential, digest, hasher
 from .classroom import router as classroom_router
@@ -23,6 +24,7 @@ from .learning_tools import runtime_owner
 app = FastAPI(title="Learning Backend", version="0.1.0")
 app.include_router(classroom_router)
 app.include_router(assistant_router)
+app.include_router(advice_router)
 app.include_router(tools_router)
 store = Path(os.environ["FILE_ROOT"]).resolve()
 store.mkdir(parents=True, exist_ok=True)

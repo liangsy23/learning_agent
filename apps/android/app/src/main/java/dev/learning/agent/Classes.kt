@@ -77,7 +77,10 @@ internal class Classes(val context: Context) {
     fun session(origin: String, user: String, token: String) =
         synchronized(Classes::class.java) {
             val key = origin.trim().trimEnd('/') + "|" + user
-            if (identity != key) replace(JSONArray())
+            if (identity != key) {
+                clearAdvice()
+                replace(JSONArray())
+            }
             prefs
                 .edit()
                 .putString("identity", key)
@@ -90,6 +93,7 @@ internal class Classes(val context: Context) {
     fun logout() =
         synchronized(Classes::class.java) {
             replace(JSONArray())
+            clearAdvice()
             prefs.edit().clear().commit()
             context.stopService(Intent(context, Recorder::class.java))
         }
@@ -161,19 +165,35 @@ internal class ClassSync(val c: Classes) {
     private val origin = session["origin"] as? String ?: ""
     private val token = session["token"] as? String ?: ""
 
-    private fun call(path: String, body: RequestBody? = null): String {
+    private fun call(path: String, body: RequestBody? = null, advice: Boolean = false): String {
         check(c.identity == identity && identity.isNotEmpty())
         val r =
             Request.Builder()
-                .url("$origin/api/classroom/$path")
+                .url("$origin/api/" + (if (advice) "advice/" else "classroom/") + path)
                 .header("Authorization", "Bearer $token")
                 .header("X-Learning-Client", "1")
-        if (body != null) r.put(body)
+        if (body != null) {
+            if (advice) r.post(body) else r.put(body)
+        }
         return client.newCall(r.build()).execute().use {
             if (!it.isSuccessful) throw IOException("课堂同步 HTTP ${it.code}")
             it.body!!.string()
         }
     }
+
+    fun syncAdvice() =
+        synchronized(syncLock) {
+            val rows = JSONArray(call("android", advice = true))
+            for ((id, edition) in c.postAdvice(rows, identity)) {
+                val body =
+                    JSONObject()
+                        .put("action", "ack")
+                        .put("edition", edition)
+                        .toString()
+                        .toRequestBody("application/json".toMediaType())
+                call("$id/action", body, advice = true)
+            }
+        }
 
     companion object {
         private val syncLock = Any()
@@ -242,7 +262,9 @@ class ClassJobs : JobService() {
             val retry = runCatching { if (c.identity.isNotEmpty()) ClassSync(c).sync() }.isFailure
             if (retry) c.prefs.edit().putString("syncMsg", "课堂同步待重试，请检查网络或重新登录").apply()
             else c.prefs.edit().putString("syncMsg", "课堂同步完成").apply()
-            jobFinished(params, retry)
+            val adviceRetry =
+                runCatching { if (c.identity.isNotEmpty()) ClassSync(c).syncAdvice() }.isFailure
+            jobFinished(params, retry || adviceRetry)
         }
         return true
     }

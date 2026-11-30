@@ -6,6 +6,8 @@ Android 已支持课表通知、学生确认录音及上传。Web 提供课表�
 
 Web 和 Android 提供「学习助手」入口，支持接续同一段对话并查阅课堂出处。[Phase 3 配置与验证](docs/phase3-assistant.md)
 
+登录后可在「学习建议」查看基于本人课堂证据的课前预习和课后巩固建议，并设置免打扰时段及提醒频率。[Phase 4 启动与验证](docs/phase4-proactive.md)
+
 ## 启动 Backend 和 Web
 
 需要 Docker Engine、支持 BuildKit 的 Docker Compose v2 和 OpenSSL。从仓库根目录运行以下命令。首次执行会创建本机开发配置。

@@ -84,7 +84,7 @@ if [[ $mode == backup ]]; then
     exit 0
 fi
 
-compose up -d --wait --wait-timeout 150 db backend classroom-worker web
+compose up -d --wait --wait-timeout 150 db backend classroom-worker advice-worker web
 compose exec -T backend python -c 'import httpx; c=httpx.Client(trust_env=False); c.get("http://localhost:8010/health/ready").raise_for_status(); c.get("http://web:8080/").raise_for_status(); assert c.get("http://web:8080/api/me").status_code==401'
 echo "Database, backend and web ready"
 if [[ $mode == tunnel ]]; then touch "$state/tunnel-enabled"; fi

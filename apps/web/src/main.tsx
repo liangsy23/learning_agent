@@ -1,3 +1,4 @@
+import { Advice } from "./Advice";
 import { Assistant } from "./Assistant";
 import { Classroom } from "./Classroom";
 import { useState, useEffect, type FormEvent } from "react";
@@ -23,7 +24,8 @@ async function request(path: string, init: RequestInit = {}) {
 
 function Workspace() {
   const [user, setUser] = useState<User | null>(null);
-  const [assistant, setAssistant] = useState(false);
+  const [page, setPage] = useState("classroom");
+  const [unread, setUnread] = useState(0);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -48,6 +50,27 @@ function Workspace() {
       active = false;
     };
   }, [user]);
+  useEffect(() => {
+    setUnread(0);
+    if (!user || page === "advice") return;
+    const controller = new AbortController();
+    async function check() {
+      try {
+        const result = await request("advice/unread", {
+          signal: controller.signal,
+        });
+        if (!controller.signal.aborted) setUnread(result.count);
+      } catch {
+        // The next poll retries the notification counter after a connection failure.
+      }
+    }
+    void check();
+    const timer = setInterval(check, 60000);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [user, page]);
   async function action(f: () => Promise<void>) {
     setBusy(true);
     setMessage("");
@@ -81,8 +104,24 @@ function Workspace() {
         <strong>学习空间</strong>
         {user && (
           <aside>
-            <button className="plain" onClick={() => setAssistant(!assistant)}>
-              {assistant ? "返回课堂" : "学习助手"}
+            <button
+              className="plain"
+              onClick={() =>
+                setPage(page === "assistant" ? "classroom" : "assistant")
+              }
+            >
+              {page === "assistant" ? "返回课堂" : "学习助手"}
+            </button>
+            <button
+              className="plain"
+              onClick={() =>
+                setPage(page === "advice" ? "classroom" : "advice")
+              }
+            >
+              {page === "advice" ? "返回课堂" : "学习建议"}
+              {page !== "advice" && unread > 0 && (
+                <span aria-live="polite">（{unread} 条待处理）</span>
+              )}
             </button>
             {user.name}{" "}
             <button
@@ -92,7 +131,7 @@ function Workspace() {
                 action(async () => {
                   await request("logout", { method: "POST" });
                   setAssets([]);
-                  setAssistant(false);
+                  setPage("classroom");
                   setUser(null);
                 })
               }
@@ -130,7 +169,9 @@ function Workspace() {
               <button disabled={busy}>登录</button>
             </form>
           </section>
-        ) : assistant ? (
+        ) : page === "advice" ? (
+          <Advice request={request} />
+        ) : page === "assistant" ? (
           <Assistant />
         ) : (
           <section>

@@ -11,6 +11,8 @@ from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
+from .advice_policy import invalidate, lock_owner
+from .advice_schema import schedule as versioned_lessons
 from .auth import Db, Principal
 from .classroom_schema import courses, lessons, personal_evidence, recordings, terms
 from .db import Asset
@@ -115,12 +117,17 @@ def list_lessons(user: Principal, db: Db):
 
 @router.put("/lessons/{lesson_id}")
 def move(lesson_id: UUID, body: Slot, user: Principal, db: Db):
+    lock_owner(db, user.id)
     row = owned(db, lessons, lesson_id, user.id, True)
     try:
+        values = slot_values(body, user, db)
+        if all(row[k] == v for k, v in values.items()):
+            return {"id": row.id}
+        invalidate(db, row.id)
         db.execute(
-            update(lessons)
-            .where(lessons.c.id == row.id)
-            .values(**slot_values(body, user, db))
+            update(versioned_lessons)
+            .where(versioned_lessons.c.id == row.id)
+            .values(revision=versioned_lessons.c.revision + 1, **values)
         )
         db.commit()
     except IntegrityError:
@@ -130,7 +137,9 @@ def move(lesson_id: UUID, body: Slot, user: Principal, db: Db):
 
 @router.delete("/lessons/{lesson_id}")
 def cancel(lesson_id: UUID, user: Principal, db: Db):
+    lock_owner(db, user.id)
     row = owned(db, lessons, lesson_id, user.id, True)
+    invalidate(db, row.id)
     db.execute(update(lessons).where(lessons.c.id == row.id).values(cancelled=True))
     db.commit()
     return {"id": row.id}

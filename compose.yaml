@@ -43,6 +43,15 @@ services:
       CLASS_MODEL_NAME: ${CLASS_MODEL_NAME:-deepseek-chat}
     volumes: [files:/files]
     networks: [data, clients]
+  advice-worker:
+    build: ./services/backend
+    command: ["python", "-m", "learning.advice_worker"]
+    restart: unless-stopped
+    depends_on:
+      backend: {condition: service_healthy}
+    environment:
+      DATABASE_URL: postgresql+psycopg://learning:${POSTGRES_PASSWORD}@db/learning
+    networks: [data, integrations]
   web:
     build: ./apps/web
     depends_on:

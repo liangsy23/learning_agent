@@ -1,6 +1,7 @@
 # Optional when the build environment has an enterprise TLS trust bundle.
 services:
   backend: {build: {secrets: [build_ca]}}
+  advice-worker: {build: {secrets: [build_ca]}}
   classroom-worker: {build: {secrets: [build_ca]}}
   web: {build: {secrets: [build_ca]}}
 secrets:
