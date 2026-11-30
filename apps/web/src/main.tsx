@@ -1,3 +1,4 @@
+import { Assistant } from "./Assistant";
 import { Classroom } from "./Classroom";
 import { useState, useEffect, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
@@ -22,6 +23,7 @@ async function request(path: string, init: RequestInit = {}) {
 
 function Workspace() {
   const [user, setUser] = useState<User | null>(null);
+  const [assistant, setAssistant] = useState(false);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -79,6 +81,9 @@ function Workspace() {
         <strong>学习空间</strong>
         {user && (
           <aside>
+            <button className="plain" onClick={() => setAssistant(!assistant)}>
+              {assistant ? "返回课堂" : "学习助手"}
+            </button>
             {user.name}{" "}
             <button
               className="plain"
@@ -87,6 +92,7 @@ function Workspace() {
                 action(async () => {
                   await request("logout", { method: "POST" });
                   setAssets([]);
+                  setAssistant(false);
                   setUser(null);
                 })
               }
@@ -124,6 +130,8 @@ function Workspace() {
               <button disabled={busy}>登录</button>
             </form>
           </section>
+        ) : assistant ? (
+          <Assistant />
         ) : (
           <section>
             <Classroom request={request} assets={assets} />

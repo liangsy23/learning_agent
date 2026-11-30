@@ -4,6 +4,8 @@ Android 和 Web 通过 Learning Backend 共用账号与文件。Backend 负责�
 
 Android 已支持课表通知、学生确认录音及上传。Web 提供课表维护、课堂播放和分析入口。[Phase 2 启动与验收记录](docs/phase2-classroom.md)
 
+Web 和 Android 提供「学习助手」入口，支持接续同一段对话并查阅课堂出处。[Phase 3 配置与验证](docs/phase3-assistant.md)
+
 ## 启动 Backend 和 Web
 
 需要 Docker Engine、支持 BuildKit 的 Docker Compose v2 和 OpenSSL。从仓库根目录运行以下命令。首次执行会创建本机开发配置。
@@ -66,13 +68,13 @@ Android 模拟器默认 Backend 地址是 `http://10.0.2.2:8010`。模拟器没�
 
 2. 在 `.env` 中，将 `UPSTREAM_DIR` 设为该父目录的绝对路径，`DEPLOY_DIR` 设为本仓库 `deploy` 的绝对路径。将 `LEARNING_SUBJECT` 设为创建账号时输出的 UUID，将 `TOOL_TICKET` 设为本实例专用的随机密钥，可通过 `openssl rand -hex 32` 生成。
 
-3. 启动服务、绑定账号，并在 QwenPaw 中安装本项目的探测工具。绑定命令会提示输入同一份 `TOOL_TICKET`。
+3. 启动服务、绑定账号，并在 QwenPaw 中安装本项目的学习查询和连接验证工具。绑定命令会提示输入同一份 `TOOL_TICKET`。
 
    ```sh
    stack() { docker compose -f compose.yaml -f deploy/upstreams.compose.yaml "$@"; }
    stack up -d --build qwenpaw deeptutor
    stack exec backend python -m learning.admin bind alice http://qwenpaw:8088 http://deeptutor:8001
-   stack exec qwenpaw python -c "import httpx; r=httpx.post('http://127.0.0.1:8088/api/plugins/install',json={'source':'/opt/foundation-probe'},timeout=60); r.raise_for_status(); print(r.json()['status'])"
+   stack exec qwenpaw python -c "import httpx; r=httpx.post('http://127.0.0.1:8088/api/plugins/install',json={'source':'/opt/foundation-probe','force':True},timeout=60); r.raise_for_status(); print(r.json()['status'])"
    ```
 
    待 QwenPaw 启动后执行安装，预期状态为 `active`。用 `stack logs qwenpaw deeptutor` 查看服务启动进度。模型供应商可在 `stack exec qwenpaw python -m qwenpaw --host 127.0.0.1 --port 8088 models config` 中配置和选择。调用任务和流式接口需要支持工具调用的模型。DeepTutor 笔记本验证无需模型密钥。

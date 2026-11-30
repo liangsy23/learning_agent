@@ -15,4 +15,4 @@ RUN --mount=type=secret,id=build_ca \
     rm -rf /var/lib/apt/lists/* /tmp/build-ca.crt
 USER app
 WORKDIR /runtime
-CMD ["python","-m","qwenpaw","app","--host","0.0.0.0","--port","8088"]
+CMD ["python","/opt/foundation-probe/learning_runtime.py","--host","0.0.0.0","--port","8088"]

@@ -13,12 +13,17 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import select
 
+from .assistant_api import router as assistant_router
 from .auth import Db, Principal, credential, digest, hasher
 from .classroom import router as classroom_router
 from .db import Asset, Binding, Session, User
+from .learning_tools import router as tools_router
+from .learning_tools import runtime_owner
 
 app = FastAPI(title="Learning Backend", version="0.1.0")
 app.include_router(classroom_router)
+app.include_router(assistant_router)
+app.include_router(tools_router)
 store = Path(os.environ["FILE_ROOT"]).resolve()
 store.mkdir(parents=True, exist_ok=True)
 limit = 16 * 1024 * 1024
@@ -180,14 +185,7 @@ def binding(db, user):
 
 @app.get("/internal/runtime/probe")
 def callback(request: Request, db: Db):
-    auth = request.headers.get("authorization", "")
-    if not auth.startswith("Bearer "):
-        raise HTTPException(401)
-    owner = db.scalar(
-        select(Binding.owner).where(Binding.tool_digest == digest(auth[7:]))
-    )
-    if owner is None:
-        raise HTTPException(403)
+    owner = runtime_owner(request, db)
     return {"subject": owner, "receipt": request.state.trace}
 
 

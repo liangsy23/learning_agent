@@ -126,6 +126,118 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         files = withContext(Dispatchers.IO) { listFiles() }
     }
 
+    var messages by mutableStateOf(emptyList<ChatMessage>())
+        private set
+
+    var partial by mutableStateOf("")
+        private set
+
+    var preference by mutableStateOf("")
+        private set
+
+    var chatLoaded by mutableStateOf(false)
+        private set
+
+    fun loadChat() = runAction {
+        val history =
+            withContext(Dispatchers.IO) {
+                execute(request("assistant/history")) { JSONObject(it.string()) }
+            }
+        val rows = history.getJSONArray("messages")
+        messages = List(rows.length()) { ChatMessage.from(rows.getJSONObject(it)) }
+        preference =
+            withContext(Dispatchers.IO) {
+                execute(request("assistant/preference")) {
+                    JSONObject(it.string()).getString("text")
+                }
+            }
+        chatLoaded = true
+        if (history.optBoolean("running")) notice = "助手正在回答，可稍后刷新对话"
+    }
+
+    fun savePreference(text: String) = runAction {
+        val body =
+            JSONObject()
+                .put("text", text)
+                .toString()
+                .toRequestBody("application/json".toMediaType())
+        withContext(Dispatchers.IO) {
+            execute(request("assistant/preference").newBuilder().put(body).build()) { Unit }
+        }
+        preference = text
+        notice = "学习偏好已保存"
+    }
+
+    fun ask(text: String) = runAction {
+        val body =
+            JSONObject()
+                .put("text", text)
+                .toString()
+                .toRequestBody("application/json".toMediaType())
+        val stream =
+            http.newBuilder().readTimeout(180, java.util.concurrent.TimeUnit.SECONDS).build()
+        val query = request("assistant/chat", body)
+        try {
+            withContext(Dispatchers.IO) {
+                stream.newCall(query).execute().use { r ->
+                    if (!r.isSuccessful)
+                        throw IOException(
+                            if (r.code == 409) "当前会话正在回答，请稍后刷新" else "请求失败（HTTP ${r.code}）"
+                        )
+                    withContext(Dispatchers.Main) {
+                        messages = messages + ChatMessage("user", text)
+                    }
+                    val source = requireNotNull(r.body).source()
+                    while (true) {
+                        val line = source.readUtf8Line() ?: throw IOException("回复中断，请刷新对话")
+                        val event = JSONObject(line)
+                        when (event.getString("event")) {
+                            "delta" ->
+                                withContext(Dispatchers.Main) { partial += event.getString("text") }
+                            "done" -> {
+                                val answer = ChatMessage.from(event.getJSONObject("message"))
+                                withContext(Dispatchers.Main) { messages = messages + answer }
+                                break
+                            }
+                            "error" -> throw IOException(event.getString("text"))
+                        }
+                    }
+                }
+            }
+        } finally {
+            partial = ""
+        }
+    }
+
+    fun playCitation(ref: Citation): android.media.MediaPlayer? {
+        val player = android.media.MediaPlayer()
+        return try {
+            val req =
+                request(
+                    "classroom/recordings/" + java.util.UUID.fromString(ref.recording) + "/audio"
+                )
+            player.setDataSource(
+                getApplication<android.app.Application>(),
+                Uri.parse(req.url.toString()),
+                mapOf("Authorization" to requireNotNull(req.header("Authorization"))),
+            )
+            player.setOnPreparedListener {
+                it.seekTo(ref.milliseconds, android.media.MediaPlayer.SEEK_CLOSEST)
+                it.start()
+            }
+            player.setOnErrorListener { _, _, _ ->
+                notice = "录音播放失败"
+                true
+            }
+            player.prepareAsync()
+            player
+        } catch (e: Exception) {
+            player.release()
+            notice = "录音播放失败"
+            null
+        }
+    }
+
     fun syncClasses() = runAction {
         val failure =
             withContext(Dispatchers.IO) {
@@ -157,6 +269,10 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             execute(request("logout", ByteArray(0).toRequestBody())) { Unit }
         }
         classes.logout()
+        messages = emptyList()
+        partial = ""
+        preference = ""
+        chatLoaded = false
         token = ""
         files = emptyList()
         selected = null
@@ -203,6 +319,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 var password by remember { mutableStateOf("") }
+                var showChat by remember { mutableStateOf(false) }
                 val open =
                     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri
                         ->
@@ -234,7 +351,16 @@ class MainActivity : ComponentActivity() {
                             Text("停止并保存 · " + course)
                         }
                     }
-                    if (!client.signedIn) {
+                    if (showChat && client.signedIn) {
+                        StudyChat(
+                            client,
+                            back = { showChat = false },
+                            download = { asset ->
+                                client.selected = asset
+                                save.launch(asset.name)
+                            },
+                        )
+                    } else if (!client.signedIn) {
                         OutlinedTextField(
                             client.origin,
                             { client.origin = it },
@@ -296,6 +422,15 @@ class MainActivity : ComponentActivity() {
                                 Text("允许准时提醒")
                             }
                         }
+                        TextButton(
+                            onClick = {
+                                showChat = true
+                                client.loadChat()
+                            },
+                            enabled = !client.busy,
+                        ) {
+                            Text("学习助手")
+                        }
                         TextButton(onClick = { client.syncClasses() }, enabled = !client.busy) {
                             Text("同步并查看课表")
                         }
@@ -319,18 +454,20 @@ class MainActivity : ComponentActivity() {
                         }
                         if (client.files.isEmpty() && !client.busy) Text("还没有文件")
                     }
-                    if (client.busy) LinearProgressIndicator()
-                    if (client.notice.isNotEmpty()) Text(client.notice)
-                    LazyColumn {
-                        items(client.files, key = { it.id }) { asset ->
-                            TextButton(
-                                enabled = !client.busy,
-                                onClick = {
-                                    client.selected = asset
-                                    save.launch(asset.name)
-                                },
-                            ) {
-                                Text("${asset.name} · ${asset.size} B")
+                    if (!showChat) {
+                        if (client.busy) LinearProgressIndicator()
+                        if (client.notice.isNotEmpty()) Text(client.notice)
+                        LazyColumn {
+                            items(client.files, key = { it.id }) { asset ->
+                                TextButton(
+                                    enabled = !client.busy,
+                                    onClick = {
+                                        client.selected = asset
+                                        save.launch(asset.name)
+                                    },
+                                ) {
+                                    Text("${asset.name} · ${asset.size} B")
+                                }
                             }
                         }
                     }
