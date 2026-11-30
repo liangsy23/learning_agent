@@ -1,3 +1,4 @@
+import { Classroom } from "./Classroom";
 import { useState, useEffect, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
@@ -125,6 +126,7 @@ function Workspace() {
           </section>
         ) : (
           <section>
+            <Classroom request={request} assets={assets} />
             <div className="bar">
               <h1>我的文件</h1>
               <label className="upload">

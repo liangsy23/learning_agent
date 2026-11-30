@@ -1,0 +1,256 @@
+package dev.learning.agent
+
+import android.app.*
+import android.app.job.*
+import android.content.*
+import android.net.Uri
+import android.os.Build
+import java.io.*
+import java.security.MessageDigest
+import java.util.concurrent.Executors
+import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.*
+
+internal class Classes(val context: Context) {
+    val prefs = context.getSharedPreferences("classroom", Context.MODE_PRIVATE)
+    val manager = context.getSystemService(NotificationManager::class.java)
+    private val alarms = context.getSystemService(AlarmManager::class.java)
+    val identity
+        get() = prefs.getString("identity", "") ?: ""
+
+    init {
+        manager.createNotificationChannel(
+            NotificationChannel("classes", "上课提醒", NotificationManager.IMPORTANCE_HIGH)
+        )
+        manager.createNotificationChannel(
+            NotificationChannel("record", "正在录音", NotificationManager.IMPORTANCE_LOW)
+        )
+    }
+
+    fun rows() = JSONArray(prefs.getString("lessons", "[]"))
+
+    fun lesson(id: String?): JSONObject? {
+        val rows = rows()
+        return (0 until rows.length())
+            .map { rows.getJSONObject(it) }
+            .firstOrNull {
+                it.getString("id") == id &&
+                    !it.getBoolean("cancelled") &&
+                    it.getLong("ends") * 1000 > System.currentTimeMillis()
+            }
+    }
+
+    private fun alarm(id: String) =
+        PendingIntent.getBroadcast(
+            context,
+            0,
+            Intent(context, LessonAlarm::class.java).setData(Uri.parse("lesson:$id")),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+
+    private fun byId(rows: JSONArray) =
+        (0 until rows.length()).map { rows.getJSONObject(it) }.associateBy { it.getString("id") }
+
+    fun replace(rows: JSONArray, restore: Boolean = false) =
+        synchronized(Classes::class.java) {
+            val old = byId(rows())
+            val next = byId(rows)
+            val changed =
+                (old.keys + next.keys).filter {
+                    restore || old[it]?.toString() != next[it]?.toString()
+                }
+            prefs.edit().putString("lessons", rows.toString()).commit()
+            for (id in changed) {
+                alarms.cancel(alarm(id))
+                manager.cancel(id, 1)
+                val item = next[id] ?: continue
+                val time = item.getLong("starts") * 1000
+                if (item.getBoolean("cancelled") || time <= System.currentTimeMillis()) continue
+                if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms())
+                    alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, alarm(id))
+                else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, alarm(id))
+            }
+        }
+
+    fun session(origin: String, user: String, token: String) =
+        synchronized(Classes::class.java) {
+            val key = origin.trim().trimEnd('/') + "|" + user
+            if (identity != key) replace(JSONArray())
+            prefs
+                .edit()
+                .putString("identity", key)
+                .putString("origin", origin.trim().trimEnd('/'))
+                .putString("token", token)
+                .commit()
+            jobs()
+        }
+
+    fun logout() =
+        synchronized(Classes::class.java) {
+            replace(JSONArray())
+            prefs.edit().clear().commit()
+            context.stopService(Intent(context, Recorder::class.java))
+        }
+
+    fun jobs() {
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        fun job(id: Int) =
+            JobInfo.Builder(id, ComponentName(context, ClassJobs::class.java)).setPersisted(true)
+        scheduler.schedule(
+            job(4101)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPeriodic(15 * 60 * 1000L)
+                .build()
+        )
+        scheduler.schedule(job(4102).setMinimumLatency(0).build())
+    }
+
+    fun directory(key: String) =
+        File(
+                context.filesDir,
+                "class-audio/" +
+                    MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString(
+                        ""
+                    ) {
+                        "%02x".format(it)
+                    },
+            )
+            .apply { mkdirs() }
+}
+
+class LessonAlarm : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val c = Classes(context)
+        if (
+            intent.action == Intent.ACTION_BOOT_COMPLETED ||
+                intent.action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
+        ) {
+            if (c.identity.isNotEmpty()) c.replace(c.rows(), restore = true)
+            return
+        }
+        val id = intent.data?.schemeSpecificPart ?: return
+        val item = c.lesson(id) ?: return
+        if (item.getLong("starts") * 1000 > System.currentTimeMillis()) return
+        val confirm =
+            PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, ConfirmLesson::class.java).setData(intent.data),
+                PendingIntent.FLAG_IMMUTABLE,
+            )
+        c.manager.notify(
+            id,
+            1,
+            Notification.Builder(context, "classes")
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentTitle(item.getString("course"))
+                .setContentText("上课时间到了，点此确认是否录音")
+                .setContentIntent(confirm)
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+}
+
+internal class ClassSync(val c: Classes) {
+    private val client = OkHttpClient.Builder().followRedirects(false).build()
+    private val session = c.prefs.all
+    private val identity = session["identity"] as? String ?: ""
+    private val origin = session["origin"] as? String ?: ""
+    private val token = session["token"] as? String ?: ""
+
+    private fun call(path: String, body: RequestBody? = null): String {
+        check(c.identity == identity && identity.isNotEmpty())
+        val r =
+            Request.Builder()
+                .url("$origin/api/classroom/$path")
+                .header("Authorization", "Bearer $token")
+                .header("X-Learning-Client", "1")
+        if (body != null) r.put(body)
+        return client.newCall(r.build()).execute().use {
+            if (!it.isSuccessful) throw IOException("课堂同步 HTTP ${it.code}")
+            it.body!!.string()
+        }
+    }
+
+    companion object {
+        private val syncLock = Any()
+    }
+
+    fun sync(): Unit =
+        synchronized(syncLock) {
+            val rows = JSONArray(call("lessons"))
+            synchronized(Classes::class.java) {
+                if (c.identity == identity) c.replace(rows) else return
+            }
+            val dir = c.directory(identity)
+            Recorder.recover(dir)
+            dir.listFiles { f -> f.extension == "wav" }
+                ?.forEach { f ->
+                    val parts = f.nameWithoutExtension.split("_")
+                    val path = "recordings/" + parts[1]
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    f.inputStream().buffered().use { src ->
+                        val buf = ByteArray(65536)
+                        while (true) {
+                            val n = src.read(buf)
+                            if (n < 0) break
+                            digest.update(buf, 0, n)
+                        }
+                    }
+                    val meta =
+                        JSONObject()
+                            .put("lesson_id", parts[0])
+                            .put("size", f.length())
+                            .put("sha256", digest.digest().joinToString("") { "%02x".format(it) })
+                    var offset =
+                        JSONObject(
+                                call(
+                                    path,
+                                    meta.toString().toRequestBody("application/json".toMediaType()),
+                                )
+                            )
+                            .getLong("received")
+                    RandomAccessFile(f, "r").use { src ->
+                        src.seek(offset)
+                        val buf = ByteArray(1024 * 1024)
+                        while (offset < src.length()) {
+                            val n = src.read(buf)
+                            offset =
+                                JSONObject(
+                                        call(
+                                            "$path/chunk?offset=$offset",
+                                            buf.toRequestBody(null, 0, n),
+                                        )
+                                    )
+                                    .getLong("received")
+                        }
+                    }
+                    if (offset == f.length()) f.delete()
+                }
+        }
+}
+
+class ClassJobs : JobService() {
+    private val executor = Executors.newSingleThreadExecutor()
+
+    override fun onStartJob(params: JobParameters): Boolean {
+        executor.execute {
+            val c = Classes(this)
+            val retry = runCatching { if (c.identity.isNotEmpty()) ClassSync(c).sync() }.isFailure
+            if (retry) c.prefs.edit().putString("syncMsg", "课堂同步待重试，请检查网络或重新登录").apply()
+            else c.prefs.edit().putString("syncMsg", "课堂同步完成").apply()
+            jobFinished(params, retry)
+        }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters) = true
+
+    override fun onDestroy() {
+        executor.shutdownNow()
+        super.onDestroy()
+    }
+}

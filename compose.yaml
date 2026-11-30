@@ -29,6 +29,20 @@ services:
       interval: 5s
       timeout: 3s
       retries: 30
+  classroom-worker:
+    build: ./services/backend
+    command: ["python", "-m", "learning.class_worker"]
+    depends_on:
+      backend: {condition: service_healthy}
+    environment:
+      DATABASE_URL: postgresql+psycopg://learning:${POSTGRES_PASSWORD}@db/learning
+      FILE_ROOT: /files
+      SPEECH_API_KEY: ${SPEECH_API_KEY:-}
+      SPEECH_RESOURCE_ID: ${SPEECH_RESOURCE_ID:-}
+      CLASS_MODEL_KEY: ${CLASS_MODEL_KEY:-}
+      CLASS_MODEL_NAME: ${CLASS_MODEL_NAME:-deepseek-chat}
+    volumes: [files:/files]
+    networks: [data, clients]
   web:
     build: ./apps/web
     depends_on:

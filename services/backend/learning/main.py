@@ -14,9 +14,11 @@ from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import select
 
 from .auth import Db, Principal, credential, digest, hasher
+from .classroom import router as classroom_router
 from .db import Asset, Binding, Session, User
 
 app = FastAPI(title="Learning Backend", version="0.1.0")
+app.include_router(classroom_router)
 store = Path(os.environ["FILE_ROOT"]).resolve()
 store.mkdir(parents=True, exist_ok=True)
 limit = 16 * 1024 * 1024

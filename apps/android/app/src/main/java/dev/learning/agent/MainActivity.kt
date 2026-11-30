@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +35,8 @@ import org.json.JSONObject
 
 data class Asset(val id: String, val name: String, val size: Long)
 
-class Client : ViewModel() {
+class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel(app) {
+    private val classes = Classes(app)
     var origin by mutableStateOf("http://10.0.2.2:8010")
     var account by mutableStateOf("")
     var signedIn by mutableStateOf(false)
@@ -121,16 +121,42 @@ class Client : ViewModel() {
                     JSONObject(it.string()).getString("token")
                 }
             }
+        classes.session(origin, account, token)
         signedIn = true
         files = withContext(Dispatchers.IO) { listFiles() }
     }
 
-    fun refresh() = runAction { files = withContext(Dispatchers.IO) { listFiles() } }
+    fun syncClasses() = runAction {
+        val failure =
+            withContext(Dispatchers.IO) {
+                runCatching { ClassSync(classes).sync() }.exceptionOrNull()
+            }
+        val rows = classes.rows()
+        val now = System.currentTimeMillis() / 1000
+        val next =
+            (0 until rows.length())
+                .map { rows.getJSONObject(it) }
+                .firstOrNull { !it.getBoolean("cancelled") && it.getLong("ends") > now }
+        notice =
+            (next?.let {
+                "近期课程 · " +
+                    it.getString("course") +
+                    " · " +
+                    java.text.DateFormat.getDateTimeInstance()
+                        .format(java.util.Date(it.getLong("starts") * 1000))
+            } ?: "暂无已同步的近期课程") + "\n" + (failure?.localizedMessage ?: "课堂同步完成")
+    }
+
+    fun refresh() = runAction {
+        classes.jobs()
+        files = withContext(Dispatchers.IO) { listFiles() }
+    }
 
     fun logout() = runAction {
         withContext(Dispatchers.IO) {
             execute(request("logout", ByteArray(0).toRequestBody())) { Unit }
         }
+        classes.logout()
         token = ""
         files = emptyList()
         selected = null
@@ -195,6 +221,19 @@ class MainActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text("学习空间", style = MaterialTheme.typography.headlineLarge)
+                    Recorder.activeCourse.value?.let { course ->
+                        Button(
+                            onClick = {
+                                startService(
+                                    android.content
+                                        .Intent(this@MainActivity, Recorder::class.java)
+                                        .setAction("stop")
+                                )
+                            }
+                        ) {
+                            Text("停止并保存 · " + course)
+                        }
+                    }
                     if (!client.signedIn) {
                         OutlinedTextField(
                             client.origin,
@@ -228,6 +267,38 @@ class MainActivity : ComponentActivity() {
                             Text("登录")
                         }
                     } else {
+                        val notifications =
+                            rememberLauncherForActivityResult(
+                                ActivityResultContracts.RequestPermission()
+                            ) { allowed ->
+                                if (!allowed) client.notice = "课堂提醒需要通知权限，可在系统设置中开启"
+                            }
+                        LaunchedEffect(Unit) {
+                            if (android.os.Build.VERSION.SDK_INT >= 33)
+                                notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        if (
+                            android.os.Build.VERSION.SDK_INT >= 31 &&
+                                !getSystemService(android.app.AlarmManager::class.java)
+                                    .canScheduleExactAlarms()
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    startActivity(
+                                        android.content.Intent(
+                                            android.provider.Settings
+                                                .ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                            Uri.parse("package:" + packageName),
+                                        )
+                                    )
+                                }
+                            ) {
+                                Text("允许准时提醒")
+                            }
+                        }
+                        TextButton(onClick = { client.syncClasses() }, enabled = !client.busy) {
+                            Text("同步并查看课表")
+                        }
                         Text(
                             "我的文件 · ${client.account}",
                             style = MaterialTheme.typography.titleLarge,

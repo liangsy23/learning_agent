@@ -129,3 +129,27 @@ small {
   color: #943f24;
   text-align: center;
 }
+.classroom {
+  margin-bottom: 2.5rem;
+}
+.classroom form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 1rem;
+  align-items: end;
+}
+.classroom input,
+.classroom select {
+  width: 100%;
+  box-sizing: border-box;
+}
+.classroom section {
+  margin: 1rem 0;
+  border-bottom: 1px solid #ddd;
+  padding: 1rem 0;
+}
+.classroom audio {
+  display: block;
+  max-width: 100%;
+  margin: 1rem 0;
+}

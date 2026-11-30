@@ -1,6 +1,8 @@
-# Learning Agent · Phase 1
+# Learning Agent
 
 Android 和 Web 通过 Learning Backend 共用账号与文件。Backend 负责身份、授权、服务绑定和持久化。QwenPaw 负责执行 Agent 任务，DeepTutor 提供独立工作空间。本阶段可用笔记本创建和回读来验证 DeepTutor 连接。
+
+Android 已支持课表通知、学生确认录音及上传。Web 提供课表维护、课堂播放和分析入口。[Phase 2 启动与验收记录](docs/phase2-classroom.md)
 
 ## 启动 Backend 和 Web
 

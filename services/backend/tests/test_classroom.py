@@ -1,0 +1,137 @@
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from uuid import uuid4
+
+
+def test_classroom_capture(accounts, client):
+    users, password = accounts
+
+    def login(i):
+        client.post(
+            "/api/login", json={"name": users[i], "password": password}
+        ).raise_for_status()
+
+    base = "/api/classroom"
+    login(0)
+    material = client.post("/api/files?name=chapter.txt", content=b"gravity").json()[
+        "id"
+    ]
+    start = datetime.now(UTC) + timedelta(hours=1)
+    slot = {
+        "term": "秋季",
+        "course": "物理",
+        "weeks": 2,
+        "starts": start.isoformat(),
+        "ends": (start + timedelta(hours=1)).isoformat(),
+        "material_id": material,
+        "chapter": "引力",
+    }
+    assert client.post(base + "/schedule", json=slot).status_code == 201
+    first, second = client.get(base + "/lessons").json()
+    assert second["starts"] - first["starts"] == 7 * 86400
+    assert first["id"] != second["id"]
+    slot.update(starts=(start + timedelta(minutes=1)).isoformat())
+    client.put(base + "/lessons/" + first["id"], json=slot).raise_for_status()
+    client.delete(base + "/lessons/" + second["id"]).raise_for_status()
+    assert client.get(base + "/lessons").json()[1]["cancelled"]
+
+    data = b"sample data" * 1700000
+    path = base + "/recordings/" + str(uuid4())
+    meta = {
+        "lesson_id": first["id"],
+        "size": len(data),
+        "sha256": sha256(data).hexdigest(),
+    }
+    assert client.put(path, json=meta).json()["received"] == 0
+    chunk = 1024 * 1024
+    assert (
+        client.put(path + "/chunk?offset=0", content=data[:chunk]).json()["received"]
+        == chunk
+    )
+    assert client.put(path + "/chunk?offset=0", content=data[:chunk]).status_code == 409
+    assert client.get(path + "/audio").status_code == 409
+    assert client.put(path, json=meta).json()["received"] == chunk
+    login(1)
+    assert client.get(base + "/lessons").json() == []
+    assert client.post(base + "/schedule", json=slot).status_code == 404
+    assert client.put(path, json=meta).status_code == 404
+    assert client.put(path + "/chunk?offset=0", content=b"x").status_code == 404
+    assert client.get(path + "/audio").status_code == 404
+    login(0)
+    for i in range(chunk, len(data), chunk):
+        client.put(
+            path + "/chunk", params={"offset": i}, content=data[i : i + chunk]
+        ).raise_for_status()
+    assert client.put(path, json=meta).json()["status"] == "saved"
+    assert client.get(path + "/audio").content == data
+    assert len(client.get(base + "/recordings").json()) == 1
+    assert client.post(path + "/process").json()["status"] == "queued"
+
+
+def test_checksum_recovery(accounts, client):
+    names, password = accounts
+    client.post(
+        "/api/login", json={"name": names[0], "password": password}
+    ).raise_for_status()
+    base = "/api/classroom"
+    client.post(
+        base + "/schedule",
+        json={
+            "term": "春",
+            "course": "化学",
+            "starts": "2027-03-01T08:00:00+08:00",
+            "ends": "2027-03-01T09:00:00+08:00",
+        },
+    ).raise_for_status()
+    lesson = client.get(base + "/lessons").json()[0]["id"]
+    data = b"a" * 100
+    path = base + "/recordings/" + str(uuid4())
+    meta = {"lesson_id": lesson, "size": len(data), "sha256": sha256(data).hexdigest()}
+    client.put(path, json=meta).raise_for_status()
+    assert client.put(path + "/chunk?offset=0", content=b"b" * 100).status_code == 422
+    assert client.put(path, json=meta).json()["received"] == 0
+    assert (
+        client.put(path + "/chunk?offset=0", content=data).json()["status"] == "saved"
+    )
+
+
+def test_personal_question_is_explicit_and_private(accounts, client):
+    from learning.classroom_schema import recordings
+    from learning.db import sessions
+
+    users, password = accounts
+    client.post(
+        "/api/login", json={"name": users[0], "password": password}
+    ).raise_for_status()
+    base = "/api/classroom"
+    client.post(
+        base + "/schedule",
+        json={
+            "term": "秋",
+            "course": "物理",
+            "starts": "2027-11-01T08:00:00Z",
+            "ends": "2027-11-01T09:00:00Z",
+        },
+    ).raise_for_status()
+    lesson = client.get(base + "/lessons").json()[0]["id"]
+    key = str(uuid4())
+    meta = {"lesson_id": lesson, "size": 100, "sha256": sha256(b"x" * 100).hexdigest()}
+    path = base + "/recordings/" + key
+    client.put(path, json=meta).raise_for_status()
+    client.put(path + "/chunk?offset=0", content=b"x" * 100).raise_for_status()
+    with sessions.begin() as db:
+        db.execute(
+            recordings.update()
+            .where(recordings.c.id == key)
+            .values(segments=[{"start_ms": 100, "end_ms": 900, "text": "测试片段"}])
+        )
+    assert client.get(base + "/questions").json() == []
+    assert client.put(path + "/questions/1").status_code == 422
+    question = client.put(path + "/questions/0").json()
+    assert client.put(path + "/questions/0").json() == question
+    assert len(client.get(base + "/questions").json()) == 1
+    client.post(
+        "/api/login", json={"name": users[1], "password": password}
+    ).raise_for_status()
+    assert client.get(base + "/questions").json() == []
+    assert client.put(path + "/questions/0").status_code == 404
