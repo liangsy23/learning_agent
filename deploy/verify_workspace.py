@@ -189,7 +189,7 @@ def browser(origin, name, password):
         page.get_by_label("账号").fill(name)
         page.get_by_label("密码").fill(password)
         page.get_by_role("button", name="登录", exact=True).click()
-        page.get_by_role("button", name="学习工作空间", exact=True).click()
+        page.get_by_role("link", name="工作空间", exact=True).click()
         page.get_by_role("button", name="手机课堂笔记").click()
         expect(page.get_by_label("笔记正文")).to_have_value("手机记录的课堂原句")
         page.get_by_label("笔记正文").fill("网页续写：核对推导")

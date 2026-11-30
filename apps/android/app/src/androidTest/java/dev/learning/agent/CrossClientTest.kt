@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
@@ -29,9 +30,15 @@ class CrossClientTest {
         fill("密码", password)
         screen.onNodeWithText("登录").performSemanticsAction(SemanticsActions.OnClick)
         screen.waitUntil(timeoutMillis = 120_000) {
+            screen.onAllNodes(hasText("资料")).fetchSemanticsNodes().isNotEmpty()
+        }
+        screen.onNodeWithText("资料").performSemanticsAction(SemanticsActions.OnClick)
+        screen.waitUntil(timeoutMillis = 120_000) {
             screen.onAllNodes(hasText(expected, substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
         screen.onNodeWithText("我的文件 · $name").assertExists()
+        screen.onNodeWithContentDescription("更多").performSemanticsAction(SemanticsActions.OnClick)
+        screen.onNodeWithText("设置").performSemanticsAction(SemanticsActions.OnClick)
         screen.onNodeWithText("退出").performSemanticsAction(SemanticsActions.OnClick)
         screen.waitUntil(timeoutMillis = 120_000) {
             screen.onAllNodes(hasText("登录")).fetchSemanticsNodes().isNotEmpty()

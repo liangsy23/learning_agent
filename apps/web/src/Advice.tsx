@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { StudySource } from "./StudyWorkspace";
 
 type Settings = {
   preview: boolean;
@@ -9,7 +10,6 @@ type Settings = {
   quiet_to: number;
   daily_limit: number;
 };
-import type { StudySource } from "./StudyWorkspace";
 type Citation = {
   segment: number;
   quote: string;
@@ -21,6 +21,7 @@ type Citation = {
 type Item = {
   id: string;
   edition: number;
+  expires?: number;
   course: string;
   body: string;
   reason: string;
@@ -38,6 +39,8 @@ type Decision = {
 };
 type Request = (path: string, init?: RequestInit) => Promise<any>;
 const kind = (name: string) => (name === "preview" ? "课前预习" : "课后巩固");
+const errorText = (error: unknown) =>
+  error instanceof Error ? error.message : "请求失败，请重试";
 const state: Record<string, string> = {
   waiting: "稍后评估",
   running: "评估中",
@@ -58,70 +61,118 @@ export function Advice({
   request: Request;
   openStudy: (source: StudySource) => void;
 }) {
-  const [items, setItems] = useState<Item[]>([]);
-  const [records, setRecords] = useState<Decision[]>([]);
+  const [items, setItems] = useState<Item[] | null>(null);
+  const [records, setRecords] = useState<Decision[] | null>(null);
   const [prefs, setPrefs] = useState<Settings | null>(null);
-  const [status, setStatus] = useState("");
-  const [busy, setBusy] = useState(false);
-  async function refresh() {
-    const [rows, log] = await Promise.all([
-      request("advice/inbox"),
-      request("advice/decisions"),
-    ]);
-    setItems(rows);
-    setRecords(log);
-  }
+  const [inboxError, setInboxError] = useState("");
+  const [logError, setLogError] = useState("");
+  const [prefsError, setPrefsError] = useState("");
+  const [actionStatus, setActionStatus] = useState("");
+  const [prefsStatus, setPrefsStatus] = useState("");
+  const [actionPending, setActionPending] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const inboxRequest = useRef(0);
+
+  const loadInbox = useCallback(async (signal?: AbortSignal) => {
+    const sequence = ++inboxRequest.current;
+    setInboxError("");
+    try {
+      const rows = await request("advice/inbox", { signal });
+      if (!signal?.aborted && inboxRequest.current === sequence) setItems(rows);
+    } catch (e) {
+      if (!signal?.aborted && inboxRequest.current === sequence) setInboxError(errorText(e));
+    }
+  }, [request]);
+  const loadDecisions = useCallback(async (signal?: AbortSignal) => {
+    setLogError("");
+    try {
+      const log = await request("advice/decisions", { signal });
+      if (!signal?.aborted) setRecords(log);
+    } catch (e) {
+      if (!signal?.aborted) setLogError(errorText(e));
+    }
+  }, [request]);
+  const loadSettings = useCallback(async (signal?: AbortSignal) => {
+    setPrefsError("");
+    try {
+      const settings = await request("advice/settings", { signal });
+      if (!signal?.aborted) setPrefs(settings);
+    } catch (e) {
+      if (!signal?.aborted) setPrefsError(errorText(e));
+    }
+  }, [request]);
   useEffect(() => {
     const controller = new AbortController();
-    const options = { signal: controller.signal };
-    async function load() {
-      try {
-        const [rows, log] = await Promise.all(
-          ["inbox", "decisions"].map((p) => request("advice/" + p, options)),
-        );
-        if (!controller.signal.aborted) {
-          setItems(rows);
-          setRecords(log);
-        }
-      } catch (e) {
-        if (!controller.signal.aborted) setStatus(String(e));
-      }
+    function load() {
+      void loadInbox(controller.signal);
+      void loadDecisions(controller.signal);
     }
-    void request("advice/settings", options)
-      .then(setPrefs)
-      .catch((e) => {
-        if (!controller.signal.aborted) setStatus(String(e));
-      });
-    void load();
+    void loadSettings(controller.signal);
+    load();
     const timer = setInterval(load, 60000);
     return () => {
       clearInterval(timer);
       controller.abort();
     };
-  }, [request]);
-  async function submit(path: string, method: string, data: unknown) {
-    setBusy(true);
-    setStatus("");
+  }, [loadInbox, loadDecisions, loadSettings]);
+
+  function refreshLists() {
+    void loadInbox();
+    void loadDecisions();
+  }
+  async function submitAction(item: Item, action: string) {
+    setActionPending(true);
+    setActionStatus("");
     try {
-      await request("advice/" + path, {
-        method,
+      await request("advice/" + item.id + "/action", {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        body: JSON.stringify({ action, edition: item.edition }),
       });
-      await refresh();
-      if (path === "settings") setStatus("提醒设置已保存");
+      setItems((rows) =>
+        rows?.flatMap((row) => {
+          if (row.id !== item.id) return [row];
+          if (action === "later") return [];
+          return [{ ...row, state: action === "seen" ? "seen" : "ignored" }];
+        }) ?? null,
+      );
+      if (action === "later") setActionStatus("已安排一小时后提醒");
+      refreshLists();
     } catch (e) {
-      setStatus(e instanceof Error ? e.message : "请求失败");
+      setActionStatus(errorText(e));
     } finally {
-      setBusy(false);
+      setActionPending(false);
+    }
+  }
+  async function saveSettings(values: Settings) {
+    setSaving(true);
+    setPrefsStatus("");
+    try {
+      setPrefs(await request("advice/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(values),
+      }));
+      setPrefsStatus("提醒设置已保存");
+      refreshLists();
+    } catch (e) {
+      setPrefsStatus(errorText(e));
+    } finally {
+      setSaving(false);
     }
   }
   return (
     <section className="assistant">
       <h1>学习建议</h1>
-      {status && <p role="status">{status}</p>}
-      {items.length === 0 && <p>当前没有需要处理的学习建议。</p>}
-      {items.map((m) => (
+      {actionStatus && <p role="status">{actionStatus}</p>}
+      {inboxError ? (
+        <p role="alert">建议加载失败。{inboxError} <button onClick={() => void loadInbox()}>重试</button></p>
+      ) : items === null ? (
+        <p role="status">正在加载学习建议…</p>
+      ) : items.length === 0 ? (
+        <p>当前没有需要处理的学习建议。</p>
+      ) : null}
+      {items?.map((m) => (
         <article key={m.id}>
           <strong>
             {kind(m.kind)} · {m.course}
@@ -168,17 +219,14 @@ export function Advice({
                 ["seen", "已查看"],
                 ["later", "一小时后提醒"],
                 ["ignore", "忽略"],
-              ].map(([action, label]) => (
+              ].filter(([action]) =>
+                action !== "later" || m.expires === undefined || m.expires > Date.now() / 1000 + 3600,
+              ).map(([action, label]) => (
                 <button
                   key={action}
                   className="plain"
-                  disabled={busy}
-                  onClick={() =>
-                    submit(m.id + "/action", "POST", {
-                      action,
-                      edition: m.edition,
-                    })
-                  }
+                  disabled={actionPending}
+                  onClick={() => void submitAction(m, action)}
                 >
                   {label}
                 </button>
@@ -189,13 +237,17 @@ export function Advice({
           )}
         </article>
       ))}
-      {prefs && (
-        <details>
-          <summary>提醒设置</summary>
+      <details>
+        <summary>提醒设置</summary>
+        {prefsError ? (
+          <p role="alert">设置加载失败。{prefsError} <button onClick={() => void loadSettings()}>重试</button></p>
+        ) : !prefs ? (
+          <p role="status">正在加载提醒设置…</p>
+        ) : (
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              void submit("settings", "PUT", prefs);
+              if (!saving) void saveSettings(prefs);
             }}
           >
             {(["preview", "review", "android"] as const).map((k, i) => (
@@ -204,6 +256,7 @@ export function Advice({
                   <input
                     style={{ width: "auto" }}
                     type="checkbox"
+                    disabled={saving}
                     checked={prefs[k]}
                     onChange={(e) =>
                       setPrefs({ ...prefs, [k]: e.target.checked })
@@ -217,6 +270,7 @@ export function Advice({
               时区
               <input
                 required
+                disabled={saving}
                 value={prefs.timezone}
                 onChange={(e) =>
                   setPrefs({ ...prefs, timezone: e.target.value })
@@ -238,21 +292,30 @@ export function Advice({
                     min={i === 2 ? 1 : 0}
                     max={i === 2 ? 10 : 23}
                     required
-                    value={prefs[k]}
+                    disabled={saving}
+                    value={Number.isNaN(prefs[k]) ? "" : prefs[k]}
                     onChange={(e) =>
-                      setPrefs({ ...prefs, [k]: Number(e.target.value) })
+                      setPrefs({ ...prefs, [k]: e.target.valueAsNumber })
                     }
                   />
                 </label>
               ),
             )}
-            <button disabled={busy}>保存提醒设置</button>
+            <button disabled={saving}>{saving ? "保存中…" : "保存提醒设置"}</button>
+            {prefsStatus && <p role="status">{prefsStatus}</p>}
           </form>
-        </details>
-      )}
+        )}
+      </details>
       <details>
         <summary>最近的主动决策</summary>
-        {records.map((d) => (
+        {logError ? (
+          <p role="alert">决策记录加载失败。{logError} <button onClick={() => void loadDecisions()}>重试</button></p>
+        ) : records === null ? (
+          <p role="status">正在加载决策记录…</p>
+        ) : records.length === 0 ? (
+          <p>暂无决策记录。</p>
+        ) : null}
+        {records?.map((d) => (
           <p key={d.id}>
             {kind(d.kind)} · {state[d.delivery || d.state]} · {d.reason}
             {d.acknowledged ? " · 手机已接收" : ""}

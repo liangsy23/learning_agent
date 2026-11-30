@@ -2,7 +2,7 @@
 
 Android 和 Web 通过 Learning Backend 共用账号与文件。Backend 负责身份、授权、服务绑定和持久化。QwenPaw 负责执行 Agent 任务，DeepTutor 提供独立工作空间。本阶段可用笔记本创建和回读来验证 DeepTutor 连接。
 
-Android 已支持课表通知、学生确认录音及上传。Web 支持 CSV 课表导入、单双周排课、课堂播放和分析。教师、上课地点和教学周可同步到 Android。[Phase 2 启动与验收记录](docs/phase2-classroom.md)
+Android 支持课表通知、手动录音及上传。匹配到唯一在上课的课次时，录音停止后自动上传。临时录音先保存在本机，关联课次后上传。Web 支持 CSV 课表导入、单双周排课、课堂播放和分析。教师、上课地点和教学周可同步到 Android。[Phase 2 启动与验收记录](docs/phase2-classroom.md)
 
 Web 和 Android 提供「学习助手」入口，支持接续同一段对话并查阅课堂出处。[Phase 3 配置与验证](docs/phase3-assistant.md)
 
@@ -11,6 +11,8 @@ Web 和 Android 提供「学习助手」入口，支持接续同一段对话并�
 个人工作空间可以从课堂建议定位到录音和课件，跨端编辑笔记与批注，并开展基于出处的练习、讨论和知识梳理。[Phase 5 部署与验证](docs/phase5-workspace.md)
 
 ## Windows 本地开发
+
+第一次接手请从[队友本地部署与验收](docs/team-handoff.md)开始，里面有克隆命令、密钥清单、Android 安装和交付验收。
 
 1. 安装 Git 和带 Linux 引擎的 [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/)，打开 Docker Desktop 并等引擎启动。
 2. 克隆仓库，双击根目录的 `start-dev.cmd`。首次运行可以输入私下收到的 `team-api.env` 文件路径，或直接回车先体验登录、课表和文件功能。按提示创建本机账号。

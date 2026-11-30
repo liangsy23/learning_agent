@@ -128,16 +128,18 @@ def verify_clients(name, pw, model, course, web, device, android_origin):
         page.get_by_label("账号").fill(name)
         page.get_by_label("密码").fill(pw)
         page.get_by_role("button", name="登录", exact=True).click()
-        page.get_by_role("button", name="学习助手", exact=True).click()
         expect(page.get_by_text("你标记了速度变化率。", exact=False)).to_be_visible(
             timeout=60000
         )
-        page.get_by_text("出处 1 ·", exact=False).first.click()
+        composer = page.get_by_label("向学习助手提问")
+        composer.fill("查询我的课堂疑问")
+        page.get_by_role("button", name="课堂录音 · 0:12", exact=True).first.click()
         expect(page.locator("audio").first).to_have_attribute(
-            "src", re.compile(r"/audio#t=12\.5")
+            "src", re.compile(r"/api/classroom/recordings/[^/]+/audio$")
         )
+        page.wait_for_function("Math.abs(document.querySelector('audio').currentTime - 12.5) < 0.2")
+        expect(composer).to_have_value("查询我的课堂疑问")
         model.answer = "网页端已查到" + course + "的疑问。"
-        page.get_by_label("向学习助手提问").fill("查询我的课堂疑问")
         page.get_by_role("button", name="发送", exact=True).click()
         expect(page.get_by_text(model.answer, exact=True)).to_be_visible(timeout=90000)
         browser.close()

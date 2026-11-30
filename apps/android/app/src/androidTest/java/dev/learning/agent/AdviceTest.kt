@@ -22,7 +22,7 @@ class AdviceTest {
         }
         screen.onNodeWithText("登录").performSemanticsAction(SemanticsActions.OnClick)
         screen.waitUntil(30000) {
-            screen.onAllNodes(hasText("学习建议") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            screen.onAllNodesWithContentDescription("更多").fetchSemanticsNodes().isNotEmpty()
         }
         val classes = Classes(InstrumentationRegistry.getInstrumentation().targetContext)
         val tag = args.getString("message") + ":1"

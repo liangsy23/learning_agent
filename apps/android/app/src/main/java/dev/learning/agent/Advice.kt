@@ -7,11 +7,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -97,10 +101,7 @@ fun AdviceInbox(
         AdviceSettings(
             settings,
             onDismiss = { showSettings = false },
-            onSave = {
-                showSettings = false
-                client.saveAdviceSettings(it)
-            },
+            onSave = client::saveAdviceSettings,
         )
     }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
@@ -110,7 +111,7 @@ fun AdviceInbox(
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row {
-            TextButton(onClick = back) { Text("返回课堂") }
+            TextButton(onClick = back) { Text("返回") }
             TextButton(onClick = client::loadAdvice, enabled = !client.busy) { Text("刷新建议") }
             TextButton(
                 enabled = settings != null && !client.busy,
@@ -122,7 +123,8 @@ fun AdviceInbox(
         Text("学习建议", style = MaterialTheme.typography.titleLarge)
         if (client.busy) LinearProgressIndicator()
         if (client.notice.isNotBlank()) Text(client.notice)
-        if (client.advice.isEmpty() && !client.busy) Text("当前没有需要处理的学习建议")
+        if (client.adviceLoaded && client.advice.isEmpty() && !client.busy && client.notice.isBlank())
+            Text("当前没有需要处理的学习建议")
         LazyColumn(Modifier.weight(1f)) {
             items(client.advice, key = { it.getString("id") }) { row ->
                 val course = row.getString("course")
@@ -168,10 +170,13 @@ fun AdviceInbox(
                             Text(ref.chapter.ifBlank { "保存课件" })
                         }
                     }
-                if (row.getString("state") == "published")
+                if (row.getString("state") == "published") {
+                    val canDefer =
+                        row.optLong("expires", Long.MAX_VALUE) >
+                            System.currentTimeMillis() / 1000L + 3600L
+                    val actions = listOf("seen" to "已查看", "later" to "一小时后", "ignore" to "忽略")
                     Row {
-                        listOf("seen" to "已查看", "later" to "一小时后", "ignore" to "忽略").forEach {
-                            (action, label) ->
+                        actions.filter { (action, _) -> action != "later" || canDefer }.forEach { (action, label) ->
                             TextButton(
                                 enabled = !client.busy,
                                 onClick = { client.adviceAction(row, action) },
@@ -180,7 +185,7 @@ fun AdviceInbox(
                             }
                         }
                     }
-                else Text(if (row.getString("state") == "seen") "已查看" else "已忽略")
+                } else Text(if (row.getString("state") == "seen") "已查看" else "已忽略")
                 HorizontalDivider()
             }
         }
@@ -192,8 +197,9 @@ fun AdviceInbox(
 private fun AdviceSettings(
     settings: JSONObject,
     onDismiss: () -> Unit,
-    onSave: (JSONObject) -> Unit,
+    onSave: suspend (JSONObject) -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
     var preview by remember { mutableStateOf(settings.getBoolean("preview")) }
     var review by remember { mutableStateOf(settings.getBoolean("review")) }
     var android by remember { mutableStateOf(settings.getBoolean("android")) }
@@ -201,47 +207,64 @@ private fun AdviceSettings(
     var start by remember { mutableStateOf(settings.getInt("quiet_from").toString()) }
     var end by remember { mutableStateOf(settings.getInt("quiet_to").toString()) }
     var limit by remember { mutableStateOf(settings.getInt("daily_limit").toString()) }
+    var saving by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
         title = { Text("提醒设置") },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                AdviceToggle("课前预习", preview) { preview = it }
-                AdviceToggle("课后巩固", review) { review = it }
-                AdviceToggle("Android 通知", android) { android = it }
-                OutlinedTextField(zone, { zone = it }, singleLine = true, label = { Text("时区") })
+                AdviceToggle("课前预习", preview, !saving) { preview = it }
+                AdviceToggle("课后巩固", review, !saving) { review = it }
+                AdviceToggle("Android 通知", android, !saving) { android = it }
+                OutlinedTextField(
+                    zone,
+                    { zone = it },
+                    enabled = !saving,
+                    singleLine = true,
+                    label = { Text("时区") },
+                    placeholder = { Text("如 Asia/Shanghai") },
+                )
                 OutlinedTextField(
                     start,
                     { start = it },
+                    enabled = !saving,
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     label = { Text("免打扰开始（0–23 时）") },
                 )
                 OutlinedTextField(
                     end,
                     { end = it },
+                    enabled = !saving,
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     label = { Text("免打扰结束（相同表示关闭）") },
                 )
                 OutlinedTextField(
                     limit,
                     { limit = it },
+                    enabled = !saving,
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     label = { Text("每日最多提醒次数（1–10）") },
                 )
+                failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             TextButton(
                 enabled =
-                    zone.isNotBlank() &&
+                    !saving &&
+                        zone.isNotBlank() &&
                         start.toIntOrNull() in 0..23 &&
                         end.toIntOrNull() in 0..23 &&
                         limit.toIntOrNull() in 1..10,
                 onClick = {
-                    onSave(
+                    val values =
                         JSONObject()
                             .put("preview", preview)
                             .put("review", review)
@@ -250,20 +273,33 @@ private fun AdviceSettings(
                             .put("quiet_from", start.toInt())
                             .put("quiet_to", end.toInt())
                             .put("daily_limit", limit.toInt())
-                    )
+                    saving = true
+                    failure = null
+                    scope.launch {
+                        try {
+                            onSave(values)
+                            onDismiss()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            failure = e.message ?: "保存失败，请重试"
+                        } finally {
+                            saving = false
+                        }
+                    }
                 },
             ) {
-                Text("保存")
+                Text(if (saving) "保存中…" else "保存")
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("取消") } },
     )
 }
 
 @Composable
-private fun AdviceToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun AdviceToggle(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Checkbox(checked, onCheckedChange = onChange)
+        Checkbox(checked, onCheckedChange = onChange, enabled = enabled)
         Text(label)
     }
 }

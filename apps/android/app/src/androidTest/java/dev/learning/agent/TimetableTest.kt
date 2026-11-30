@@ -19,7 +19,7 @@ class TimetableTest {
                 .performTextReplacement(args.getString(key)!!)
         }
         screen.onNodeWithText("登录").performSemanticsAction(SemanticsActions.OnClick)
-        val sync = hasText("同步并查看课表") and isEnabled()
+        val sync = hasText("课程") and isEnabled()
         screen.waitUntil(30000) { screen.onAllNodes(sync).fetchSemanticsNodes().isNotEmpty() }
         screen.onNode(sync).performSemanticsAction(SemanticsActions.OnClick)
         val details =
@@ -28,7 +28,7 @@ class TimetableTest {
                 hasText("地点 东楼302", substring = true)
         screen.waitUntil(30000) { screen.onAllNodes(details).fetchSemanticsNodes().isNotEmpty() }
         screen.onNode(details).assertIsDisplayed()
-        screen.onNodeWithText("返回").performSemanticsAction(SemanticsActions.OnClick)
-        screen.onNodeWithText("同步并查看课表").assertExists()
+        screen.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        screen.onNodeWithText("向学习助手提问").assertExists()
     }
 }

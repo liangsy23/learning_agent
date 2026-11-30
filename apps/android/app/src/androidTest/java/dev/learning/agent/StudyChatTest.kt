@@ -31,11 +31,6 @@ class StudyChatTest {
         fill("账号", args.getString("account")!!)
         fill("密码", args.getString("password")!!)
         click("登录")
-        waitFor("学习助手")
-        screen.waitUntil(120000) {
-            screen.onAllNodes(hasText("学习助手") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
-        }
-        click("学习助手")
         waitFor(args.getString("history")!!)
         fill("向学习助手提问", "我标记过哪些疑问？")
         click("发送")

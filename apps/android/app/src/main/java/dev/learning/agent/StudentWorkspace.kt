@@ -1,6 +1,7 @@
 package dev.learning.agent
 
 import android.media.MediaPlayer
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -24,22 +25,51 @@ private fun sourceInput(source: JSONObject) =
         }
     }
 
+internal class WorkspaceDrafts {
+    data class Note(
+        val id: String = UUID.randomUUID().toString(),
+        val revision: Int = -1,
+        val title: String = "",
+        val content: String = "",
+    )
+
+    data class NoteDraft(val original: Note, val title: String, val content: String, val source: JSONObject)
+
+    data class Page(val asset: String, val number: Int)
+
+    data class AnnotationDraft(val text: String, val version: String)
+
+    val notes = mutableStateMapOf<String, NoteDraft>()
+    val annotations = mutableStateMapOf<Page, AnnotationDraft>()
+
+    fun clear() {
+        notes.clear()
+        annotations.clear()
+    }
+}
+
 @Composable
-fun StudentWorkspace(client: Client, initial: JSONObject, back: () -> Unit) {
+internal fun StudentWorkspace(
+    client: Client,
+    initial: JSONObject,
+    back: () -> Unit,
+    drafts: WorkspaceDrafts,
+) {
     val scope = rememberCoroutineScope()
     var source by remember { mutableStateOf(initial) }
     var page by remember { mutableStateOf<JSONObject?>(null) }
     var notes by remember { mutableStateOf(emptyList<JSONObject>()) }
     var activities by remember { mutableStateOf(emptyList<JSONObject>()) }
     var active by remember { mutableStateOf<JSONObject?>(null) }
-    var title by remember { mutableStateOf("") }
-    var content by remember { mutableStateOf("") }
-    var id by remember { mutableStateOf(UUID.randomUUID().toString()) }
-    var revision by remember { mutableIntStateOf(-1) }
+    var note by remember { mutableStateOf(WorkspaceDrafts.Note()) }
+    val noteDraft = drafts.notes[note.id]
+    val title = noteDraft?.title ?: note.title
+    val content = noteDraft?.content ?: note.content
     var reply by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf(false) }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     DisposableEffect(player) {
         val current = player
@@ -68,17 +98,37 @@ fun StudentWorkspace(client: Client, initial: JSONObject, back: () -> Unit) {
         }
     }
     fun blank() {
-        revision = -1
-        id = UUID.randomUUID().toString()
-        title = ""
-        content = ""
+        note = WorkspaceDrafts.Note()
     }
     fun opened(n: JSONObject) {
-        id = n.getString("id")
-        revision = n.getInt("revision")
-        title = n.getString("title")
-        content = n.getString("content")
+        note =
+            WorkspaceDrafts.Note(
+                id = n.getString("id"),
+                revision = n.getInt("revision"),
+                title = n.getString("title"),
+                content = n.getString("content"),
+            )
         source = n.getJSONObject("source")
+    }
+    fun openNote(key: String) {
+        val draft = drafts.notes[key]
+        if (draft == null) {
+            run { opened(client.workspace("notes/" + key) as JSONObject) }
+        } else {
+            note = draft.original
+            source = draft.source
+        }
+    }
+    fun editNote(newTitle: String? = null, newContent: String? = null) {
+        val draft = drafts.notes[note.id]
+        val nextTitle = newTitle ?: draft?.title ?: note.title
+        val nextContent = newContent ?: draft?.content ?: note.content
+        if (nextTitle == note.title && nextContent == note.content) drafts.notes.remove(note.id)
+        else drafts.notes[note.id] = WorkspaceDrafts.NoteDraft(note, nextTitle, nextContent, source)
+    }
+    fun leave() {
+        if (drafts.notes.isEmpty() && drafts.annotations.isEmpty()) back()
+        else confirmLeave = true
     }
     fun result(n: JSONObject) {
         active = n
@@ -86,6 +136,7 @@ fun StudentWorkspace(client: Client, initial: JSONObject, back: () -> Unit) {
         source = n.getJSONObject("source")
         activities = listOf(n) + activities.filter { it.getString("id") != n.getString("id") }
     }
+    BackHandler(enabled = !confirmLeave && !confirmDelete) { leave() }
     LaunchedEffect(Unit) { run { refresh() } }
     LaunchedEffect(source.optString("asset_id"), source.optInt("page", 1)) {
         page = null
@@ -102,6 +153,27 @@ fun StudentWorkspace(client: Client, initial: JSONObject, back: () -> Unit) {
                 status = e.message ?: "读取失败"
             }
     }
+    if (confirmLeave)
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = { Text("有未保存的笔记或批注") },
+            text = { Text("离开将放弃这次在工作空间中未保存的更改。") },
+            confirmButton = {
+                TextButton(onClick = { confirmLeave = false }) { Text("继续编辑") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        drafts.clear()
+                        confirmLeave = false
+                        back()
+                    },
+                ) {
+                    Text("放弃并离开")
+                }
+            },
+        )
     if (confirmDelete)
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -111,7 +183,9 @@ fun StudentWorkspace(client: Client, initial: JSONObject, back: () -> Unit) {
                     onClick = {
                         confirmDelete = false
                         run {
+                            val id = note.id
                             client.workspace("notes/" + id, "DELETE")
+                            drafts.notes.remove(id)
                             blank()
                             refresh()
                         }
@@ -126,7 +200,7 @@ fun StudentWorkspace(client: Client, initial: JSONObject, back: () -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        TextButton(onClick = back) { Text("返回") }
+        TextButton(onClick = ::leave) { Text("返回") }
         Text("学习工作空间", style = MaterialTheme.typography.titleLarge)
         if (busy) LinearProgressIndicator()
         if (status.isNotBlank()) Text(status)
@@ -170,13 +244,13 @@ fun StudentWorkspace(client: Client, initial: JSONObject, back: () -> Unit) {
             Text(p.getString("name") + " · " + current + " / " + total)
             Row {
                 TextButton(
-                    enabled = current > 1,
+                    enabled = !busy && current > 1,
                     onClick = { source = JSONObject(source.toString()).put("page", current - 1) },
                 ) {
                     Text("上一页")
                 }
                 TextButton(
-                    enabled = current < total,
+                    enabled = !busy && current < total,
                     onClick = { source = JSONObject(source.toString()).put("page", current + 1) },
                 ) {
                     Text("下一页")
@@ -202,27 +276,59 @@ fun StudentWorkspace(client: Client, initial: JSONObject, back: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            var annotation by remember(p) { mutableStateOf(p.optString("annotation")) }
-            OutlinedTextField(annotation, { annotation = it }, label = { Text("本页批注") })
-            TextButton(
-                enabled = !busy && annotation != p.optString("annotation"),
-                onClick = {
-                    run {
-                        page =
-                            client.workspace(
-                                "annotation",
-                                "PUT",
-                                JSONObject()
-                                    .put("asset_id", source.getString("asset_id"))
-                                    .put("page", current)
-                                    .put("version", p.getString("annotation_version"))
-                                    .put("content", annotation),
-                            ) as JSONObject
-                        status = "批注已保存"
-                    }
+            val key = WorkspaceDrafts.Page(p.getString("asset_id"), current)
+            val annotation = drafts.annotations[key]
+            val savedAnnotation = p.optString("annotation")
+            OutlinedTextField(
+                value = annotation?.text ?: savedAnnotation,
+                onValueChange = { text ->
+                    if (text == savedAnnotation) drafts.annotations.remove(key)
+                    else drafts.annotations[key] =
+                        WorkspaceDrafts.AnnotationDraft(
+                            text,
+                            annotation?.version ?: p.getString("annotation_version"),
+                        )
                 },
-            ) {
-                Text("保存批注")
+                enabled = !busy,
+                label = { Text("本页批注") },
+            )
+            if (annotation != null) Text("批注未保存", style = MaterialTheme.typography.bodySmall)
+            Row {
+                TextButton(
+                    enabled = !busy && annotation != null,
+                    onClick = {
+                        val draft = annotation ?: return@TextButton
+                        run {
+                            page =
+                                client.workspace(
+                                    "annotation",
+                                    "PUT",
+                                    JSONObject()
+                                        .put("asset_id", key.asset)
+                                        .put("page", key.number)
+                                        .put("version", draft.version)
+                                        .put("content", draft.text),
+                                ) as JSONObject
+                            drafts.annotations.remove(key)
+                            status = "批注已保存"
+                        }
+                    },
+                ) {
+                    Text("保存批注")
+                }
+                if (annotation != null)
+                    TextButton(
+                        enabled = !busy,
+                        onClick = {
+                            run {
+                                page =
+                                    client.workspace("materials/" + key.asset, page = key.number) as JSONObject
+                                drafts.annotations.remove(key)
+                            }
+                        },
+                    ) {
+                        Text("放弃本页更改")
+                    }
             }
             Text(p.getString("text").ifBlank { "该页没有可提取的文字" })
         }
@@ -233,17 +339,23 @@ fun StudentWorkspace(client: Client, initial: JSONObject, back: () -> Unit) {
             TextButton(enabled = !busy, onClick = { run { refresh() } }) { Text("刷新列表") }
         }
         notes.forEach { n ->
+            val key = n.getString("id")
             TextButton(
                 enabled = !busy,
-                onClick = {
-                    run { opened(client.workspace("notes/" + n.getString("id")) as JSONObject) }
-                },
+                onClick = { openNote(key) },
             ) {
-                Text(n.getString("title"))
+                Text(n.getString("title") + if (key in drafts.notes) " · 草稿" else "")
             }
         }
-        OutlinedTextField(title, { title = it }, enabled = !busy, label = { Text("笔记标题") })
-        OutlinedTextField(content, { content = it }, enabled = !busy, label = { Text("笔记正文") })
+        val listedNoteIds = notes.mapTo(hashSetOf()) { it.getString("id") }
+        drafts.notes.values.filter { it.original.id !in listedNoteIds }.forEach { draft ->
+            TextButton(enabled = !busy, onClick = { openNote(draft.original.id) }) {
+                Text(draft.title.ifBlank { "未命名笔记" } + " · 草稿")
+            }
+        }
+        OutlinedTextField(title, { editNote(newTitle = it) }, enabled = !busy, label = { Text("笔记标题") })
+        OutlinedTextField(content, { editNote(newContent = it) }, enabled = !busy, label = { Text("笔记正文") })
+        if (noteDraft != null) Text("笔记未保存", style = MaterialTheme.typography.bodySmall)
         Row {
             Button(
                 enabled = !busy && title.isNotBlank(),
@@ -251,28 +363,49 @@ fun StudentWorkspace(client: Client, initial: JSONObject, back: () -> Unit) {
                     run {
                         val data = JSONObject().put("title", title).put("content", content)
                         val n =
-                            if (revision < 0)
+                            if (note.revision < 0)
                                 client.workspace(
                                     "notes",
                                     "POST",
-                                    data.put("id", id).put("source", sourceInput(source)),
+                                    data.put("id", note.id).put("source", sourceInput(source)),
                                 )
                             else
                                 client.workspace(
-                                    "notes/" + id,
+                                    "notes/" + note.id,
                                     "PUT",
-                                    data.put("revision", revision),
+                                    data.put("revision", note.revision),
                                 )
+                        drafts.notes.remove(note.id)
                         opened(n as JSONObject)
-                        refresh()
-                        status = "笔记已保存"
+                        status =
+                            try {
+                                refresh()
+                                "笔记已保存"
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                "笔记已保存，列表刷新失败"
+                            }
                     }
                 },
             ) {
                 Text("保存笔记")
             }
-            if (revision >= 0)
+            if (note.revision >= 0)
                 TextButton(enabled = !busy, onClick = { confirmDelete = true }) { Text("删除笔记") }
+            if (noteDraft != null)
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        run {
+                            if (note.revision >= 0)
+                                opened(client.workspace("notes/" + note.id) as JSONObject)
+                            drafts.notes.remove(noteDraft.original.id)
+                        }
+                    },
+                ) {
+                    Text("放弃本篇更改")
+                }
         }
         HorizontalDivider()
         Text("学习活动", style = MaterialTheme.typography.titleMedium)

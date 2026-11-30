@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import "./StudyWorkspace.css";
 
 export type StudySource = {
   recording_id?: string;
@@ -27,6 +28,34 @@ type Page = {
   page: number;
   text: string;
 };
+type PageResult = { key: string; page: Page } | { key: string; error: string };
+type NoteDraft = {
+  title: string;
+  content: string;
+  source: StudySource;
+  revision: number | null;
+};
+type AnnotationDraft = { content: string; version: string };
+
+function newId() {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  // randomUUID is available only in a secure context. Keep UUID v4 for LAN HTTP.
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function withoutDraft<T>(drafts: Record<string, T>, key: string) {
+  const updated = { ...drafts };
+  delete updated[key];
+  return updated;
+}
+
+function errorText(error: unknown) {
+  return error instanceof Error ? error.message : "请求失败，请重试";
+}
 type Edge = { start: string; relation: string; end: string };
 function ConceptMap({ edges }: { edges: Edge[] }) {
   const concepts = Array.from(
@@ -105,21 +134,41 @@ type Props = {
   request: (p: string, i?: RequestInit) => Promise<any>;
   assets: Asset[];
   initial: StudySource;
+  active?: boolean;
 };
-export function StudyWorkspace({ request, assets, initial }: Props) {
+export function StudyWorkspace({ request, assets, initial, active: visible = true }: Props) {
   const [source, select] = useState<StudySource>(initial);
-  const [page, setPage] = useState<Page | null>(null);
-  const [annotation, mark] = useState("");
+  const [pageResult, setPageResult] = useState<PageResult | null>(null);
+  const [pageRetry, retryPage] = useState(0);
+  const [annotationDrafts, setAnnotationDrafts] = useState<Record<string, AnnotationDraft>>({});
   const [notes, setNotes] = useState<Note[]>([]),
     [activities, setActivities] = useState<Activity[]>([]);
+  const [listLoading, setListLoading] = useState(true);
+  const [listErrors, setListErrors] = useState({ notes: "", activities: "" });
   const [active, setActive] = useState<Activity | null>(null),
     [reply, setReply] = useState("");
-  const [id, setId] = useState(() => crypto.randomUUID() as string),
-    [rev, setRev] = useState<number | null>(null);
-  const [title, setTitle] = useState(""),
-    [content, setContent] = useState("");
+  const [newNoteId, setNewNoteId] = useState(newId);
+  const [openNote, setOpenNote] = useState<Note | null>(null);
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, NoteDraft>>({});
   const [status, setStatus] = useState(""),
+    [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const audio = useRef<HTMLAudioElement>(null);
+  const noteUpdates = useRef(0);
+  const noteId = openNote?.id ?? newNoteId;
+  const noteDraft = noteDrafts[noteId];
+  const title = noteDraft?.title ?? openNote?.title ?? "";
+  const content = noteDraft?.content ?? openNote?.content ?? "";
+  const pageKey = source.asset_id ? `${source.asset_id}:${source.page ?? 1}` : "";
+  const currentPage = pageResult?.key === pageKey ? pageResult : null;
+  const page = currentPage && "page" in currentPage ? currentPage.page : null;
+  const pageError = currentPage && "error" in currentPage ? currentPage.error : "";
+  const annotationDraft = annotationDrafts[pageKey];
+  const annotation = annotationDraft?.content ?? page?.annotation ?? "";
+  const hasDrafts = Object.keys(noteDrafts).length > 0 || Object.keys(annotationDrafts).length > 0;
+  const original = page && /\.(pdf|pptx?)$/i.test(page.name)
+    ? `/api/workspace/materials/${source.asset_id}/pdf#page=${page.page}`
+    : "";
   const available = assets.filter((f) => /\.(pptx?|pdf|txt|md)$/i.test(f.name));
   const api = (p: string, method = "GET", body?: unknown) =>
     request("workspace/" + p, {
@@ -131,17 +180,44 @@ export function StudyWorkspace({ request, assets, initial }: Props) {
           }
         : {}),
     });
-  async function refresh() {
-    const [n, a] = await Promise.all([api("notes"), api("activities")]);
-    setNotes(n);
-    setActivities(a);
+  async function refresh(signal?: AbortSignal) {
+    setListLoading(true);
+    const noteVersion = noteUpdates.current;
+    const [n, a] = await Promise.allSettled([
+      request("workspace/notes", { signal }),
+      request("workspace/activities", { signal }),
+    ]);
+    if (signal?.aborted) return;
+    if (n.status === "fulfilled" && noteVersion === noteUpdates.current) {
+      setNotes(n.value);
+    }
+    if (a.status === "fulfilled") setActivities(a.value);
+    setListErrors({
+      notes: n.status === "rejected" ? errorText(n.reason) : "",
+      activities: a.status === "rejected" ? errorText(a.reason) : "",
+    });
+    setListLoading(false);
   }
   useEffect(() => {
-    void refresh().catch((e) => setStatus(e.message));
+    const c = new AbortController();
+    void refresh(c.signal);
+    return () => c.abort();
   }, []);
+  useEffect(() => select(initial), [initial]);
+  useEffect(() => {
+    if (!visible) audio.current?.pause();
+  }, [visible]);
+  useEffect(() => {
+    if (!hasDrafts) return;
+    function beforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => window.removeEventListener("beforeunload", beforeUnload);
+  }, [hasDrafts]);
   useEffect(() => {
     const c = new AbortController();
-    setPage(null);
     if (source.asset_id)
       void request(
         "workspace/materials/" +
@@ -151,40 +227,60 @@ export function StudyWorkspace({ request, assets, initial }: Props) {
         { signal: c.signal },
       )
         .then((v) => {
-          if (!c.signal.aborted) {
-            setPage(v);
-            mark(v.annotation);
-          }
+          if (!c.signal.aborted) setPageResult({ key: pageKey, page: v });
         })
         .catch((e) => {
-          if (!c.signal.aborted) setStatus(e.message);
+          if (!c.signal.aborted) setPageResult({ key: pageKey, error: errorText(e) });
         });
     return () => c.abort();
-  }, [source.asset_id, source.page, request]);
+  }, [source.asset_id, source.page, pageKey, pageRetry, request]);
   async function run(f: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
     setStatus("");
+    setError("");
     try {
       await f();
     } catch (e) {
-      setStatus(e instanceof Error ? e.message : "请求失败");
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
   }
   function blank() {
-    setRev(null);
-    setId(crypto.randomUUID());
-    setTitle("");
-    setContent("");
+    setOpenNote(null);
+    if (noteDrafts[newNoteId]) select(noteDrafts[newNoteId].source);
   }
   function load(n: Note) {
-    setRev(n.revision);
-    setId(n.id);
-    setTitle(n.title);
-    setContent(n.content);
+    setOpenNote(n);
     select(n.source);
+  }
+  function editNote(nextTitle: string, nextContent: string) {
+    setNoteDrafts((drafts) => {
+      const previous = drafts[noteId];
+      if (nextTitle === (openNote?.title ?? "") && nextContent === (openNote?.content ?? ""))
+        return withoutDraft(drafts, noteId);
+      return {
+        ...drafts,
+        [noteId]: {
+          title: nextTitle,
+          content: nextContent,
+          source: previous?.source ?? openNote?.source ?? source,
+          revision: previous?.revision ?? openNote?.revision ?? null,
+        },
+      };
+    });
+  }
+  function editAnnotation(value: string, base: Page) {
+    setAnnotationDrafts((drafts) => value === base.annotation
+      ? withoutDraft(drafts, pageKey)
+      : {
+          ...drafts,
+          [pageKey]: {
+            content: value,
+            version: drafts[pageKey]?.version ?? base.annotation_version,
+          },
+        });
   }
   function activity(a: Activity) {
     setActive(a);
@@ -196,6 +292,7 @@ export function StudyWorkspace({ request, assets, initial }: Props) {
     <section className="study-workspace">
       <h1>学习工作空间</h1>
       {status && <p role="status">{status}</p>}
+      {error && <p className="study-error" role="alert">{error}</p>}
       <fieldset disabled={busy}>
         <legend>课程资料</legend>
         <label>
@@ -217,19 +314,31 @@ export function StudyWorkspace({ request, assets, initial }: Props) {
           </select>
         </label>
         {source.recording_id && (
-          <div>
-            <p>{source.course} · 课堂出处</p>
-            <blockquote>{source.quote}</blockquote>
+          <div className="study-recording">
+            <strong>{source.course ? `${source.course} · ` : ""}课堂录音</strong>
+            {source.quote && <blockquote>{source.quote}</blockquote>}
             <audio
+              key={`${source.recording_id}:${source.start_ms ?? 0}`}
+              ref={audio}
               controls
-              preload="none"
-              src={
-                "/api/classroom/recordings/" +
-                source.recording_id +
-                "/audio#t=" +
-                (source.start_ms || 0) / 1000
-              }
+              preload={source.start_ms === undefined ? "none" : "metadata"}
+              src={`/api/classroom/recordings/${source.recording_id}/audio`}
+              onLoadedMetadata={(e) => {
+                if (source.start_ms === undefined) return;
+                const player = e.currentTarget;
+                player.currentTime = Math.min(player.duration || Infinity, Math.max(0, source.start_ms / 1000));
+              }}
             />
+          </div>
+        )}
+        {pageKey && !currentPage && <p role="status">正在加载资料…</p>}
+        {pageError && (
+          <div className="study-actions">
+            <p className="study-error" role="alert">{pageError}</p>
+            <button type="button" onClick={() => {
+              setPageResult(null);
+              retryPage((n) => n + 1);
+            }}>重试加载</button>
           </div>
         )}
         {page && (
@@ -252,47 +361,54 @@ export function StudyWorkspace({ request, assets, initial }: Props) {
               >
                 下一页
               </button>
+              {original && <a href={original} target="_blank" rel="noreferrer">查看原页</a>}
             </div>
+            {original && visible && (
+              <iframe className="study-original" title={`${page.name} · 第 ${page.page} 页`} src={original} loading="lazy" />
+            )}
             <p className="study-text">{page.text || "该页没有可提取的文字"}</p>
             <label>
               本页批注
               <textarea
                 maxLength={8000}
                 value={annotation}
-                onChange={(e) => mark(e.target.value)}
+                onChange={(e) => editAnnotation(e.target.value, page)}
               />
             </label>
-            <button
-              disabled={annotation === page.annotation}
-              onClick={() =>
-                run(async () => {
-                  setPage(
-                    await api("annotation", "PUT", {
+            <div className="study-actions">
+              <button
+                disabled={!annotationDraft || annotationDraft.version !== page.annotation_version}
+                onClick={() =>
+                  run(async () => {
+                    if (!annotationDraft) return;
+                    const saved: Page = await api("annotation", "PUT", {
                       asset_id: source.asset_id,
                       page: page.page,
-                      version: page.annotation_version,
-                      content: annotation,
-                    }),
-                  );
-                  setStatus("批注已保存");
-                })
-              }
-            >
-              保存批注
-            </button>
-            {/\.(pdf|pptx?)$/i.test(page.name) && (
-              <a
-                href={
-                  "/api/workspace/materials/" +
-                  source.asset_id +
-                  "/pdf#page=" +
-                  page.page
+                      version: annotationDraft.version,
+                      content: annotationDraft.content,
+                    });
+                    setPageResult((previous) => previous?.key === pageKey ? { key: pageKey, page: saved } : previous);
+                    setAnnotationDrafts((drafts) => withoutDraft(drafts, pageKey));
+                    setStatus("批注已保存");
+                  })
                 }
-                target="_blank"
-                rel="noreferrer"
               >
-                查看原页
-              </a>
+                保存批注
+              </button>
+              {annotationDraft && <span className="study-muted">未保存</span>}
+              {annotationDraft && <button type="button" className="plain" onClick={() => retryPage((n) => n + 1)}>重新读取本页</button>}
+            </div>
+            {annotationDraft && annotationDraft.version !== page.annotation_version && (
+              <div className="study-conflict">
+                <p>另一端已更新批注，草稿仍在输入框。</p>
+                <details><summary>查看已保存的批注</summary><p>{page.annotation || "本页没有已保存批注"}</p></details>
+                <div className="study-actions">
+                  <button type="button" className="plain" onClick={() => setAnnotationDrafts((drafts) => ({
+                    ...drafts, [pageKey]: { ...annotationDraft, version: page.annotation_version },
+                  }))}>继续编辑草稿</button>
+                  <button type="button" className="plain" onClick={() => setAnnotationDrafts((drafts) => withoutDraft(drafts, pageKey))}>采用已保存批注</button>
+                </div>
+              </div>
             )}
           </article>
         )}
@@ -301,8 +417,11 @@ export function StudyWorkspace({ request, assets, initial }: Props) {
         <legend>学习笔记</legend>
         <div className="study-actions">
           <button onClick={blank}>新建笔记</button>
-          <button onClick={() => run(refresh)}>刷新列表</button>
+          {noteDrafts[newNoteId] && openNote && <span className="study-muted">新笔记有草稿</span>}
+          <button className="plain" onClick={() => run(refresh)}>刷新列表</button>
         </div>
+        {listLoading && <p role="status">正在加载笔记…</p>}
+        {listErrors.notes && <p className="study-error" role="alert">{listErrors.notes}</p>}
         <ul>
           {notes.map((n) => (
             <li key={n.id}>
@@ -314,6 +433,7 @@ export function StudyWorkspace({ request, assets, initial }: Props) {
               >
                 {n.title}
               </button>
+              {noteDrafts[n.id] && <small className="study-muted"> 草稿</small>}
             </li>
           ))}
         </ul>
@@ -321,16 +441,19 @@ export function StudyWorkspace({ request, assets, initial }: Props) {
           onSubmit={(e) => {
             e.preventDefault();
             void run(async () => {
-              const n = await (rev === null
+              const n: Note = await (!openNote
                 ? api("notes", "POST", {
-                    id,
+                    id: noteId,
                     title,
                     content,
-                    source: inputSource(source),
+                    source: inputSource(noteDraft?.source ?? source),
                   })
-                : api("notes/" + id, "PUT", { title, content, revision: rev }));
-              load(n);
-              await refresh();
+                : api("notes/" + noteId, "PUT", { title, content, revision: noteDraft?.revision ?? openNote.revision }));
+              setNoteDrafts((drafts) => withoutDraft(drafts, noteId));
+              if (!openNote) setNewNoteId(newId());
+              noteUpdates.current += 1;
+              setNotes((rows) => [n, ...rows.filter((row) => row.id !== n.id)]);
+              setOpenNote(n);
               setStatus("笔记已保存");
             });
           }}
@@ -341,7 +464,7 @@ export function StudyWorkspace({ request, assets, initial }: Props) {
               required
               maxLength={200}
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => editNote(e.target.value, content)}
             />
           </label>
           <label>
@@ -350,21 +473,25 @@ export function StudyWorkspace({ request, assets, initial }: Props) {
               rows={6}
               maxLength={64000}
               value={content}
-              onChange={(e) => setContent(e.target.value)}
+              onChange={(e) => editNote(title, e.target.value)}
             />
           </label>
           <div className="study-actions">
-            <button>保存笔记</button>
-            {rev !== null && (
+            <button disabled={!!openNote && !!noteDraft && noteDraft.revision !== openNote.revision}>保存笔记</button>
+            {noteDraft && <span className="study-muted">未保存</span>}
+            {openNote && (
               <button
                 type="button"
                 className="plain"
                 onClick={() => {
                   if (window.confirm("删除这篇笔记？"))
                     void run(async () => {
-                      await api("notes/" + id, "DELETE");
+                      await api("notes/" + noteId, "DELETE");
+                      setNoteDrafts((drafts) => withoutDraft(drafts, noteId));
+                      noteUpdates.current += 1;
+                      setNotes((rows) => rows.filter((row) => row.id !== noteId));
                       blank();
-                      await refresh();
+                      setStatus("笔记已删除");
                     });
                 }}
               >
@@ -372,10 +499,23 @@ export function StudyWorkspace({ request, assets, initial }: Props) {
               </button>
             )}
           </div>
+          {noteDraft && openNote && noteDraft.revision !== openNote.revision && (
+            <div className="study-conflict">
+              <p>另一端已更新笔记，草稿仍在输入框。</p>
+              <details><summary>查看已保存的笔记</summary><strong>{openNote.title}</strong><p>{openNote.content}</p></details>
+              <div className="study-actions">
+                <button type="button" className="plain" onClick={() => setNoteDrafts((drafts) => ({
+                  ...drafts, [noteId]: { ...noteDraft, revision: openNote.revision },
+                }))}>继续编辑草稿</button>
+                <button type="button" className="plain" onClick={() => setNoteDrafts((drafts) => withoutDraft(drafts, noteId))}>采用已保存笔记</button>
+              </div>
+            </div>
+          )}
         </form>
       </fieldset>
       <fieldset disabled={busy}>
         <legend>学习活动</legend>
+        {listErrors.activities && <p className="study-error" role="alert">{listErrors.activities}</p>}
         {!(source.recording_id || source.asset_id) && (
           <p>选择一页资料，或从课堂建议打开一个片段，即可开始学习。</p>
         )}
@@ -388,7 +528,7 @@ export function StudyWorkspace({ request, assets, initial }: Props) {
                 run(async () =>
                   activity(
                     await api("activities", "POST", {
-                      id: crypto.randomUUID(),
+                      id: newId(),
                       kind: k,
                       source: inputSource(source),
                     }),

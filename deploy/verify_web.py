@@ -20,7 +20,9 @@ def main():
             page.get_by_label("账号", exact=True).fill(os.environ["ACCOUNT_NAME"])
             page.get_by_label("密码", exact=True).fill(os.environ["ACCOUNT_PASSWORD"])
             page.get_by_role("button", name="登录").click()
-            page.get_by_role("heading", name="我的文件").wait_for()
+            page.get_by_role("heading", name="学习助手").wait_for()
+            page.get_by_role("link", name="工作空间", exact=True).click()
+            page.get_by_text("我的文件", exact=True).click()
             name = "browser-" + uuid4().hex[:8] + ".txt"
             body = "Phase 1 · 跨端文件验证".encode()
             page.get_by_label("上传文件").set_input_files(
@@ -34,7 +36,9 @@ def main():
             captured.value.save_as(out)
             assert out.read_bytes() == body
             page.reload()
+            page.get_by_text("我的文件", exact=True).click()
             page.get_by_role("link", name=name).wait_for()
+            page.locator(".account-menu > summary").click()
             page.get_by_role("button", name="退出").click()
             page.get_by_role("button", name="登录").wait_for()
             print(

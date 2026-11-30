@@ -6,11 +6,26 @@ import android.content.*
 import android.content.pm.PackageManager
 import android.media.*
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.widget.*
 import java.io.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+internal enum class CapturePhase { IDLE, STARTING, RECORDING, STOPPING }
+
+internal data class CaptureState(
+    val phase: CapturePhase = CapturePhase.IDLE,
+    val startedAt: Long? = null,
+    val course: String? = null,
+    val notice: String? = null,
+)
 
 class ConfirmLesson : Activity() {
     private fun lesson() = Classes(this).lesson(intent.data?.schemeSpecificPart)
@@ -55,7 +70,11 @@ class ConfirmLesson : Activity() {
 
     private fun start() {
         lesson()?.let {
-            startForegroundService(Intent(this, Recorder::class.java).setData(intent.data))
+            try {
+                startForegroundService(Intent(this, Recorder::class.java).setData(intent.data))
+            } catch (_: RuntimeException) {
+                Toast.makeText(this, "无法开始录音，请在应用内重试", Toast.LENGTH_SHORT).show()
+            }
         }
         finish()
     }
@@ -63,19 +82,27 @@ class ConfirmLesson : Activity() {
 
 class Recorder : Service() {
     companion object {
+        private const val MANUAL_START = "dev.learning.agent.START_CLASS_RECORDING"
+        private const val STOP = "stop"
         val activeCourse = androidx.compose.runtime.mutableStateOf<String?>(null)
+        private val capture = MutableStateFlow(CaptureState())
+        internal val captureState = capture.asStateFlow()
         @Volatile private var current: File? = null
 
+        fun startIntent(context: Context) = Intent(context, Recorder::class.java).setAction(MANUAL_START)
+
+        fun stopIntent(context: Context) = Intent(context, Recorder::class.java).setAction(STOP)
+
         @Synchronized
-        private fun open(dir: File, lesson: String): File {
-            return File(dir, "${lesson}_${UUID.randomUUID()}.part").also { current = it }
+        private fun open(dir: File, row: LocalRecording): File {
+            return File(dir, "${row.lessonId ?: "draft"}_${row.id}.part").also { current = it }
         }
 
-        private fun finishFile(f: File) {
+        private fun finishFile(f: File): Boolean {
             val length = ((f.length() - 44) / 2) * 2
             if (length <= 0) {
                 f.delete()
-                return
+                return false
             }
             RandomAccessFile(f, "rw").use {
                 val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
@@ -97,73 +124,121 @@ class Recorder : Service() {
                 it.fd.sync()
             }
             check(f.renameTo(File(f.parentFile, f.nameWithoutExtension + ".wav")))
+            return true
         }
 
         @Synchronized
         fun recover(dir: File) {
-            dir.listFiles { f -> f.extension == "part" && f != current }?.forEach(::finishFile)
+            var recovered = false
+            dir.listFiles { f -> f.extension == "part" && f != current }?.forEach {
+                if (runCatching { finishFile(it) }.getOrDefault(false)) recovered = true
+            }
+            if (recovered) RecordingStore.updated()
         }
     }
 
     @Volatile private var running = false
+    private val main = Handler(Looper.getMainLooper())
 
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == "stop") {
-            running = false
+        if (intent?.action == STOP) {
+            if (current == null) stopSelf(startId) else requestStop()
             return START_NOT_STICKY
         }
         if (running || current != null) return START_NOT_STICKY
         val c = Classes(this)
-        val row =
-            c.lesson(intent?.data?.schemeSpecificPart)
-                ?: run {
-                    stopSelf()
-                    return START_NOT_STICKY
-                }
+        val manual = intent?.action == MANUAL_START
+        val (identity, lesson) = synchronized(Classes::class.java) {
+            c.identity to if (manual) c.activeLesson() else c.lesson(intent?.data?.schemeSpecificPart)
+        }
+        if (identity.isEmpty() || (!manual && lesson == null)) {
+            capture.value = CaptureState(notice = "无法开始录音，请检查登录和课表")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val course = lesson?.getString("course") ?: "临时课堂"
+        val row = LocalRecording(
+            id = UUID.randomUUID().toString(),
+            lessonId = lesson?.getString("id"),
+            course = lesson?.getString("course"),
+            state = if (lesson == null) RecordingUploadState.UNASSIGNED else RecordingUploadState.SAVED,
+            createdAt = System.currentTimeMillis(),
+        )
         val stop =
             PendingIntent.getService(
                 this,
                 1,
-                Intent(this, Recorder::class.java).setAction("stop"),
+                stopIntent(this),
                 PendingIntent.FLAG_IMMUTABLE,
             )
-        startForeground(
-            4110,
-            Notification.Builder(this, "record")
-                .setContentTitle("正在录制 · " + row.getString("course"))
-                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setOngoing(true)
-                .setUsesChronometer(true)
-                .addAction(Notification.Action.Builder(null, "停止并保存", stop).build())
-                .setContentIntent(
-                    PendingIntent.getActivity(
-                        this,
-                        0,
-                        Intent(this, MainActivity::class.java),
-                        PendingIntent.FLAG_IMMUTABLE,
+        capture.value = CaptureState(CapturePhase.STARTING, course = course)
+        val f = try {
+            startForeground(
+                4110,
+                Notification.Builder(this, "record")
+                    .setContentTitle("课堂录音 · $course")
+                    .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                    .setOngoing(true)
+                    .setUsesChronometer(true)
+                    .addAction(Notification.Action.Builder(null, "停止并保存", stop).build())
+                    .setContentIntent(
+                        PendingIntent.getActivity(
+                            this,
+                            0,
+                            Intent(this, MainActivity::class.java),
+                            PendingIntent.FLAG_IMMUTABLE,
+                        )
                     )
-                )
-                .build(),
-        )
-        val f = open(c.directory(c.identity), row.getString("id"))
-        activeCourse.value = row.getString("course")
+                    .build(),
+            )
+            val dir = c.directory(identity)
+            RecordingStore(dir).save(row)
+            open(dir, row)
+        } catch (_: Exception) {
+            capture.value = CaptureState(notice = "无法开始录音，请检查麦克风权限和储存空间")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         running = true
         Thread {
-                val result = runCatching { capture(f) }
-                runCatching { if (f.exists()) finishFile(f) }
-                current = null
-                if (result.isFailure)
-                    c.prefs.edit().putString("syncMsg", "录音中断，请检查麦克风或存储空间").apply()
-                c.jobs()
-                stopSelf()
+                val recorded = runCatching { record(f) }
+                val saved = runCatching { f.exists() && finishFile(f) }
+                main.post {
+                    current = null
+                    activeCourse.value = null
+                    val notice = when {
+                        saved.isFailure -> "录音未能整理完成，已保留本机片段"
+                        recorded.isFailure && saved.getOrNull() == true -> "录音中断，已保留录到的部分"
+                        recorded.isFailure -> "录音失败，请检查麦克风和储存空间"
+                        saved.getOrNull() == true && row.lessonId == null -> "录音已保存在本机，待关联课次"
+                        saved.getOrNull() == true -> "录音已保存，等待上传"
+                        else -> "录音太短，未保存"
+                    }
+                    capture.value = CaptureState(notice = notice)
+                    RecordingStore.updated()
+                    try {
+                        if (saved.getOrNull() == true && row.lessonId != null && c.identity == identity) c.jobs()
+                    } catch (_: RuntimeException) {
+                        capture.value = CaptureState(notice = "录音已保存在本机，请稍后重试上传")
+                    } finally {
+                        stopSelf()
+                    }
+                }
             }
             .start()
         return START_NOT_STICKY
     }
 
-    private fun capture(f: File) {
+    private fun requestStop() {
+        running = false
+        capture.update {
+            if (it.phase == CapturePhase.IDLE) it else it.copy(phase = CapturePhase.STOPPING)
+        }
+    }
+
+    private fun record(f: File) {
         val size =
             maxOf(
                 4096,
@@ -186,6 +261,13 @@ class Recorder : Service() {
             check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING)
             FileOutputStream(f).use { out ->
                 out.write(ByteArray(44))
+                val started = SystemClock.elapsedRealtime()
+                main.post {
+                    if (current == f && capture.value.phase == CapturePhase.STARTING) {
+                        capture.value = capture.value.copy(phase = CapturePhase.RECORDING, startedAt = started)
+                        activeCourse.value = capture.value.course
+                    }
+                }
                 val buf = ByteArray(size)
                 var total = 44L
                 while (running && total + size <= 512L * 1024 * 1024) {
@@ -201,8 +283,7 @@ class Recorder : Service() {
     }
 
     override fun onDestroy() {
-        running = false
-        activeCourse.value = null
+        requestStop()
         super.onDestroy()
     }
 }

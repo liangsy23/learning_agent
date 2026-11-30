@@ -1,0 +1,136 @@
+package dev.learning.agent
+
+import android.util.AtomicFile
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import org.json.JSONObject
+
+internal enum class RecordingUploadState { UNASSIGNED, SAVED, UPLOADING, UPLOADED, FAILED }
+
+internal data class LocalRecording(
+    val id: String,
+    val lessonId: String?,
+    val course: String?,
+    val state: RecordingUploadState,
+    val sent: Long = 0,
+    val size: Long = 0,
+    val message: String? = null,
+    val createdAt: Long,
+)
+
+internal class RecordingStore(private val directory: File) {
+    companion object {
+        private const val SUFFIX = ".recording.json"
+        private val lock = Any()
+        private val activeUploads = mutableSetOf<File>()
+        private val changes = MutableStateFlow(0L)
+        val changed = changes.asStateFlow()
+
+        fun updated() {
+            changes.update { it + 1 }
+        }
+
+        private fun validId(value: String) = runCatching {
+            UUID.fromString(value).toString() == value
+        }.getOrDefault(false)
+    }
+
+    private fun metadata(id: String) = AtomicFile(File(directory, id + SUFFIX))
+
+    private fun read(id: String): LocalRecording? = runCatching {
+        val json = JSONObject(String(metadata(id).readFully(), Charsets.UTF_8))
+        LocalRecording(
+            id = id,
+            lessonId = json.optString("lesson").takeIf(String::isNotEmpty),
+            course = json.optString("course").takeIf(String::isNotEmpty),
+            state = RecordingUploadState.valueOf(json.getString("state")),
+            sent = json.optLong("sent"),
+            size = json.optLong("size"),
+            message = json.optString("message").takeIf(String::isNotEmpty),
+            createdAt = json.getLong("createdAt"),
+        )
+    }.getOrNull()
+
+    fun save(row: LocalRecording) = synchronized(lock) {
+        val meta = metadata(row.id)
+        val out = meta.startWrite()
+        try {
+            val json = JSONObject()
+                .put("lesson", row.lessonId)
+                .put("course", row.course)
+                .put("state", row.state.name)
+                .put("sent", row.sent)
+                .put("size", row.size)
+                .put("message", row.message)
+                .put("createdAt", row.createdAt)
+            out.write(json.toString().toByteArray(Charsets.UTF_8))
+            meta.finishWrite(out)
+        } catch (e: Exception) {
+            meta.failWrite(out)
+            throw e
+        }
+        updated()
+    }
+
+    fun audio() = directory.listFiles { file -> file.isFile && file.extension == "wav" }
+        .orEmpty()
+        .sortedBy(File::lastModified)
+
+    fun uploading(file: File, action: () -> Unit) {
+        synchronized(lock) { activeUploads.add(file) }
+        try {
+            action()
+        } finally {
+            synchronized(lock) { activeUploads.remove(file) }
+            updated()
+        }
+    }
+
+    fun row(file: File): LocalRecording? = synchronized(lock) {
+        val name = file.nameWithoutExtension
+        val id = name.substringAfter('_', "")
+        if (!validId(id)) return null
+        val length = file.length()
+        val stored = read(id)
+        if (stored != null) {
+            // An unfinished upload becomes pending again after a process restart.
+            val state = if (stored.state == RecordingUploadState.UPLOADING && file !in activeUploads) {
+                RecordingUploadState.SAVED
+            } else stored.state
+            return stored.copy(
+                state = state,
+                size = if (state == RecordingUploadState.UPLOADED) stored.size else length,
+            )
+        }
+        val lesson = name.substringBefore('_').takeIf(::validId)
+        LocalRecording(
+            id = id,
+            lessonId = lesson,
+            course = null,
+            state = if (lesson == null) RecordingUploadState.UNASSIGNED else RecordingUploadState.SAVED,
+            size = length,
+            createdAt = file.lastModified(),
+        )
+    }
+
+    fun items(): List<LocalRecording> = synchronized(lock) {
+        val rows = audio().mapNotNull(::row).associateByTo(mutableMapOf()) { it.id }
+        for (file in directory.listFiles().orEmpty()) {
+            if (!file.name.endsWith(SUFFIX)) continue
+            val id = file.name.removeSuffix(SUFFIX)
+            if (!validId(id) || id in rows) continue
+            read(id)?.takeIf { it.state == RecordingUploadState.UPLOADED }?.let { rows[id] = it }
+        }
+        rows.values.sortedByDescending { it.createdAt }
+    }
+
+    fun associate(id: String, lesson: String, course: String): Boolean = synchronized(lock) {
+        val row = audio().asSequence().mapNotNull(::row).find { it.id == id } ?: return false
+        if (row.lessonId != null) return false
+        save(row.copy(lessonId = lesson, course = course, state = RecordingUploadState.SAVED))
+        true
+    }
+}

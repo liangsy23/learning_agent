@@ -5,23 +5,14 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.*
@@ -36,6 +27,7 @@ import org.json.JSONObject
 data class Asset(val id: String, val name: String, val size: Long)
 
 private class SessionRejected : IOException("登录已失效，请重新登录")
+private class SendRejected(message: String) : IOException(message)
 
 class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel(app) {
     private val classes = Classes(app)
@@ -46,11 +38,21 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
 
     var files by mutableStateOf(emptyList<Asset>())
         private set
+    var filesLoaded by mutableStateOf(false)
+        private set
+    var filesBusy by mutableStateOf(false)
+        private set
+    var filesNotice by mutableStateOf("")
+        private set
+    var filesError by mutableStateOf(false)
+        private set
+    private var filesJob: Job? = null
 
     var busy by mutableStateOf(false)
         private set
 
     var notice by mutableStateOf("")
+        private set
     var selected: Asset? = null
     private var token = ""
     private val http = OkHttpClient.Builder().followRedirects(false).build()
@@ -83,9 +85,12 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
 
     private fun <T> execute(request: Request, consume: (ResponseBody) -> T): T {
         return http.newCall(request).execute().use { response ->
-            if (response.code == 401 && token.isNotEmpty()) throw SessionRejected()
+            if (response.code == 401 && request.header("Authorization") != null) throw SessionRejected()
             val body = response.body ?: throw IOException("响应为空")
-            if (!response.isSuccessful) throw IOException("请求失败（HTTP ${response.code}）")
+            if (!response.isSuccessful) {
+                val detail = runCatching { JSONObject(body.string()).optString("detail") }.getOrNull()
+                throw IOException(detail?.takeIf { it.isNotBlank() } ?: "请求失败（HTTP ${response.code}）")
+            }
             consume(body)
         }
     }
@@ -160,8 +165,8 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             }
         }
 
-    private fun listFiles(): List<Asset> {
-        val rows = execute(request("files")) { JSONArray(it.string()) }
+    private fun listFiles(req: Request): List<Asset> {
+        val rows = execute(req) { JSONArray(it.string()) }
         return List(rows.length()) { i ->
             val item = rows.getJSONObject(i)
             Asset(item.getString("id"), item.getString("name"), item.getLong("size"))
@@ -175,6 +180,8 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         viewModelScope.launch {
             try {
                 action()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: SessionRejected) {
                 clearSession()
                 notice = e.message.orEmpty()
@@ -207,7 +214,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         withContext(Dispatchers.IO) { classes.session(origin, account, received) }
         token = received
         signedIn = true
-        files = withContext(Dispatchers.IO) { listFiles() }
+        loadFiles()
     }
 
     var messages by mutableStateOf(emptyList<ChatMessage>())
@@ -221,8 +228,25 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
 
     var chatLoaded by mutableStateOf(false)
         private set
+    var chatBusy by mutableStateOf(false)
+        private set
+    var chatRunning by mutableStateOf(false)
+        private set
+    var chatNeedsRefresh by mutableStateOf(false)
+        private set
+    var chatDraft by mutableStateOf("")
+    var chatNotice by mutableStateOf("")
+        private set
+    var preferenceBusy by mutableStateOf(false)
+        private set
+    var preferenceNotice by mutableStateOf("")
+        private set
+    private var chatJob: Job? = null
+    private var preferenceJob: Job? = null
 
     var advice by mutableStateOf(emptyList<JSONObject>())
+        private set
+    var adviceLoaded by mutableStateOf(false)
         private set
 
     private fun inboxRows(): List<JSONObject> =
@@ -236,21 +260,27 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
 
     fun loadAdvice() = runAction {
         advice = withContext(Dispatchers.IO) { inboxRows() }
+        adviceLoaded = true
         adviceSettings =
             withContext(Dispatchers.IO) {
                 execute(request("advice/settings")) { JSONObject(it.string()) }
             }
     }
 
-    fun saveAdviceSettings(settings: JSONObject) = runAction {
+    suspend fun saveAdviceSettings(settings: JSONObject) {
         val body = settings.toString().toRequestBody("application/json".toMediaType())
-        adviceSettings =
+        val req = request("advice/settings").newBuilder().put(body).build()
+        adviceSettings = try {
             withContext(Dispatchers.IO) {
-                execute(request("advice/settings").newBuilder().put(body).build()) {
+                execute(req) {
                     JSONObject(it.string())
                 }
             }
-        advice = withContext(Dispatchers.IO) { inboxRows() }
+        } catch (e: SessionRejected) {
+            clearSession()
+            notice = e.message.orEmpty()
+            throw e
+        }
         classes.jobs()
         notice = "提醒设置已保存"
     }
@@ -276,37 +306,87 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             }
     }
 
-    fun loadChat() = runAction {
+    private fun runChat(action: suspend () -> Unit) {
+        if (chatBusy || !signedIn) return
+        chatBusy = true
+        chatNotice = ""
+        chatJob = viewModelScope.launch {
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SessionRejected) {
+                clearSession()
+                notice = e.message.orEmpty()
+            } catch (e: Exception) {
+                chatNotice = e.localizedMessage ?: "连接失败"
+            } finally {
+                chatBusy = false
+                partial = ""
+            }
+        }
+    }
+
+    fun loadChat() = runChat {
+        val req = request("assistant/history")
         val history =
             withContext(Dispatchers.IO) {
-                execute(request("assistant/history")) { JSONObject(it.string()) }
+                execute(req) { JSONObject(it.string()) }
             }
         val rows = history.getJSONArray("messages")
         messages = List(rows.length()) { ChatMessage.from(rows.getJSONObject(it)) }
-        preference =
-            withContext(Dispatchers.IO) {
-                execute(request("assistant/preference")) {
-                    JSONObject(it.string()).getString("text")
-                }
-            }
         chatLoaded = true
-        if (history.optBoolean("running")) notice = "助手正在回答，可稍后刷新对话"
+        chatRunning = history.optBoolean("running")
+        chatNeedsRefresh = false
+        if (chatRunning) chatNotice = "助手正在回答，请稍后刷新对话"
     }
 
-    fun savePreference(text: String) = runAction {
+    private fun runPreference(action: suspend () -> Unit) {
+        if (preferenceBusy || !signedIn) return
+        preferenceBusy = true
+        preferenceNotice = ""
+        preferenceJob = viewModelScope.launch {
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SessionRejected) {
+                clearSession()
+                notice = e.message.orEmpty()
+            } catch (e: Exception) {
+                preferenceNotice = e.localizedMessage ?: "连接失败"
+            } finally {
+                preferenceBusy = false
+            }
+        }
+    }
+
+    fun loadPreference(onLoaded: (String) -> Unit) = runPreference {
+        val req = request("assistant/preference")
+        preference = withContext(Dispatchers.IO) {
+            execute(req) { JSONObject(it.string()).getString("text") }
+        }
+        onLoaded(preference)
+    }
+
+    fun savePreference(text: String, onSaved: () -> Unit) = runPreference {
         val body =
             JSONObject()
                 .put("text", text)
                 .toString()
                 .toRequestBody("application/json".toMediaType())
+        val req = request("assistant/preference").newBuilder().put(body).build()
         withContext(Dispatchers.IO) {
-            execute(request("assistant/preference").newBuilder().put(body).build()) { Unit }
+            execute(req) { Unit }
         }
         preference = text
-        notice = "学习偏好已保存"
+        onSaved()
     }
 
-    fun ask(text: String) = runAction {
+    fun ask() = runChat {
+        val draftAtSend = chatDraft
+        val text = draftAtSend.trim()
+        if (text.isEmpty() || !chatLoaded || chatRunning || chatNeedsRefresh) return@runChat
         val body =
             JSONObject()
                 .put("text", text)
@@ -315,13 +395,17 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         val stream =
             http.newBuilder().readTimeout(180, java.util.concurrent.TimeUnit.SECONDS).build()
         val query = request("assistant/chat", body)
+        var awaitingReply = false
         try {
             withContext(Dispatchers.IO) {
                 stream.newCall(query).execute().use { r ->
-                    if (!r.isSuccessful)
-                        throw IOException(
-                            if (r.code == 409) "当前会话正在回答，请稍后刷新" else "请求失败（HTTP ${r.code}）"
-                        )
+                    if (r.code == 401) throw SessionRejected()
+                    if (r.code == 409) {
+                        withContext(Dispatchers.Main) { chatRunning = true }
+                        throw IOException("当前会话正在回答，请稍后刷新")
+                    }
+                    if (!r.isSuccessful) throw SendRejected("发送失败（HTTP ${r.code}）")
+                    awaitingReply = true
                     withContext(Dispatchers.Main) {
                         messages = messages + ChatMessage("user", text)
                     }
@@ -334,7 +418,10 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                                 withContext(Dispatchers.Main) { partial += event.getString("text") }
                             "done" -> {
                                 val answer = ChatMessage.from(event.getJSONObject("message"))
-                                withContext(Dispatchers.Main) { messages = messages + answer }
+                                withContext(Dispatchers.Main) {
+                                    messages = messages + answer
+                                    if (chatDraft == draftAtSend) chatDraft = ""
+                                }
                                 break
                             }
                             "error" -> throw IOException(event.getString("text"))
@@ -342,12 +429,15 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                     }
                 }
             }
-        } finally {
-            partial = ""
+        } catch (e: Exception) {
+            if (awaitingReply || (e !is CancellationException && e !is SessionRejected && !chatRunning && e !is SendRejected)) {
+                chatNeedsRefresh = true
+            }
+            throw e
         }
     }
 
-    fun playCitation(ref: Citation): android.media.MediaPlayer? {
+    fun playCitation(ref: Citation, onFailure: () -> Unit = { notice = "录音播放失败" }): android.media.MediaPlayer? {
         val player = android.media.MediaPlayer()
         return try {
             val req =
@@ -364,39 +454,89 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                 it.start()
             }
             player.setOnErrorListener { _, _, _ ->
-                notice = "录音播放失败"
+                onFailure()
                 true
             }
             player.prepareAsync()
             player
         } catch (e: Exception) {
             player.release()
-            notice = "录音播放失败"
+            onFailure()
             null
         }
     }
 
     var timetable by mutableStateOf(emptyList<JSONObject>())
         private set
+    var timetableLoaded by mutableStateOf(false)
+        private set
+    var timetableBusy by mutableStateOf(false)
+        private set
+    var timetableNotice by mutableStateOf("")
+        private set
+    private var timetableJob: Job? = null
 
-    fun syncClasses() = runAction {
-        val failure =
-            withContext(Dispatchers.IO) {
-                runCatching { ClassSync(classes).sync() }.exceptionOrNull()
-            }
-        val rows = classes.rows()
+    private fun updateTimetable(rows: JSONArray) {
         val now = System.currentTimeMillis() / 1000
         val (upcoming, past) =
             (0 until rows.length())
                 .map { rows.getJSONObject(it) }
                 .partition { it.getLong("ends") > now }
         timetable = upcoming + past.asReversed()
-        notice = if (failure == null) "课堂同步完成" else "同步失败，显示已缓存的课表"
     }
 
-    fun refresh() = runAction {
-        classes.jobs()
-        files = withContext(Dispatchers.IO) { listFiles() }
+    fun syncClasses() {
+        if (timetableBusy || !signedIn) return
+        updateTimetable(classes.rows())
+        timetableBusy = true
+        timetableNotice = ""
+        timetableJob = viewModelScope.launch {
+            try {
+                val rows = withContext(Dispatchers.IO) {
+                    ClassSync(classes).sync()
+                    classes.rows()
+                }
+                updateTimetable(rows)
+                timetableLoaded = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val cached = classes.rows()
+                updateTimetable(cached)
+                timetableNotice =
+                    if (cached.length() > 0) "课表同步失败，正在显示本机课表" else "无法同步课表，请检查网络后重试"
+            } finally {
+                timetableBusy = false
+            }
+        }
+    }
+
+    private fun runFiles(action: suspend () -> Unit) {
+        if (filesBusy || !signedIn) return
+        filesBusy = true
+        filesNotice = ""
+        filesError = false
+        filesJob = viewModelScope.launch {
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SessionRejected) {
+                clearSession()
+                notice = e.message.orEmpty()
+            } catch (e: Exception) {
+                filesNotice = e.localizedMessage ?: "连接失败"
+                filesError = true
+            } finally {
+                filesBusy = false
+            }
+        }
+    }
+
+    fun loadFiles() = runFiles {
+        val req = request("files")
+        files = withContext(Dispatchers.IO) { listFiles(req) }
+        filesLoaded = true
     }
 
     fun logout() = runAction {
@@ -407,49 +547,94 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     }
 
     private fun clearSession() {
+        chatJob?.cancel()
+        preferenceJob?.cancel()
+        timetableJob?.cancel()
+        filesJob?.cancel()
         classes.logout()
         timetable = emptyList()
+        timetableLoaded = false
+        timetableNotice = ""
         advice = emptyList()
+        adviceLoaded = false
         adviceSettings = null
         messages = emptyList()
         partial = ""
         preference = ""
+        preferenceNotice = ""
         chatLoaded = false
+        chatRunning = false
+        chatNeedsRefresh = false
+        chatDraft = ""
+        chatNotice = ""
         token = ""
         files = emptyList()
+        filesLoaded = false
+        filesNotice = ""
+        filesError = false
         selected = null
         signedIn = false
     }
 
-    fun upload(resolver: ContentResolver, uri: Uri) = runAction {
-        files =
-            withContext(Dispatchers.IO) {
-                val name =
-                    resolver
-                        .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                        ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "upload.bin"
-                val body =
-                    object : RequestBody() {
-                        override fun contentType() = "application/octet-stream".toMediaType()
-
-                        override fun writeTo(sink: BufferedSink) {
-                            val input = resolver.openInputStream(uri) ?: throw IOException("无法打开文件")
-                            input.source().use { sink.writeAll(it) }
-                        }
+    fun upload(resolver: ContentResolver, uri: Uri) = runFiles {
+        filesNotice = "正在上传文件…"
+        val endpoint = request("files")
+        val uploaded = withContext(Dispatchers.IO) {
+            var name = "upload.bin"
+            resolver.query(
+                uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (nameColumn >= 0) name = cursor.getString(nameColumn) ?: name
+                    if (sizeColumn >= 0 && !cursor.isNull(sizeColumn) &&
+                        cursor.getLong(sizeColumn) > 16L * 1024 * 1024
+                    ) {
+                        throw IOException("文件上限为 16 MiB")
                     }
-                execute(request("files", body, "name" to name)) { Unit }
-                listFiles()
+                }
             }
+            val body =
+                object : RequestBody() {
+                    override fun contentType() = "application/octet-stream".toMediaType()
+
+                    override fun writeTo(sink: BufferedSink) {
+                        val input = resolver.openInputStream(uri) ?: throw IOException("无法打开文件")
+                        input.source().use { sink.writeAll(it) }
+                    }
+                }
+            val url = endpoint.url.newBuilder().addQueryParameter("name", name).build()
+            execute(endpoint.newBuilder().url(url).post(body).build()) {
+                val row = JSONObject(it.string())
+                Asset(row.getString("id"), row.getString("name"), row.getLong("size"))
+            }
+        }
+        files = listOf(uploaded) + files.filter { it.id != uploaded.id }
+        filesNotice = "${uploaded.name} 已上传"
     }
 
-    fun save(resolver: ContentResolver, uri: Uri, asset: Asset) = runAction {
+    fun save(resolver: ContentResolver, uri: Uri, asset: Asset) = runFiles {
+        val req = request("files/${asset.id}")
         withContext(Dispatchers.IO) {
-            execute(request("files/${asset.id}")) { data ->
+            execute(req) { data ->
                 val out = resolver.openOutputStream(uri, "wt") ?: throw IOException("无法写入文件")
                 out.use { data.byteStream().copyTo(it) }
             }
         }
-        notice = "文件已保存"
+        filesNotice = "文件已保存"
+    }
+
+    internal suspend fun recordingItems() = withContext(Dispatchers.IO) { classes.recordingItems() }
+
+    internal suspend fun associateRecording(id: String, lessonId: String) =
+        withContext(Dispatchers.IO) { classes.associateRecording(id, lessonId) }
+
+    internal fun retryRecordings() = classes.jobs()
+
+    internal fun cachedLessons(): List<JSONObject> {
+        val rows = classes.rows()
+        return List(rows.length()) { rows.getJSONObject(it) }
     }
 
     init {
@@ -458,14 +643,14 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             account = it.account
             token = it.token
             signedIn = true
-            refresh()
+            classes.jobs()
+            loadFiles()
         }
     }
 }
 
 class MainActivity : ComponentActivity() {
     private val client by viewModels<Client>()
-
     private var openAdvice by mutableStateOf(false)
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -477,265 +662,6 @@ class MainActivity : ComponentActivity() {
         openAdvice = intent.action == ADVICE_CHANNEL
         super.onCreate(savedInstanceState)
         val client = this.client
-        setContent {
-            MaterialTheme {
-                var password by remember { mutableStateOf("") }
-                var workspaceSource by remember { mutableStateOf<JSONObject?>(null) }
-                var showTimetable by remember { mutableStateOf(false) }
-                var showChat by remember { mutableStateOf(false) }
-                var showAdvice by remember { mutableStateOf(false) }
-                LaunchedEffect(openAdvice, client.signedIn, client.busy) {
-                    if (openAdvice && client.signedIn && !client.busy) {
-                        openAdvice = false
-                        workspaceSource = null
-                        showTimetable = false
-                        showChat = false
-                        showAdvice = true
-                        client.loadAdvice()
-                    }
-                }
-                val open =
-                    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri
-                        ->
-                        if (uri != null) client.upload(contentResolver, uri)
-                    }
-                val save =
-                    rememberLauncherForActivityResult(
-                        ActivityResultContracts.CreateDocument("application/octet-stream")
-                    ) { uri ->
-                        client.selected?.let {
-                            if (uri != null) client.save(contentResolver, uri, it)
-                        }
-                    }
-                Column(
-                    Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Text("学习空间", style = MaterialTheme.typography.headlineLarge)
-                    Recorder.activeCourse.value?.let { course ->
-                        Button(
-                            onClick = {
-                                startService(
-                                    android.content
-                                        .Intent(this@MainActivity, Recorder::class.java)
-                                        .setAction("stop")
-                                )
-                            }
-                        ) {
-                            Text("停止并保存 · " + course)
-                        }
-                    }
-                    if (workspaceSource != null && client.signedIn) {
-                        StudentWorkspace(client, workspaceSource!!) { workspaceSource = null }
-                    } else if (showAdvice && client.signedIn) {
-                        AdviceInbox(
-                            client,
-                            back = { showAdvice = false },
-                            openWorkspace = { workspaceSource = it },
-                            download = { asset ->
-                                client.selected = asset
-                                save.launch(asset.name)
-                            },
-                        )
-                    } else if (showChat && client.signedIn) {
-                        StudyChat(
-                            client,
-                            back = { showChat = false },
-                            download = { asset ->
-                                client.selected = asset
-                                save.launch(asset.name)
-                            },
-                        )
-                    } else if (showTimetable && client.signedIn) {
-                        androidx.activity.compose.BackHandler { showTimetable = false }
-                        Row {
-                            TextButton(onClick = { showTimetable = false }) { Text("返回") }
-                            TextButton(onClick = { client.syncClasses() }, enabled = !client.busy) {
-                                Text("刷新课表")
-                            }
-                        }
-                        Text("我的课表", style = MaterialTheme.typography.titleLarge)
-                        if (client.busy) LinearProgressIndicator()
-                        if (client.notice.isNotEmpty()) Text(client.notice)
-                        if (client.timetable.isEmpty() && !client.busy) Text("暂无已同步的课次")
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(client.timetable, key = { it.getString("id") }) { lesson ->
-                                val date =
-                                    java.text.DateFormat.getDateTimeInstance(
-                                        java.text.DateFormat.SHORT,
-                                        java.text.DateFormat.SHORT,
-                                    )
-                                val starts =
-                                    date.format(java.util.Date(lesson.getLong("starts") * 1000))
-                                val ends =
-                                    date.format(java.util.Date(lesson.getLong("ends") * 1000))
-                                val details = buildList {
-                                    add(lesson.getString("term"))
-                                    if (!lesson.isNull("teaching_week")) {
-                                        val pattern =
-                                            when (lesson.optString("week_pattern")) {
-                                                "odd" -> "单周"
-                                                "even" -> "双周"
-                                                else -> "每周"
-                                            }
-                                        add("第 ${lesson.getInt("teaching_week")} 教学周（$pattern）")
-                                    }
-                                    lesson
-                                        .optString("teacher")
-                                        .takeIf { it.isNotBlank() }
-                                        ?.let { add("教师 $it") }
-                                    lesson
-                                        .optString("location")
-                                        .takeIf { it.isNotBlank() }
-                                        ?.let { add("地点 $it") }
-                                    if (lesson.getBoolean("cancelled")) add("已取消")
-                                }
-                                Column {
-                                    Text(
-                                        lesson.getString("course"),
-                                        style = MaterialTheme.typography.titleMedium,
-                                    )
-                                    Text("$starts — $ends")
-                                    Text(details.joinToString(" · "))
-                                }
-                            }
-                        }
-                    } else if (!client.signedIn) {
-                        OutlinedTextField(
-                            client.origin,
-                            { client.origin = it },
-                            label = { Text("服务地址") },
-                            singleLine = true,
-                            enabled = !client.busy,
-                        )
-                        OutlinedTextField(
-                            client.account,
-                            { client.account = it },
-                            label = { Text("账号") },
-                            singleLine = true,
-                            enabled = !client.busy,
-                        )
-                        OutlinedTextField(
-                            password,
-                            { password = it },
-                            label = { Text("密码") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        )
-                        Button(
-                            onClick = {
-                                client.login(password)
-                                password = ""
-                            },
-                            enabled = !client.busy,
-                        ) {
-                            Text("登录")
-                        }
-                    } else {
-                        val notifications =
-                            rememberLauncherForActivityResult(
-                                ActivityResultContracts.RequestPermission()
-                            ) { allowed ->
-                                if (!allowed) client.notice = "课堂提醒需要通知权限，可在系统设置中开启"
-                            }
-                        LaunchedEffect(Unit) {
-                            if (android.os.Build.VERSION.SDK_INT >= 33)
-                                notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                        if (
-                            android.os.Build.VERSION.SDK_INT >= 31 &&
-                                !getSystemService(android.app.AlarmManager::class.java)
-                                    .canScheduleExactAlarms()
-                        ) {
-                            TextButton(
-                                onClick = {
-                                    startActivity(
-                                        android.content.Intent(
-                                            android.provider.Settings
-                                                .ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                                            Uri.parse("package:" + packageName),
-                                        )
-                                    )
-                                }
-                            ) {
-                                Text("允许准时提醒")
-                            }
-                        }
-                        TextButton(
-                            onClick = { workspaceSource = JSONObject() },
-                            enabled = !client.busy,
-                        ) {
-                            Text("学习工作空间")
-                        }
-                        Row {
-                            TextButton(
-                                onClick = {
-                                    showAdvice = true
-                                    client.loadAdvice()
-                                },
-                                enabled = !client.busy,
-                            ) {
-                                Text("学习建议")
-                            }
-                            TextButton(
-                                onClick = {
-                                    showChat = true
-                                    client.loadChat()
-                                },
-                                enabled = !client.busy,
-                            ) {
-                                Text("学习助手")
-                            }
-                        }
-                        TextButton(
-                            onClick = {
-                                showTimetable = true
-                                client.syncClasses()
-                            },
-                            enabled = !client.busy,
-                        ) {
-                            Text("同步并查看课表")
-                        }
-                        Text(
-                            "我的文件 · ${client.account}",
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { open.launch(arrayOf("*/*")) },
-                                enabled = !client.busy,
-                            ) {
-                                Text("上传文件")
-                            }
-                            TextButton(onClick = { client.refresh() }, enabled = !client.busy) {
-                                Text("刷新")
-                            }
-                            TextButton(onClick = { client.logout() }, enabled = !client.busy) {
-                                Text("退出")
-                            }
-                        }
-                        if (client.files.isEmpty() && !client.busy) Text("还没有文件")
-                    }
-                    if (workspaceSource == null && !showChat && !showAdvice && !showTimetable) {
-                        if (client.busy) LinearProgressIndicator()
-                        if (client.notice.isNotEmpty()) Text(client.notice)
-                        LazyColumn {
-                            items(client.files, key = { it.id }) { asset ->
-                                TextButton(
-                                    enabled = !client.busy,
-                                    onClick = {
-                                        client.selected = asset
-                                        save.launch(asset.name)
-                                    },
-                                ) {
-                                    Text("${asset.name} · ${asset.size} B")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        setContent { LearningApp(client, openAdvice) { openAdvice = false } }
     }
 }

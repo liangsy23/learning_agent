@@ -16,6 +16,10 @@ import org.json.*
 internal data class ClassSession(val origin: String, val account: String, val token: String)
 
 internal class Classes(val context: Context) {
+    companion object {
+        val recordingsChanged = RecordingStore.changed
+    }
+
     val prefs = context.getSharedPreferences("classroom", Context.MODE_PRIVATE)
     val manager = context.getSystemService(NotificationManager::class.java)
     private val alarms = context.getSystemService(AlarmManager::class.java)
@@ -42,6 +46,37 @@ internal class Classes(val context: Context) {
                     !it.getBoolean("cancelled") &&
                     it.getLong("ends") * 1000 > System.currentTimeMillis()
             }
+    }
+
+    fun activeLesson(): JSONObject? {
+        val now = System.currentTimeMillis() / 1000
+        return byId(rows()).values.singleOrNull {
+            !it.getBoolean("cancelled") && now >= it.getLong("starts") && now < it.getLong("ends")
+        }
+    }
+
+    fun recordingItems(): List<LocalRecording> {
+        val key = identity
+        if (key.isEmpty()) return emptyList()
+        val dir = directory(key)
+        Recorder.recover(dir)
+        val lessons = byId(rows())
+        val values = RecordingStore(dir).items().map { row ->
+            if (row.course == null) row.copy(course = lessons[row.lessonId]?.getString("course")) else row
+        }
+        return if (identity == key) values else emptyList()
+    }
+
+    fun associateRecording(recordingId: String, lessonId: String): Boolean {
+        val changed = synchronized(Classes::class.java) {
+            val key = identity
+            if (key.isEmpty()) return false
+            val lesson = byId(rows())[lessonId]?.takeUnless { it.getBoolean("cancelled") } ?: return false
+            val dir = directory(key)
+            RecordingStore(dir).associate(recordingId, lessonId, lesson.getString("course"))
+        }
+        if (changed) jobs()
+        return changed
     }
 
     private fun alarm(id: String) =
@@ -165,7 +200,12 @@ internal class Classes(val context: Context) {
                 .setPeriodic(15 * 60 * 1000L)
                 .build()
         )
-        scheduler.schedule(job(4102).setMinimumLatency(0).build())
+        scheduler.schedule(
+            job(4102)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setMinimumLatency(0)
+                .build()
+        )
     }
 
     fun directory(key: String) =
@@ -223,6 +263,11 @@ internal class ClassSync(val c: Classes) {
     private val origin = session["origin"] as? String ?: ""
     private val token = c.sessionToken(session).orEmpty()
 
+    private class RequestFailed(val status: Int, detail: String?) :
+        IOException(detail ?: "课堂同步 HTTP $status")
+
+    private class ConnectionFailed(cause: IOException) : IOException("无法连接服务器，稍后重试", cause)
+
     private fun call(path: String, body: RequestBody? = null, advice: Boolean = false): String {
         check(c.identity == identity && identity.isNotEmpty())
         val r =
@@ -233,9 +278,19 @@ internal class ClassSync(val c: Classes) {
         if (body != null) {
             if (advice) r.post(body) else r.put(body)
         }
-        return client.newCall(r.build()).execute().use {
-            if (!it.isSuccessful) throw IOException("课堂同步 HTTP ${it.code}")
-            it.body!!.string()
+        try {
+            return client.newCall(r.build()).execute().use {
+                val body = it.body?.string().orEmpty()
+                if (!it.isSuccessful) {
+                    val detail = runCatching { JSONObject(body).opt("detail") as? String }.getOrNull()
+                    throw RequestFailed(it.code, detail?.takeIf(String::isNotBlank))
+                }
+                body
+            }
+        } catch (e: RequestFailed) {
+            throw e
+        } catch (e: IOException) {
+            throw ConnectionFailed(e)
         }
     }
 
@@ -259,56 +314,98 @@ internal class ClassSync(val c: Classes) {
 
     fun sync(): Unit =
         synchronized(syncLock) {
-            val rows = JSONArray(call("lessons"))
-            synchronized(Classes::class.java) {
-                if (c.identity == identity) c.replace(rows) else return
-            }
+            if (identity.isEmpty() || c.identity != identity) return
             val dir = c.directory(identity)
             Recorder.recover(dir)
-            dir.listFiles { f -> f.extension == "wav" }
-                ?.forEach { f ->
-                    val parts = f.nameWithoutExtension.split("_")
-                    val path = "recordings/" + parts[1]
-                    val digest = MessageDigest.getInstance("SHA-256")
-                    f.inputStream().buffered().use { src ->
-                        val buf = ByteArray(65536)
-                        while (true) {
-                            val n = src.read(buf)
-                            if (n < 0) break
-                            digest.update(buf, 0, n)
+            val refreshError = runCatching {
+                val rows = JSONArray(call("lessons"))
+                synchronized(Classes::class.java) {
+                    if (c.identity == identity) c.replace(rows) else return
+                }
+            }.exceptionOrNull()
+            if (refreshError is ConnectionFailed || refreshError is RequestFailed && refreshError.status == 401) {
+                throw refreshError
+            }
+            val store = RecordingStore(dir)
+            var retryError: Exception? = null
+            for (file in store.audio()) {
+                if (c.identity != identity) return
+                val row = store.row(file) ?: continue
+                if (row.state == RecordingUploadState.UPLOADED) {
+                    file.delete()
+                    continue
+                }
+                if (row.lessonId == null) continue
+                store.uploading(file) {
+                    var progress = row.copy(state = RecordingUploadState.UPLOADING, message = null)
+                    try {
+                        store.save(progress)
+                        upload(file, row) { sent ->
+                            progress = progress.copy(sent = sent)
+                            store.save(progress)
                         }
-                    }
-                    val meta =
-                        JSONObject()
-                            .put("lesson_id", parts[0])
-                            .put("size", f.length())
-                            .put("sha256", digest.digest().joinToString("") { "%02x".format(it) })
-                    var offset =
-                        JSONObject(
-                                call(
-                                    path,
-                                    meta.toString().toRequestBody("application/json".toMediaType()),
+                        store.save(progress.copy(state = RecordingUploadState.UPLOADED))
+                        file.delete()
+                    } catch (e: Exception) {
+                        val sessionOrNetworkBlocked = e is ConnectionFailed ||
+                            e is RequestFailed && (e.status == 401 || e.status == 429)
+                        val retryable = sessionOrNetworkBlocked ||
+                            e is RequestFailed && (e.status == 408 || e.status >= 500)
+                        val message = when (e) {
+                            is RequestFailed, is ConnectionFailed -> e.message
+                            else -> "无法上传该条录音，已保留本机文件"
+                        }
+                        runCatching {
+                            store.save(
+                                progress.copy(
+                                    state = if (retryable) RecordingUploadState.SAVED else RecordingUploadState.FAILED,
+                                    message = message,
                                 )
                             )
-                            .getLong("received")
-                    RandomAccessFile(f, "r").use { src ->
-                        src.seek(offset)
-                        val buf = ByteArray(1024 * 1024)
-                        while (offset < src.length()) {
-                            val n = src.read(buf)
-                            offset =
-                                JSONObject(
-                                        call(
-                                            "$path/chunk?offset=$offset",
-                                            buf.toRequestBody(null, 0, n),
-                                        )
-                                    )
-                                    .getLong("received")
                         }
+                        // A rejected recording should not prevent later recordings from uploading.
+                        if (sessionOrNetworkBlocked) throw e
+                        if (retryable && retryError == null) retryError = e
                     }
-                    if (offset == f.length()) f.delete()
                 }
+            }
+            (refreshError ?: retryError)?.let { throw it }
         }
+
+    private fun upload(file: File, row: LocalRecording, progress: (Long) -> Unit) {
+        val path = "recordings/${row.id}"
+        val size = row.size
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { src ->
+            val buffer = ByteArray(65536)
+            while (true) {
+                val n = src.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        val meta = JSONObject()
+            .put("lesson_id", row.lessonId)
+            .put("size", size)
+            .put("sha256", digest.digest().joinToString("") { "%02x".format(it) })
+        val initial = call(path, meta.toString().toRequestBody("application/json".toMediaType()))
+        var offset = JSONObject(initial).getLong("received")
+        check(offset in 0..size)
+        progress(offset)
+        RandomAccessFile(file, "r").use { src ->
+            src.seek(offset)
+            val buffer = ByteArray(1024 * 1024)
+            while (offset < size) {
+                val n = src.read(buffer)
+                check(n > 0)
+                val chunk = call("$path/chunk?offset=$offset", buffer.toRequestBody(null, 0, n))
+                val received = JSONObject(chunk).getLong("received")
+                check(received == offset + n && received <= size)
+                offset = received
+                progress(offset)
+            }
+        }
+    }
 }
 
 class ClassJobs : JobService() {

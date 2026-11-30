@@ -29,8 +29,9 @@ class WorkspaceTest {
         fill("密码", args.getString("password")!!)
         click("登录")
         screen.waitUntil(30000) {
-            screen.onAllNodes(hasText("学习建议") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            screen.onAllNodesWithContentDescription("更多").fetchSemanticsNodes().isNotEmpty()
         }
+        screen.onNodeWithContentDescription("更多").performSemanticsAction(SemanticsActions.OnClick)
         if (args.getString("mode") == "read") {
             click("学习工作空间")
             waitText("手机课堂笔记")

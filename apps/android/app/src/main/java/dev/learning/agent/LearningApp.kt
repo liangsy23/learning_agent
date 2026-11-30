@@ -1,0 +1,465 @@
+package dev.learning.agent
+
+import android.Manifest
+import android.app.AlarmManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import java.text.DateFormat
+import java.util.Date
+import org.json.JSONObject
+
+private val learningColors = lightColorScheme(
+    primary = Color(0xFF176354),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFE0EEE7),
+    onPrimaryContainer = Color(0xFF174D40),
+    secondaryContainer = Color(0xFFEAEFE9),
+    onSecondaryContainer = Color(0xFF29382F),
+    background = Color(0xFFFAF8F4),
+    surface = Color(0xFFFEFCF8),
+    surfaceVariant = Color(0xFFF0EFEA),
+    onSurface = Color(0xFF202821),
+    onSurfaceVariant = Color(0xFF505C55),
+    outline = Color(0xFF737F76),
+    outlineVariant = Color(0xFFDADFD8),
+    error = Color(0xFFB42334),
+    errorContainer = Color(0xFFFBE6E5),
+)
+
+private enum class Page(val label: String) {
+    CHAT("对话"),
+    COURSES("课程"),
+    FILES("资料"),
+    ADVICE("学习建议"),
+    WORKSPACE("学习工作空间"),
+    SETTINGS("设置"),
+}
+
+private val tabs = listOf(Page.CHAT, Page.COURSES, Page.FILES)
+private val previewable = setOf("pdf", "ppt", "pptx", "txt", "md")
+
+@Composable
+internal fun LearningApp(client: Client, openAdvice: Boolean, onAdviceOpened: () -> Unit) {
+    MaterialTheme(colorScheme = learningColors) {
+        Surface(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+            if (!client.signedIn) Login(client)
+            else SignedInApp(client, openAdvice, onAdviceOpened)
+        }
+    }
+}
+
+@Composable
+private fun Login(client: Client) {
+    var password by remember { mutableStateOf("") }
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("学习助手", style = MaterialTheme.typography.headlineSmall)
+        OutlinedTextField(
+            client.origin,
+            { client.origin = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("服务地址") },
+            singleLine = true,
+            enabled = !client.busy,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        )
+        OutlinedTextField(
+            client.account,
+            { client.account = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("账号") },
+            singleLine = true,
+            enabled = !client.busy,
+        )
+        OutlinedTextField(
+            password,
+            { password = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("密码") },
+            singleLine = true,
+            enabled = !client.busy,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        )
+        Button(
+            onClick = { client.login(password) },
+            enabled = !client.busy && client.account.isNotBlank() && password.isNotEmpty(),
+        ) {
+            Text("登录")
+        }
+        if (client.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (client.notice.isNotBlank()) Text(client.notice, color = MaterialTheme.colorScheme.error)
+    }
+}
+
+@Composable
+private fun SignedInApp(client: Client, openAdvice: Boolean, onAdviceOpened: () -> Unit) {
+    val context = LocalContext.current
+    var page by rememberSaveable { mutableStateOf(Page.CHAT) }
+    var menuParent by rememberSaveable { mutableStateOf(Page.CHAT) }
+    var workspaceParent by rememberSaveable { mutableStateOf(Page.CHAT) }
+    var sourceJson by rememberSaveable { mutableStateOf("{}") }
+    var menuOpen by remember { mutableStateOf(false) }
+    var preferenceOpen by rememberSaveable { mutableStateOf(false) }
+    var recordingDetails by rememberSaveable { mutableStateOf(false) }
+    var recordingNotice by remember { mutableStateOf("") }
+    val workspaceDrafts = remember { WorkspaceDrafts() }
+    val capture by Recorder.captureState.collectAsState()
+    val recordings = rememberRecordingItems(client)
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) client.upload(context.contentResolver, uri)
+    }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val selected = client.selected
+        if (uri != null && selected != null) client.save(context.contentResolver, uri, selected)
+        client.selected = null
+    }
+    val download: (Asset) -> Unit = {
+        client.selected = it
+        save.launch(it.name)
+    }
+    val openWorkspace: (JSONObject) -> Unit = {
+        sourceJson = it.toString()
+        workspaceParent = page
+        page = Page.WORKSPACE
+    }
+    val back: () -> Unit = {
+        page = when (page) {
+            Page.WORKSPACE -> workspaceParent
+            Page.ADVICE, Page.SETTINGS -> menuParent
+            else -> Page.CHAT
+        }
+    }
+    BackHandler(enabled = page != Page.CHAT && page != Page.WORKSPACE, onBack = back)
+    LaunchedEffect(openAdvice) {
+        if (openAdvice) {
+            onAdviceOpened()
+            menuParent = Page.CHAT
+            page = Page.ADVICE
+        }
+    }
+    LaunchedEffect(page, client.busy) {
+        when (page) {
+            Page.CHAT -> if (!client.chatLoaded && client.chatNotice.isBlank()) client.loadChat()
+            Page.ADVICE -> if (!client.adviceLoaded && !client.busy && client.notice.isBlank()) client.loadAdvice()
+            else -> Unit
+        }
+    }
+    LaunchedEffect(page) {
+        when (page) {
+            Page.CHAT -> if (!client.adviceLoaded) client.loadAdvice()
+            Page.COURSES -> client.syncClasses()
+            Page.FILES -> if (!client.filesLoaded) client.loadFiles()
+            else -> Unit
+        }
+    }
+
+    Scaffold(
+        containerColor = learningColors.background,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            Surface(color = learningColors.surface) {
+                Column {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box {
+                            IconButton(
+                                onClick = { menuOpen = true },
+                                modifier = Modifier.semantics { contentDescription = "更多" },
+                            ) {
+                                Canvas(Modifier.size(22.dp)) {
+                                    for (y in listOf(.26f, .5f, .74f)) {
+                                        drawLine(
+                                            color = learningColors.onSurface,
+                                            start = Offset(size.width * .12f, size.height * y),
+                                            end = Offset(size.width * .88f, size.height * y),
+                                            strokeWidth = 1.9.dp.toPx(),
+                                        )
+                                    }
+                                }
+                            }
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                DropdownMenuItem(text = { Text("学习建议") }, onClick = {
+                                    menuOpen = false
+                                    if (page in tabs) menuParent = page
+                                    page = Page.ADVICE
+                                    client.loadAdvice()
+                                })
+                                DropdownMenuItem(text = { Text("学习工作空间") }, onClick = {
+                                    menuOpen = false
+                                    if (page != Page.WORKSPACE) openWorkspace(JSONObject())
+                                })
+                                DropdownMenuItem(text = { Text("学习偏好") }, onClick = {
+                                    menuOpen = false
+                                    preferenceOpen = true
+                                })
+                                DropdownMenuItem(text = { Text("刷新对话") }, onClick = {
+                                    menuOpen = false
+                                    page = Page.CHAT
+                                    client.loadChat()
+                                })
+                                DropdownMenuItem(text = { Text("录音详情") }, onClick = {
+                                    menuOpen = false
+                                    recordingDetails = true
+                                })
+                                DropdownMenuItem(text = { Text("设置") }, onClick = {
+                                    menuOpen = false
+                                    if (page in tabs) menuParent = page
+                                    page = Page.SETTINGS
+                                })
+                            }
+                        }
+                        Text(
+                            "学习助手",
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        RecordingButton(capture) { recordingNotice = it }
+                    }
+                    RecordingStatus(capture, recordings.firstOrNull(), recordingNotice) { recordingDetails = true }
+                    HorizontalDivider(color = learningColors.outlineVariant)
+                }
+            }
+        },
+        bottomBar = {
+            if (page in tabs) {
+                NavigationBar(
+                    containerColor = learningColors.surface,
+                    tonalElevation = 0.dp,
+                    windowInsets = WindowInsets(0, 0, 0, 0),
+                ) {
+                    tabs.forEach { tab ->
+                        NavigationBarItem(
+                            selected = page == tab,
+                            onClick = { page = tab },
+                            icon = { TabIcon(tab) },
+                            label = { Text(tab.label) },
+                        )
+                    }
+                }
+            }
+        },
+    ) { insets ->
+        Box(Modifier.fillMaxSize().padding(insets).padding(horizontal = 16.dp)) {
+            when (page) {
+                Page.CHAT -> StudyChat(client, openWorkspace)
+                Page.COURSES -> TimetablePage(client) {
+                    menuParent = Page.COURSES
+                    page = Page.SETTINGS
+                }
+                Page.FILES -> FilesPage(client, { open.launch(arrayOf("*/*")) }, openWorkspace, download)
+                Page.ADVICE -> AdviceInbox(client, back, openWorkspace, download)
+                Page.WORKSPACE -> {
+                    val source = remember(sourceJson) { JSONObject(sourceJson) }
+                    StudentWorkspace(client, source, back, workspaceDrafts)
+                }
+                Page.SETTINGS -> SettingsPage(client, back, capture.phase == CapturePhase.IDLE)
+            }
+        }
+    }
+    if (preferenceOpen) LearningPreferences(client) { preferenceOpen = false }
+    if (recordingDetails) RecordingDetails(client, capture, recordings) { recordingDetails = false }
+}
+
+@Composable
+private fun TabIcon(tab: Page) {
+    val ink = LocalContentColor.current
+    Canvas(Modifier.size(24.dp)) {
+        val stroke = Stroke(width = 1.7.dp.toPx())
+        val w = size.width
+        val h = size.height
+        when (tab) {
+            Page.CHAT -> {
+                drawRoundRect(ink, Offset(.11f * w, .17f * h), Size(.78f * w, .58f * h), CornerRadius(4.dp.toPx()), style = stroke)
+                drawLine(ink, Offset(.32f * w, .75f * h), Offset(.21f * w, .87f * h), stroke.width)
+            }
+            Page.COURSES -> {
+                drawRoundRect(ink, Offset(.14f * w, .18f * h), Size(.72f * w, .68f * h), CornerRadius(3.dp.toPx()), style = stroke)
+                drawLine(ink, Offset(.15f * w, .39f * h), Offset(.85f * w, .39f * h), stroke.width)
+                for (x in listOf(.31f, .69f)) drawLine(ink, Offset(x * w, .1f * h), Offset(x * w, .3f * h), stroke.width)
+            }
+            else -> {
+                drawRoundRect(ink, Offset(.12f * w, .28f * h), Size(.76f * w, .52f * h), CornerRadius(3.dp.toPx()), style = stroke)
+                drawLine(ink, Offset(.18f * w, .17f * h), Offset(.43f * w, .17f * h), stroke.width)
+                drawLine(ink, Offset(.43f * w, .17f * h), Offset(.55f * w, .28f * h), stroke.width)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimetablePage(client: Client, openSettings: () -> Unit) {
+    val context = LocalContext.current
+    val date = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+    Column(Modifier.fillMaxSize().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("我的课表", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = client::syncClasses, enabled = !client.timetableBusy) { Text("刷新课表") }
+        }
+        if (client.timetableBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (client.timetableNotice.isNotBlank()) Text(client.timetableNotice, color = MaterialTheme.colorScheme.error)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            TextButton(onClick = openSettings) { Text("设置课堂提醒") }
+        }
+        if (client.timetableLoaded && client.timetable.isEmpty() && !client.timetableBusy && client.timetableNotice.isBlank()) {
+            Text("还没有课次，可以在 Web 端添加或导入课表。")
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(client.timetable, key = { it.getString("id") }) { lesson ->
+                val starts = date.format(Date(lesson.getLong("starts") * 1000))
+                val ends = date.format(Date(lesson.getLong("ends") * 1000))
+                val details = buildList {
+                    add(lesson.getString("term"))
+                    if (!lesson.isNull("teaching_week")) {
+                        val pattern = when (lesson.optString("week_pattern")) {
+                            "odd" -> "单周"
+                            "even" -> "双周"
+                            else -> "每周"
+                        }
+                        add("第 ${lesson.getInt("teaching_week")} 教学周（$pattern）")
+                    }
+                    lesson.optString("teacher").takeIf { it.isNotBlank() }?.let { add("教师 $it") }
+                    lesson.optString("location").takeIf { it.isNotBlank() }?.let { add("地点 $it") }
+                    if (lesson.getBoolean("cancelled")) add("已取消")
+                }
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(lesson.getString("course"), style = MaterialTheme.typography.titleMedium)
+                        Text("$starts — $ends", style = MaterialTheme.typography.bodySmall)
+                        Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilesPage(client: Client, upload: () -> Unit, openWorkspace: (JSONObject) -> Unit, download: (Asset) -> Unit) {
+    Column(Modifier.fillMaxSize().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("我的文件 · ${client.account}", style = MaterialTheme.typography.titleMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = upload, enabled = !client.filesBusy) { Text("上传文件") }
+            TextButton(onClick = client::loadFiles, enabled = !client.filesBusy) { Text("刷新") }
+        }
+        if (client.filesBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (client.filesNotice.isNotBlank()) {
+            Text(
+                client.filesNotice,
+                color = if (client.filesError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (client.filesLoaded && client.files.isEmpty() && !client.filesBusy && !client.filesError) {
+            Text("还没有文件")
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            items(client.files, key = { it.id }) { asset ->
+                val canRead = asset.name.substringAfterLast('.').lowercase() in previewable
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(asset.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(formatSize(asset.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (canRead) TextButton(onClick = { openWorkspace(JSONObject().put("asset_id", asset.id).put("page", 1)) }) {
+                        Text("阅读")
+                    }
+                    TextButton(onClick = { download(asset) }, enabled = !client.filesBusy) { Text("保存") }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+    }
+}
+
+internal fun formatSize(bytes: Long): String = when {
+    bytes >= 1024 * 1024 -> "%.1f MiB".format(bytes.toDouble() / (1024 * 1024))
+    bytes >= 1024 -> "%.1f KiB".format(bytes.toDouble() / 1024)
+    else -> "$bytes B"
+}
+
+@Composable
+private fun SettingsPage(client: Client, back: () -> Unit, canLogout: Boolean) {
+    val context = LocalContext.current
+    var hasNotifications by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < 33 ||
+                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val manager = remember { context.getSystemService(AlarmManager::class.java) }
+    var hasExactAlarms by remember { mutableStateOf(Build.VERSION.SDK_INT < 31 || manager.canScheduleExactAlarms()) }
+    val alarmSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        hasExactAlarms = Build.VERSION.SDK_INT < 31 || manager.canScheduleExactAlarms()
+        hasNotifications = Build.VERSION.SDK_INT < 33 ||
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (hasExactAlarms || hasNotifications) client.retryRecordings()
+    }
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasNotifications = granted
+        if (granted) client.retryRecordings()
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("设置", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = back) { Text("返回") }
+        }
+        Text(client.account, style = MaterialTheme.typography.titleMedium)
+        Text(client.origin, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        HorizontalDivider()
+        Text("课堂提醒", style = MaterialTheme.typography.titleMedium)
+        if (!hasNotifications && Build.VERSION.SDK_INT >= 33) {
+            Text("允许通知后，可收到课堂录音提醒。")
+            TextButton(onClick = { notifications.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("允许通知") }
+            TextButton(onClick = {
+                alarmSettings.launch(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+            }) { Text("打开系统通知设置") }
+        }
+        if (!hasExactAlarms && Build.VERSION.SDK_INT >= 31) TextButton(onClick = {
+            alarmSettings.launch(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + context.packageName)))
+        }) { Text("允许准时提醒") }
+        if (hasNotifications && hasExactAlarms) Text("通知和准时提醒已允许")
+        HorizontalDivider()
+        if (client.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (client.notice.isNotBlank()) Text(client.notice)
+        OutlinedButton(onClick = client::logout, enabled = !client.busy && canLogout) { Text("退出") }
+        if (!canLogout) Text("停止录音后可退出账号。", style = MaterialTheme.typography.bodySmall)
+    }
+}

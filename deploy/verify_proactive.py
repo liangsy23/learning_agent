@@ -95,8 +95,8 @@ def verify_web(web, device, origin, name, pw, item):
         page.get_by_label("账号").fill(name)
         page.get_by_label("密码").fill(pw)
         page.get_by_role("button", name="登录", exact=True).click()
-        entry = page.get_by_role("button", name="学习建议（1 条待处理）", exact=True)
-        expect(entry).to_be_visible()
+        entry = page.get_by_role("link", name="学习建议", exact=False)
+        expect(entry).to_contain_text("1")
         entry.click()
         expect(page.get_by_text(item["body"], exact=True)).to_be_visible()
         page.get_by_text("建议依据", exact=True).click()
@@ -107,7 +107,6 @@ def verify_web(web, device, origin, name, pw, item):
         if device:
             verify_android(device, origin, name, pw, item)
             page.reload()
-            page.get_by_role("button", name="学习建议", exact=True).click()
             expect(page.get_by_text("已忽略", exact=True).first).to_be_visible()
         b.close()
 
