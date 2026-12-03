@@ -68,9 +68,9 @@ internal fun RecordingButton(capture: CaptureState, showNotice: (String) -> Unit
     }
     val active = capture.phase == CapturePhase.RECORDING
     val text = when (capture.phase) {
-        CapturePhase.IDLE -> if (pendingFrom != null) "启动中" else "课堂录音"
+        CapturePhase.IDLE -> if (pendingFrom != null) "启动中" else "开始"
         CapturePhase.STARTING -> "启动中"
-        CapturePhase.RECORDING -> "停止"
+        CapturePhase.RECORDING -> "结束"
         CapturePhase.STOPPING -> "保存中"
     }
     OutlinedButton(

@@ -73,7 +73,7 @@ internal fun Classes.postAdvice(rows: JSONArray, subject: String): List<Pair<Str
                         .setSmallIcon(android.R.drawable.ic_dialog_info)
                         .setContentTitle(row.getString("course"))
                         .setContentText(
-                            if (row.getString("kind") == "preview") "查看课前预习建议" else "查看课后巩固建议"
+                            if (row.getString("kind") == "reminder") row.optString("body", "你交代的提醒到时间了") else if (row.getString("kind") == "preview") "查看课前预习建议" else "查看课后巩固建议"
                         )
                         .setContentIntent(pi)
                         .setAutoCancel(true)
@@ -289,7 +289,7 @@ fun AdviceInbox(
 }
 
 @Composable
-private fun AdviceSettings(
+internal fun AdviceSettings(
     settings: JSONObject,
     onDismiss: () -> Unit,
     onSave: suspend (JSONObject) -> Unit,

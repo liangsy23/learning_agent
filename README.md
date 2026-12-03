@@ -1,14 +1,14 @@
 # Learning Agent
 
-当前整合版本为 0.4.0，开发与服务器部署以本目录为准。线上入口为 https://learn.huangzhenghao.xyz，发布记录见 [preject_log.md](preject_log.md)。
+当前整合版本为 0.5.0，开发与服务器部署以本目录为准。线上入口为 https://learn.huangzhenghao.xyz，发布记录见 [preject_log.md](preject_log.md)。
 
 Android 和 Web 通过 Learning Backend 共用账号与文件。Backend 负责身份、授权、服务绑定和持久化。QwenPaw 负责执行 Agent 任务，DeepTutor 提供独立工作空间。本阶段可用笔记本创建和回读来验证 DeepTutor 连接。
 
 Android 支持课表通知、手动录音及上传。匹配到唯一在上课的课次时，录音停止后自动上传。临时录音先保存在本机，关联课次后上传。Web 支持 CSV 课表导入、单双周排课、课堂播放和分析。教师、上课地点和教学周可同步到 Android。[Phase 2 启动与验收记录](docs/phase2-classroom.md)
 
-Web 和 Android 提供「学习助手」入口，支持接续同一段对话并查阅课堂出处。[Phase 3 配置与验证](docs/phase3-assistant.md)
+Web 和 Android 提供「学习助手」入口，支持流式回复和接续同一段对话，按需查阅本人课堂与学习资料。[Phase 3 配置与验证](docs/phase3-assistant.md)
 
-登录后可在「学习建议」查看基于本人课堂证据的课前预习和课后巩固建议，并设置免打扰时段及提醒频率。[Phase 4 启动与验证](docs/phase4-proactive.md)
+登录后可在「跟进」创建、暂停和完成定时事项，在更多菜单设置提醒偏好；课堂建议保留为次级入口，并设置免打扰时段及提醒频率。[Phase 4 启动与验证](docs/phase4-proactive.md)
 
 个人工作空间可以从课堂建议定位到录音和课件，跨端编辑笔记与批注，并开展基于出处的练习、讨论和知识梳理。[Phase 5 部署与验证](docs/phase5-workspace.md)
 
@@ -138,3 +138,12 @@ Web 的“课表与资料 → 从学校教务系统导入”提供北邮课表�
 “管理课程”支持删除课程及全部课次、课堂录音、相关提醒，确认前显示影响；课件和笔记保留。文件上限 Web、Android、后端统一为 64 MiB。笔记支持课程归属、Markdown 阅读预览和受当前账号权限保护的图片附件。
 
 构建 Android 前先在 apps/web 执行 npm ci，为本地公式渲染准备 KaTeX 资源；随后使用原 Android Gradle 工具链 assembleDebug。包名 dev.learning.agent.lan、versionCode 4，沿用已有签名可覆盖旧版并保留数据。
+
+
+## 0.5.0：对话、学习、跟进
+
+主导航收为三个入口，笔记默认显示排版后的正文，点“编辑”再修改；学习页按学期与课程聚合现有资料，不删除或合并原始课程记录。继续阅读会同步最近内容和页码；编辑中的草稿按账号保留在当前浏览器会话或 Android 会话中。课堂录音位于“学习 → 录音”和“对话 → ＋ → 课堂录音”，操作为开始、结束；再次开始会另存一段。Web 录音需要 HTTPS 和麦克风权限，先写入当前浏览器，关闭页面会中断录音；Android 继续使用后台录音服务。
+
+对话传递模型实际产生的正文增量，发送接收成功即清空原草稿，手机收起键盘。生成时可停止，断流保留已收到的正文。模型的准备、检索和首字等待仍取决于上游；本版本没有用逐字播放模拟流式。
+
+可直接交代一次性提醒，也可在跟进页选择时间。Android 在本机安排唤醒，并向服务器复核暂停、完成、免打扰和通知设置；系统限制或无网络会延后通知。Web 提供事项管理，不承诺浏览器关闭后的系统推送。设置和本机通知权限可从更多菜单进入。Android 包名和签名沿用旧版，versionCode 5，可直接覆盖安装；默认使用线上服务，无需 USB 或本机 Docker。

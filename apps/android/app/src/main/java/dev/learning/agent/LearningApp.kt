@@ -40,19 +40,19 @@ import java.util.Date
 import org.json.JSONObject
 
 private val learningColors = lightColorScheme(
-    primary = Color(0xFF145B44),
+    primary = Color(0xFF2864D7),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE6F0E9),
-    onPrimaryContainer = Color(0xFF104533),
-    secondaryContainer = Color(0xFFECEEE7),
-    onSecondaryContainer = Color(0xFF25352C),
-    background = Color(0xFFFAF9F5),
-    surface = Color(0xFFFFFEFA),
-    surfaceVariant = Color(0xFFF3F3EC),
-    onSurface = Color(0xFF1E2A24),
-    onSurfaceVariant = Color(0xFF56655D),
-    outline = Color(0xFF7B8A81),
-    outlineVariant = Color(0xFFE1E3DA),
+    primaryContainer = Color(0xFFEAF0FC),
+    onPrimaryContainer = Color(0xFF25272C),
+    secondaryContainer = Color(0xFFF5F6F7),
+    onSecondaryContainer = Color(0xFF25272C),
+    background = Color(0xFFFFFFFF),
+    surface = Color(0xFFFFFFFF),
+    surfaceVariant = Color(0xFFF5F6F7),
+    onSurface = Color(0xFF25272C),
+    onSurfaceVariant = Color(0xFF7D828C),
+    outline = Color(0xFF8C949E),
+    outlineVariant = Color(0xFFECEEF1),
     error = Color(0xFFB42334),
     errorContainer = Color(0xFFFBE6E5),
 )
@@ -74,7 +74,7 @@ internal fun LearningApp(client: Client, openAdvice: Boolean, onAdviceOpened: ()
     MaterialTheme(colorScheme = learningColors) {
         Surface(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             if (!client.signedIn) Login(client)
-            else SignedInApp(client, openAdvice, onAdviceOpened)
+            else CalmSignedIn(client, openAdvice, onAdviceOpened)
         }
     }
 }
@@ -528,7 +528,7 @@ internal fun formatSize(bytes: Long): String = when {
 }
 
 @Composable
-private fun SettingsPage(client: Client, back: () -> Unit, canLogout: Boolean) {
+internal fun SettingsPage(client: Client, back: () -> Unit, canLogout: Boolean) {
     val context = LocalContext.current
     var hasNotifications by remember {
         mutableStateOf(

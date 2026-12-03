@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 private enum class TextBlockKind { PARAGRAPH, HEADING, LIST, FORMULA, CODE }
 
@@ -126,7 +127,7 @@ internal fun LearningText(text: String, modifier: Modifier = Modifier) {
                 TextBlockKind.HEADING ->
                     Text(inlineText(block.content), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 TextBlockKind.LIST ->
-                    Text(inlineText(block.content), modifier = Modifier.padding(start = 5.dp), style = MaterialTheme.typography.bodyLarge)
+                    Text(inlineText(block.content), modifier = Modifier.padding(start = 5.dp), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 28.sp))
                 TextBlockKind.FORMULA -> FormulaView(block.content)
                 TextBlockKind.CODE -> Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -141,7 +142,7 @@ internal fun LearningText(text: String, modifier: Modifier = Modifier) {
                     )
                 }
                 TextBlockKind.PARAGRAPH ->
-                    Text(inlineText(block.content), style = MaterialTheme.typography.bodyLarge)
+                    Text(inlineText(block.content), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 28.sp))
             }
         }
     }

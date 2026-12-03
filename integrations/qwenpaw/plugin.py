@@ -148,6 +148,12 @@ class Plugin:
                 enabled=True,
             )
         )
+        context.register_tool(classroom_tool(
+            "reminders", "learning_set_reminder",
+            "用户明确要求提醒时，设置本人的一次性提醒。when 为带时区的 ISO 日期时间，如 2026-12-04T19:00:00+08:00。缺少必要时间先询问用户。",
+            {"title":{"type":"string"},"when":{"type":"string"}},
+            ("title","when"), write=True,
+        ))
 
 
 plugin = Plugin()

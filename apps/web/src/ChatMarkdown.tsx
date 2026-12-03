@@ -25,6 +25,7 @@ export function cleanReply(text: string) {
 }
 function modelMarkdown(text: string) {
   return cleanReply(text).split(/(```[\s\S]*?```|`[^`\n]+`)/g).map((part, i) => i % 2 ? part : part
+    .replace(/\$\$([^\n]*?)\$\$/g, (_, math: string) => "\n\n$$\n" + math.trim() + "\n$$\n\n")
     .replace(/\\\[([\s\S]*?)\\\]/g, (_, math: string) => "\n\n$$\n" + math.trim() + "\n$$\n\n")
     .replace(/\\\(([^\n]*?)\\\)/g, (_, math: string) => "$" + math + "$")).join("");
 }

@@ -58,7 +58,7 @@ def test_stream_and_history_expose_only_the_final_answer_and_verified_sources():
     ]
     result = collect(events)
     assert [(x["event"], x.get("phase")) for x in result if x["event"] != "tool"] == [
-        ("status", "retrieving"), ("status", "answering"), ("done", None),
+        ("status", "retrieving"), ("delta", None), ("status", "answering"), ("done", None),
     ]
     assert [x["name"] for x in result if x["event"] == "tool"] == ["learning_questions"]
     assert result[-1]["message"] == visible_messages(output)[1]
@@ -83,3 +83,21 @@ def test_internal_scroll_headline_is_not_displayed_on_reload():
     assert clean_reply("**解释**\n\n⟦ LC 共振｜状态：已完成｜锚点：LC ⟧") == "**解释**"
     assert clean_reply("答案\n<!-- 〚 internal | done 〛 -->") == "答案"
     assert clean_reply("表达式 ⟦x⟧ 的含义") == "表达式 ⟦x⟧ 的含义"
+
+
+def test_stream_replaces_tool_preamble_and_handles_cumulative_snapshots():
+    events = [
+        {"object":"message","id":"a","type":"message","role":"assistant"},
+        {"object":"content","msg_id":"a","type":"text","delta":True,"text":"我先查一下"},
+        {"object":"message","id":"t","type":"plugin_call","role":"assistant"},
+        {"object":"message","id":"b","type":"message","role":"assistant"},
+        {"object":"content","msg_id":"b","type":"text","delta":True,"text":"答案"},
+        {"object":"content","msg_id":"b","type":"text","delta":True,"text":"正在出现"},
+        {"object":"content","msg_id":"b","type":"text","delta":False,"text":"答案正在出现"},
+        {"object":"content","msg_id":"b","type":"text","delta":True,"text":"\n⟦ 内部索引"},
+        {"status":"completed","output":[message("message","答案正在出现",status="completed")]},
+    ]
+    result = collect(events)
+    assert [r["text"] for r in result if r["event"]=="delta"] == ["我先查一下","答案","正在出现"]
+    assert any(r=={"event":"replace","text":""} for r in result)
+    assert result[-1]["message"]["text"] == "答案正在出现"

@@ -1,3 +1,4 @@
+import { CalmApp } from "./CalmApp";
 import { CourseFiles, type FileScope } from "./CourseFiles";
 import { StudyWorkspace, type StudySource } from "./StudyWorkspace";
 import { Advice } from "./Advice";
@@ -226,7 +227,9 @@ export function AssetLibraryDrawer({
   );
 }
 
-function SignedIn({ user, leave }: { user: User; leave: () => void }) {
+function SignedIn({ user, leave }: { user: User; leave: () => void }) { return <CalmApp user={user} request={request} leave={leave}/>; }
+
+function LegacySignedIn({ user, leave }: { user: User; leave: () => void }) {
   const [screen, setScreen] = useState(readScreen);
   const [visited, setVisited] = useState(() => new Set([readScreen()]));
   const [studySource, setStudySource] = useState(readSource);

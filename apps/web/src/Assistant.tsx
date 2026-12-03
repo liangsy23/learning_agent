@@ -1,3 +1,4 @@
+import { CalmIcon } from "./CalmIcon";
 import ChatMarkdown from "./ChatMarkdown";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
 import type { StudySource } from "./StudyWorkspace";
@@ -70,6 +71,8 @@ export type LessonBrief = {
 };
 
 type Props = {
+  onMenu?: () => void;
+  onRecord?: () => void;
   userName?: string;
   openStudy: (source: StudySource) => void;
   active: boolean;
@@ -212,6 +215,7 @@ function CitationRow({
 }
 
 export function Assistant({
+  onMenu, onRecord,
   userName,
   openStudy,
   active,
@@ -233,6 +237,8 @@ export function Assistant({
   onWorkspaceMutated,
   onCreateFollowupGoal,
 }: Props) {
+  const [attachmentOpen, setAttachmentOpen] = useState(false);
+  const [messageMenu, setMessageMenu] = useState<number | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [partial, setPartial] = useState("");
@@ -396,6 +402,7 @@ export function Assistant({
       setDraft((current) => (current.trim() === text ? "" : current));
       setMessages((items) => [...items, { role: "user", text, sources: [] }]);
       let pending = "";
+      let streamed = "";
       let done = false;
       try {
         while (true) {
@@ -412,7 +419,8 @@ export function Assistant({
                 return [...filtered, { name: item.name, label: item.label, state: item.state }];
               });
             }
-            if (item.event === "delta") setPartial((value) => value + item.text);
+            if (item.event === "replace") { streamed = item.text; setPartial(streamed); }
+            if (item.event === "delta") { streamed += item.text; setPartial(streamed); }
             if (item.event === "error") throw new Error(item.text);
             if (item.event === "done") {
               done = true;
@@ -427,7 +435,10 @@ export function Assistant({
           }
         }
       } finally {
-        if (!done) void reader.cancel().catch(() => {});
+        if (!done) {
+          if (!signal.aborted && streamed.trim()) setMessages(items => [...items, {role:"assistant",text:streamed,sources:[]}]);
+          void reader.cancel().catch(() => {});
+        }
         reader.releaseLock();
       }
       if (!done) throw new Error("回复中断，可刷新对话查看结果");
@@ -436,6 +447,7 @@ export function Assistant({
 
   function send(event: FormEvent) {
     event.preventDefault();
+    if (matchMedia("(max-width:760px)").matches) textareaRef.current?.blur();
     void dispatchQuestion(draft);
   }
 
@@ -576,100 +588,9 @@ export function Assistant({
       onDrop={handleDrop}
     >
       <header className="assistant-head">
-        <div className="assistant-head__left">
-          <h1>{compact ? "继续对话" : "学习助手"}</h1>
-          {!compact && <span className="online-dot-badge">连续伴学流</span>}
-        </div>
-        <div className="assistant-tools">
-          {coursesInStream.length > 0 && !compact && (
-            <div className="course-filter-pills" role="group" aria-label="按课程聚焦">
-              <button
-                type="button"
-                className={"micro-chip" + (!courseFilter ? " is-selected" : "")}
-                onClick={() => setCourseFilter("")}
-              >
-                全部
-              </button>
-              {coursesInStream.slice(0, 3).map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  className={"micro-chip" + (courseFilter === c ? " is-selected" : "")}
-                  onClick={() => setCourseFilter(courseFilter === c ? "" : c)}
-                >
-                  {c}
-                </button>
-              ))}
-            </div>
-          )}
-          <button
-            type="button"
-            className="plain"
-            onClick={() => setSearchOpen((v) => !v)}
-            aria-expanded={searchOpen}
-            title="检索对话内容"
-          >
-            检索
-          </button>
-          <button type="button" className="plain" disabled={busy} onClick={reload}>
-            刷新对话
-          </button>
-          {toggleStudio && !compact && (
-            <button type="button" className="plain" onClick={toggleStudio}>
-              {studioOpen ? "收起画布" : "打开伴学画布"}
-            </button>
-          )}
-          <details
-            className="preference"
-            onToggle={(event) => {
-              if (event.currentTarget.open && !prefLoaded) void preference();
-            }}
-          >
-            <summary>学习偏好</summary>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                void preference(true);
-              }}
-            >
-              {!prefLoaded && prefBusy && <p role="status">正在加载学习偏好…</p>}
-              {prefLoaded && (
-                <>
-                  <label>
-                    你希望助手怎样讲解？
-                    <textarea
-                      value={pref}
-                      rows={4}
-                      maxLength={1200}
-                      disabled={prefBusy}
-                      onChange={(event) => setPref(event.target.value)}
-                    />
-                  </label>
-                  <div className="row">
-                    <button disabled={prefBusy}>{prefBusy ? "正在保存…" : "保存偏好"}</button>
-                    {onOpenMemory && (
-                      <button
-                        type="button"
-                        className="plain"
-                        onClick={(e) => {
-                          e.currentTarget.closest("details")?.removeAttribute("open");
-                          onOpenMemory();
-                        }}
-                      >
-                        打开完整「关于你」档案
-                      </button>
-                    )}
-                  </div>
-                </>
-              )}
-              {prefStatus && <p role={prefFailed ? "alert" : "status"}>{prefStatus}</p>}
-              {!prefLoaded && prefFailed && (
-                <button type="button" className="plain" onClick={() => preference()}>
-                  重试
-                </button>
-              )}
-            </form>
-          </details>
+        <h1>学习助手</h1><div className="assistant-tools">
+          <button className="calm-icon" type="button" aria-label="搜索对话" onClick={()=>setSearchOpen(v=>!v)}><CalmIcon name="search"/></button>
+          <button className="calm-icon" type="button" aria-label="更多" onClick={onMenu}><CalmIcon name="more"/></button>
         </div>
       </header>
 
@@ -700,54 +621,21 @@ export function Assistant({
         }}
       >
         <div className="chat-reading">
-          <div className="stream-time-pill">
-            <span>{buildContextBanner(activeLesson, upcomingLesson)}</span>
-          </div>
-
-          {!loaded && busy && <p role="status" className="muted">正在载入连续对话流…</p>}
-
-          {loaded && messages.length === 0 && !featuredProactive && (
-            <section className="welcome-companion-card">
-              <div className="welcome-companion-card__badge">Personal Learning Agent</div>
-              <h2>{userName ? `${userName}，今天想从哪一课聊起？` : "今天想从哪一课聊起？"}</h2>
-              <p className="muted">
-                我记得你上过的课次、标记过的疑问与讲解习惯。你可以直接口语化交代，无需组织复杂提示词：
-              </p>
-              <div className="welcome-grid">
-                <button
-                  type="button"
-                  className="welcome-tile"
-                  onClick={() => {
-                    setDraft("帮我回顾上一节课讲到了哪里，有哪些重点需要核对？");
-                    textareaRef.current?.focus();
-                  }}
-                >
-                  <strong>回顾上节课进度</strong>
-                  <span>结合真实课堂原声与关联课件定位要点</span>
-                </button>
-                <button
-                  type="button"
-                  className="welcome-tile"
-                  onClick={() => {
-                    setDraft("把我在课堂里标记过的疑问找出来，用直观例子帮我讲透");
-                    textareaRef.current?.focus();
-                  }}
-                >
-                  <strong>攻克我的课堂疑点</strong>
-                  <span>按你的记忆偏好拆解难点并支持原声回听</span>
-                </button>
-              </div>
-            </section>
-          )}
+          {!loaded && busy && <p className="calm-muted" role="status">正在载入对话…</p>}
+          {loaded && messages.length===0 && <div className="calm-welcome">今天想聊点什么？</div>}
 
           {filteredMessages.map((message, index) => {
             const isMine = message.role === "user";
             return (
               <article
                 key={index}
+                tabIndex={0}
+                onContextMenu={e=>{e.preventDefault();setMessageMenu(index)}}
+                onKeyDown={e=>{if(e.key==='F10'&&e.shiftKey){e.preventDefault();setMessageMenu(index)}}}
                 className={"chat-message" + (isMine ? " chat-message--mine" : " chat-message--agent")}
               >
                 {isMine ? <p className="chat-user-text">{message.text}</p> : <ChatMarkdown text={message.text} />}
+                {messageMenu===index&&<div className="calm-message-tools"><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(message.text);setMessageMenu(null)}catch{setStatus("复制失败，可选中文字复制")}}}>复制</button><button type="button" onClick={()=>setMessageMenu(null)}>关闭</button></div>}
               </article>
             );
           })}
@@ -777,32 +665,6 @@ export function Assistant({
             )}
           </p>
         )}
-        {!compact && !featuredProactive && adviceCount > 0 && (
-          <div className="advice-link">
-            <span>{adviceCount} 条主动学习跟进待查看</span>
-            <button type="button" className="plain" onClick={viewAdvice}>
-              查看建议
-            </button>
-          </div>
-        )}
-
-        <div className="micro-prompt-row" aria-label="快捷提问建议">
-          {quickPrompts.map((prompt) => (
-            <button
-              key={prompt}
-              type="button"
-              className="micro-chip"
-              disabled={!loaded || busy || remoteRunning}
-              onClick={() => {
-                setDraft(prompt);
-                textareaRef.current?.focus();
-              }}
-            >
-              {prompt}
-            </button>
-          ))}
-        </div>
-
         <form className="composer-card" onSubmit={send}>
           {contextLabel && (
             <div className="composer-context-bar">
@@ -822,42 +684,18 @@ export function Assistant({
             </div>
           )}
           <div className="composer">
+            <button type="button" className="calm-icon" aria-label="添加" aria-expanded={attachmentOpen} onClick={()=>setAttachmentOpen(!attachmentOpen)}><CalmIcon name="plus"/></button>
             <textarea
               ref={textareaRef}
-              rows={2}
+              rows={1}
               aria-label="向学习助手提问"
               maxLength={4000}
-              placeholder="交代学习任务，或随时问我…（Enter 发送，Shift+Enter 换行）"
+              placeholder="说点什么…"
               value={draft}
               onKeyDown={handleComposerKeyDown}
               onChange={(event) => setDraft(event.target.value)}
             />
             <div className="composer-actions">
-              {onUploadFile && (
-                <label
-                  className="composer-icon-btn"
-                  title="上传课件或学习资料（支持拖拽文件到对话区）"
-                >
-                  📎
-                  <input
-                    type="file"
-                    disabled={uploadingFile}
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = "";
-                      if (file) void onUploadFile(file);
-                    }}
-                  />
-                </label>
-              )}
-              <button
-                type="button"
-                className={"composer-icon-btn" + (dictating ? " is-recording" : "")}
-                title={dictating ? "正在听写，点击结束" : "语音输入"}
-                onClick={toggleVoiceDictation}
-              >
-                🎙
-              </button>
               {busy && loaded ? (
                 <button
                   type="button"
@@ -870,14 +708,16 @@ export function Assistant({
                 <button
                   type="submit"
                   className="composer-send-btn"
+                  aria-label="发送"
                   disabled={!loaded || busy || remoteRunning || !draft.trim()}
                 >
-                  发送
+                  <CalmIcon name="up"/>
                 </button>
               )}
             </div>
           </div>
         </form>
+        {attachmentOpen&&<div className="calm-overlay" onClick={()=>setAttachmentOpen(false)}><section className="calm-sheet" role="dialog" aria-modal="true" aria-label="添加" onClick={e=>e.stopPropagation()}><h2>添加</h2><button type="button" onClick={()=>{setAttachmentOpen(false);onRecord?.()}}>课堂录音</button><label className="calm-link">上传学习资料<input type="file" disabled={uploadingFile} onChange={e=>{const file=e.target.files?.[0];e.target.value='';setAttachmentOpen(false);if(file)void onUploadFile?.(file)}}/></label><button type="button" onClick={()=>setAttachmentOpen(false)}>关闭</button></section></div>}
       </footer>
     </section>
   );

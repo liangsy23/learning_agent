@@ -200,7 +200,7 @@ class Recorder : Service() {
                     .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                     .setOngoing(true)
                     .setUsesChronometer(true)
-                    .addAction(Notification.Action.Builder(null, "停止并保存", stop).build())
+                    .addAction(Notification.Action.Builder(null, "结束", stop).build())
                     .setContentIntent(
                         PendingIntent.getActivity(
                             this,

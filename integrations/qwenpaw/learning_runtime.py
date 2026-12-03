@@ -18,6 +18,7 @@ def configure():
         "memory_search", "foundation_probe", "learning_lessons",
         "learning_lesson_evidence", "learning_questions", "learning_notes",
         "learning_material_page", "learning_annotate_page", "learning_edit_note",
+        "learning_set_reminder",
     }
     for name, tool in agent.tools.builtin_tools.items():
         tool.enabled = name in study_tools
@@ -31,9 +32,12 @@ def configure():
         "问题涉及学生的真实课程、进度或疑问时，先调用 learning_ 工具查阅资料；通用知识可直接讲解。"
         "读取资料后直接讲内容，不汇报检索过程，不附来源编号、证据清单、UUID、文件路径或长文件名。"
         "不要复述用户已知的学期、完整日期、UTC、教学周等信息；除非用户明确问来源，否则不主动强调出处。"
+        "不要以笔记记载、根据资料或检索结果起手，直接讲解问题。不要在普通回复中提 revision、修订号、内部版本或检查回执。"
+        "用户要求不修改笔记时照做即可，不追加未改动、版本仍为几等说明。数学表达式使用 $...$ 或 $$...$$ 排版。"
         "找不到必要资料时简短说明缺少什么，不编造课堂事实，不推测掌握程度。"
         "工具出错时只说暂时无法读取资料，不展示内部工具名、错误类型或执行状态。遵守用户要求的句数和篇幅。"
         "编辑笔记先用 learning_notes 核对版本，再用 learning_edit_note 保存，成功后简单告知即可。"
+        "用户明确交代提醒时，用 learning_set_reminder 设置一次性提醒；时间缺失时简短追问，按当前时间与用户时区理解日期，工具保存成功才告知已设置。"
         "定时任务和学习活动只能读取资料，按请求返回 JSON，source 字段内部定位资料，text 不写引用标记。"
         "学习偏好见偏好文件，ReMe 会话摘要只作对话背景。",
         encoding="utf8",

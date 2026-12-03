@@ -2,6 +2,8 @@
 
 import json
 import re
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from uuid import UUID
 
 import anyio
@@ -46,6 +48,7 @@ STUDY_TOOLS = {
     "learning_lesson_evidence",
     "learning_questions",
     "foundation_probe",
+    "learning_set_reminder",
 }
 
 
@@ -543,6 +546,9 @@ async def visible_reply_frames(lines):
     parents = {}
     phase = None
     seen_tools = set()
+    buffers = {}
+    current_message = None
+    displayed = ""
     async for line in lines:
         if not line.startswith("data:"):
             continue
@@ -560,6 +566,9 @@ async def visible_reply_frames(lines):
             yield frame("tool", name=tool_hit[0], state=tool_hit[1], label=tool_hit[2])
         if event.get("object") == "message" and isinstance(event.get("id"), str):
             parents[event["id"]] = (event.get("type"), event.get("role"))
+            if event.get("type") == "plugin_call" and displayed:
+                displayed = ""
+                yield frame("replace", text="")
         if event.get("object") == "content" and isinstance(event.get("msg_id"), str):
             parent = parents.get(event["msg_id"])
             data = event.get("data")
@@ -569,12 +578,30 @@ async def visible_reply_frames(lines):
                 next_phase = "retrieving"
             elif parent == ("message", "assistant") and event.get("type") == "text":
                 next_phase = "answering"
+                key = event["msg_id"]
+                if key != current_message:
+                    current_message = key
+                    if displayed:
+                        displayed = ""
+                        yield frame("replace", text="")
+                text = event.get("text")
+                if isinstance(text, str):
+                    buffers[key] = buffers.get(key, "") + text if event.get("delta") else text
+                    # History-only markers can arrive across token boundaries.
+                    visible = re.sub(r"(?m)(?:^|\n)[ \t]*(?:<!--\s*)?[⟦〚][\s\S]*$", "", buffers[key])
+                    visible = re.sub(r"\[来源:[^\]]*(?:\]|$)|【出处[^】]*(?:】|$)", "", visible)
+                    visible = clean_reply(visible)
+                    if visible != displayed:
+                        if visible.startswith(displayed):
+                            yield frame("delta", text=visible[len(displayed):])
+                        else:
+                            yield frame("replace", text=visible)
+                        displayed = visible
             if next_phase and next_phase != phase:
                 phase = next_phase
                 yield frame("status", phase=phase)
         if event.get("status") == "completed" and isinstance(event.get("output"), list):
-            # An assistant message can precede another tool call. The completed
-            # response is the first point at which its final answer is known.
+            # Reconcile incremental display with the final verified transcript.
             messages = visible_messages(event["output"])
             if messages and messages[-1]["role"] == "assistant":
                 yield frame("done", message=messages[-1])
@@ -594,7 +621,7 @@ async def chat(body: Question, user: Principal, db: Db):
             {
                 "role": "user",
                 "type": "message",
-                "content": [{"type": "text", "text": format_contextual_input(body)}],
+                "content": [{"type": "text", "text": "[当前伴学上下文: 当前时间=" + datetime.now(ZoneInfo("Asia/Shanghai")).isoformat(timespec="seconds") + "]\n" + format_contextual_input(body)}],
             }
         ],
     }

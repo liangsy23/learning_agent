@@ -180,6 +180,12 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             }
         }
 
+    fun saveReadingPosition(source: JSONObject, title: String, position: Int) = viewModelScope.launch {
+        try { apiCall("workspace/reading-state", "PUT", JSONObject().put("source", source).put("title", title).put("position", position)) }
+        catch(e: CancellationException) { throw e }
+        catch(_: Exception) { }
+    }
+
     suspend fun noteImage(key: String): android.graphics.Bitmap = withContext(Dispatchers.IO) {
         execute(request("files/${java.util.UUID.fromString(key)}/image")) { body ->
             body.byteStream().use { stream -> android.graphics.BitmapFactory.decodeStream(stream) ?: throw IOException("图片无法读取") }
@@ -188,17 +194,20 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
 
     suspend fun originalPage(key: String, number: Int): android.graphics.Bitmap =
         withContext(Dispatchers.IO) {
-            val file =
-                java.io.File.createTempFile(
-                    "study-",
-                    ".pdf",
-                    getApplication<android.app.Application>().cacheDir,
-                )
+            val cacheKey = java.security.MessageDigest.getInstance("SHA-256").digest((origin+"|"+account+"|"+key).toByteArray()).joinToString("") { "%02x".format(it) }
+            val file = java.io.File(getApplication<android.app.Application>().cacheDir, "study-$cacheKey.pdf")
             try {
-                val req = request("workspace/materials/" + java.util.UUID.fromString(key) + "/pdf")
-                workspaceHttp.newCall(req).execute().use { r ->
-                    if (!r.isSuccessful) throw IOException("原页暂不可用（HTTP ${r.code}）")
-                    file.outputStream().use { out -> r.body!!.byteStream().copyTo(out) }
+                if (!file.exists()) {
+                    val req = request("workspace/materials/" + java.util.UUID.fromString(key) + "/pdf")
+                    val staged = java.io.File(file.parentFile, file.name + ".part")
+                    try {
+                        workspaceHttp.newCall(req).execute().use { r ->
+                            if (r.code == 401) throw SessionRejected()
+                            if (!r.isSuccessful) throw IOException("原页暂不可用（HTTP ${r.code}）")
+                            staged.outputStream().use { out -> r.body!!.byteStream().copyTo(out) }
+                        }
+                        check(staged.renameTo(file))
+                    } finally { staged.delete() }
                 }
                 android.os.ParcelFileDescriptor.open(
                         file,
@@ -226,7 +235,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                         }
                     }
             } finally {
-                file.delete()
+                // Immutable uploaded documents can reuse the account-scoped private cache.
             }
         }
 
@@ -303,6 +312,8 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     var chatNeedsRefresh by mutableStateOf(false)
         private set
     var chatDraft by mutableStateOf("")
+    var chatSearchOpen by mutableStateOf(false)
+    var chatContext by mutableStateOf<JSONObject?>(null)
     var chatNotice by mutableStateOf("")
         private set
     var preferenceBusy by mutableStateOf(false)
@@ -498,6 +509,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         val body =
             JSONObject()
                 .put("text", text)
+                .apply { chatContext?.let { put("context", JSONObject(it.toString())) } }
                 .toString()
                 .toRequestBody("application/json".toMediaType())
         val stream =
@@ -516,6 +528,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                     awaitingReply = true
                     withContext(Dispatchers.Main) {
                         messages = messages + ChatMessage("user", text)
+                        if (chatDraft == draftAtSend) chatDraft = ""
                     }
                     val source = requireNotNull(r.body).source()
                     while (true) {
@@ -526,6 +539,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                                 withContext(Dispatchers.Main) {
                                     liveToolLabel = event.optString("label")
                                 }
+                            "replace" -> withContext(Dispatchers.Main) { partial = event.getString("text") }
                             "delta" ->
                                 withContext(Dispatchers.Main) { partial += event.getString("text") }
                             "done" -> {
@@ -543,6 +557,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                 }
             }
         } catch (e: Exception) {
+            if (e !is CancellationException && partial.isNotBlank()) withContext(Dispatchers.Main) { messages = messages + ChatMessage("assistant", partial + "\n\n（回复中断）") }
             if (awaitingReply || (e !is CancellationException && e !is SessionRejected && !chatRunning && e !is SendRejected)) {
                 chatNeedsRefresh = true
             }
@@ -684,6 +699,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         chatLoaded = false
         chatRunning = false
         chatNeedsRefresh = false
+        chatContext = null
         chatDraft = ""
         chatNotice = ""
         token = ""

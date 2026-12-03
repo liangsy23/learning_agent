@@ -10,9 +10,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 
 @Composable
-internal fun NotePreview(content: String, client: Client) {
-    var expanded by remember { mutableStateOf(false) }
-    TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "收起阅读" else "阅读笔记") }
+internal fun NotePreview(content: String, client: Client, alwaysExpanded: Boolean = false) {
+    var expanded by remember { mutableStateOf(alwaysExpanded) }
+    if (!alwaysExpanded) TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "收起阅读" else "阅读笔记") }
     if (!expanded) return
     val links = remember(content) { Regex("""!?\[([^\]]*)\]\((/api/files/([0-9a-f-]{36})(?:/image)?)(?:#[^)]*)?\)""").findAll(content).toList() }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
