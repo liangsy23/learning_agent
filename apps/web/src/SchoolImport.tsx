@@ -4,7 +4,7 @@ import collector from "../../../shared/school-collector.js?raw";
 
 export const BUPT_URL = "https://webvpn.bupt.edu.cn/https-443/77726476706e69737468656265737421fae0469069327d406a468ca88d1b203b/jsxsd/framework/xsMain_bjyddx.jsp";
 
-export default function SchoolImport({ request, onImported }: {request: (p:string, init?:RequestInit)=>Promise<any>; onImported:()=>void}) {
+export default function SchoolImport({ request, onImported, onDetected }: {request: (p:string, init?:RequestInit)=>Promise<any>; onImported:()=>void; onDetected?:()=>void}) {
   const [snapshot, setSnapshot] = useState<any>(null);
   const [preview, setPreview] = useState<any>(null);
   const [notice, setNotice] = useState("");
@@ -14,6 +14,7 @@ export default function SchoolImport({ request, onImported }: {request: (p:strin
   const opener = useRef<Window | null>(null);
   const json = (body:any) => ({method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
   async function inspect(data:any) {
+    onDetected?.();
     setExpanded(true); setBusy(true); setPreview(null); setSnapshot(null); setNotice("正在核对课表…");
     try { const p=await request("classroom/school/preview",json(data)); setPreview(p); setSnapshot(data); setNotice(""); }
     catch(e) { setNotice((e as Error).message); }
@@ -22,10 +23,12 @@ export default function SchoolImport({ request, onImported }: {request: (p:strin
   useEffect(()=>{
     const code = `(async()=>{const target=window.open(${JSON.stringify(location.origin+'/courses')},'learning-school-import');try{${collector};const data=await learningCollectBupt();const timer=setInterval(()=>{if(target&&!target.closed)target.postMessage({type:'learning-school-import',data},${JSON.stringify(location.origin)});},1000);setTimeout(()=>clearInterval(timer),45000);alert('课表已读取，请切换到学习助手预览并确认导入。');}catch(e){alert(e.message)}})()`;
     bookmark.current?.setAttribute("href", "javascript:"+encodeURIComponent(code));
-    let received=false;
+    let receivedAt=0, signature="";
     const receive=(event:MessageEvent)=>{
-      if(event.origin!=="https://webvpn.bupt.edu.cn" || event.data?.type!=="learning-school-import" || received) return;
-      received=true; void inspect(event.data.data);
+      if(event.origin!=="https://webvpn.bupt.edu.cn" || event.data?.type!=="learning-school-import") return;
+      const next=JSON.stringify(event.data.data);
+      if(next===signature&&Date.now()-receivedAt<45000)return;
+      signature=next;receivedAt=Date.now();void inspect(event.data.data);
     };
     window.addEventListener("message",receive);
     return ()=>window.removeEventListener("message",receive);

@@ -1,4 +1,5 @@
 import { CalmApp } from "./CalmApp";
+import { DesktopApp } from "./DesktopApp";
 import { CourseFiles, type FileScope } from "./CourseFiles";
 import { StudyWorkspace, type StudySource } from "./StudyWorkspace";
 import { Advice } from "./Advice";
@@ -227,7 +228,11 @@ export function AssetLibraryDrawer({
   );
 }
 
-function SignedIn({ user, leave }: { user: User; leave: () => void }) { return <CalmApp user={user} request={request} leave={leave}/>; }
+function SignedIn({ user, leave }: { user: User; leave: () => void }) {
+  const [desktop,setDesktop]=useState(()=>matchMedia('(min-width: 900px)').matches);
+  useEffect(()=>{const media=matchMedia('(min-width: 900px)');const change=()=>setDesktop(media.matches);media.addEventListener('change',change);return()=>media.removeEventListener('change',change)},[]);
+  return desktop?<DesktopApp user={user} request={request} leave={leave}/>:<CalmApp user={user} request={request} leave={leave}/>;
+}
 
 function LegacySignedIn({ user, leave }: { user: User; leave: () => void }) {
   const [screen, setScreen] = useState(readScreen);

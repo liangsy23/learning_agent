@@ -92,6 +92,7 @@ type Props = {
   uploadingFile?: boolean;
   onOpenMemory?: () => void;
   onWorkspaceMutated?: (receipts: CoEditReceipt[]) => void;
+  onSaveAnswer?: (text: string) => void;
   onCreateFollowupGoal?: (title: string, course?: string) => Promise<void>;
 };
 
@@ -235,6 +236,7 @@ export function Assistant({
   uploadingFile,
   onOpenMemory,
   onWorkspaceMutated,
+  onSaveAnswer,
   onCreateFollowupGoal,
 }: Props) {
   const [attachmentOpen, setAttachmentOpen] = useState(false);
@@ -644,6 +646,7 @@ export function Assistant({
                 className={"chat-message" + (isMine ? " chat-message--mine" : " chat-message--agent")}
               >
                 {isMine ? <p className="chat-user-text">{message.text}</p> : <ChatMarkdown text={message.text} />}
+                {!isMine&&onSaveAnswer&&<button type="button" className="desktop-save-answer" onClick={()=>onSaveAnswer(message.text)}>补入笔记</button>}
                 {messageMenu===index&&<div className="calm-message-tools"><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(message.text);setMessageMenu(null)}catch{setStatus("复制失败，可选中文字复制")}}}>复制</button><button type="button" onClick={()=>setMessageMenu(null)}>关闭</button></div>}
               </article>
             );

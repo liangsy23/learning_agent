@@ -15,6 +15,7 @@ export type StudySource = {
   start_ms?: number;
   name?: string;
   note_id?: string;
+  activity_id?: string;
 };
 
 type Asset = { id: string; name: string };
@@ -63,7 +64,7 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : "请求失败，请重试";
 }
 
-function ConceptMap({
+export function ConceptMap({
   edges,
   onAskConcept,
 }: {

@@ -1,6 +1,6 @@
 # Learning Agent
 
-当前前端与 Android 版本为 0.5.1，后端沿用 0.5.0，开发与服务器部署以本目录为准。线上入口为 https://learn.huangzhenghao.xyz，发布记录见 [preject_log.md](preject_log.md)。
+当前 Web 与后端版本为 0.6.0，Android 保持 0.5.1，开发与服务器部署以本目录为准。线上入口为 https://learn.huangzhenghao.xyz，发布记录见 [preject_log.md](preject_log.md)。电脑端功能及边界见 [桌面工作空间](docs/desktop-workspace.md)。
 
 Android 和 Web 通过 Learning Backend 共用账号与文件。Backend 负责身份、授权、服务绑定和持久化。QwenPaw 负责执行 Agent 任务，DeepTutor 提供独立工作空间。本阶段可用笔记本创建和回读来验证 DeepTutor 连接。
 

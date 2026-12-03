@@ -177,6 +177,7 @@ def delete_course(course_id: UUID, user: Principal, db: Db):
     """Remove a course and its classroom records; retain uploaded documents and saved notes."""
     from .advice_schema import jobs, outbox, deliveries
     from .workspace_schema import activities
+    from .workspace_schema import notes
     lock_owner(db, user.id)
     course = owned(db, courses, course_id, user.id, True)
     ids = list(db.scalars(select(lessons.c.id).where(lessons.c.course_id == course.id, lessons.c.owner == user.id)))
@@ -190,6 +191,11 @@ def delete_course(course_id: UUID, user: Principal, db: Db):
     db.execute(delete(personal_evidence).where(personal_evidence.c.recording_id.in_(recs), personal_evidence.c.owner == user.id))
     db.execute(delete(recordings).where(recordings.c.id.in_(recs), recordings.c.owner == user.id))
     db.execute(update(Asset).where(Asset.owner == user.id, Asset.course_id == course.id).values(course_id=None, lesson_id=None))
+    for note in db.execute(select(notes.c.id, notes.c.source).where(notes.c.owner == user.id)).mappings():
+        if note.source.get("course_id") == course.id:
+            source = {k: v for k, v in note.source.items()
+                      if k not in {"course_id", "recording_id", "lesson_id", "segment", "start_ms"}}
+            db.execute(notes.update().where(notes.c.id == note.id).values(source=source))
     db.execute(delete(lessons).where(lessons.c.id.in_(ids), lessons.c.owner == user.id))
     db.execute(delete(courses).where(courses.c.id == course.id, courses.c.owner == user.id))
     db.commit()

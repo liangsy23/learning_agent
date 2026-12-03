@@ -17,6 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from . import study, workspace
 from .reading_state import router as reading_router
 from .reading_state import tools as reminder_tools
+from .catalog import router as catalog_router
 from .advice_api import router as advice_router
 from .assistant_api import router as assistant_router
 from .auth import Db, Principal, credential, digest, hasher
@@ -26,8 +27,9 @@ from .db import Asset, Binding, Session, User
 from .learning_tools import router as tools_router
 from .learning_tools import runtime_owner
 
-app = FastAPI(title="Learning Backend", version="0.5.0")
+app = FastAPI(title="Learning Backend", version="0.6.0")
 app.include_router(classroom_router)
+app.include_router(catalog_router)
 app.include_router(assistant_router)
 app.include_router(advice_router)
 app.include_router(tools_router)
