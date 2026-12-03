@@ -61,6 +61,9 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
         when(name) {
             "plus" -> {line(12f,4f,12f,20f);line(4f,12f,20f,12f)}
             "up" -> {line(12f,20f,12f,5f);line(6f,11f,12f,5f);line(12f,5f,18f,11f)}
+            "down" -> {line(12f,4f,12f,19f);line(6f,13f,12f,19f);line(12f,19f,18f,13f)}
+            "close" -> {line(7f,7f,17f,17f);line(7f,17f,17f,7f)}
+            "stop" -> drawRoundRect(color,Offset(6f*u,6f*u),Size(12f*u,12f*u),androidx.compose.ui.geometry.CornerRadius(2f*u))
             "back" -> {line(14f,5f,7f,12f);line(7f,12f,14f,19f)}
             "more" -> listOf(5f,12f,19f).forEach { drawCircle(color,1.1f*u,Offset(it*u,12f*u)) }
             "search" -> {drawCircle(color,6.5f*u,Offset(10.5f*u,10.5f*u),style=stroke);line(16f,16f,21f,21f)}
@@ -85,6 +88,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun CalmSignedIn(client:Client,openAdvice:Boolean,onAdviceOpened:()->Unit) {
  val context=LocalContext.current;val scope=rememberCoroutineScope();val pages=rememberSaveableStateHolder()
+ var learningSearch by rememberSaveable { mutableStateOf(false) };var learningQuery by rememberSaveable { mutableStateOf("") }
  var screen by rememberSaveable { mutableStateOf("chat") };var menu by remember { mutableStateOf(false) };var memory by remember { mutableStateOf(false) };var reminderSettings by remember { mutableStateOf(false) }
  var record by remember { mutableStateOf(false) };var recordDetails by remember { mutableStateOf(false) };var recordNotice by remember { mutableStateOf("") }
  var source by remember { mutableStateOf(JSONObject()) };var reader by remember { mutableStateOf(false) };var parent by remember { mutableStateOf("learn") }
@@ -101,9 +105,15 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
  val ime=WindowInsets.ime.getBottom(LocalDensity.current)>0
  Scaffold(containerColor=Color.White,contentWindowInsets=WindowInsets(0,0,0,0),
   topBar={if(!reader)Column{
-   CalmHeader(when(screen){"learn"->"学习";"follow"->"跟进";"calendar"->"本周课表";"files"->"课程资料";"settings"->"设置";else->"学习助手"},if(screen in listOf("calendar","files","settings")){{screen="learn"}}else null) {
-    if(screen=="learn")TextButton(onClick={record=true}){Text("录音",fontSize=14.sp)}
-    if(screen=="chat")CalmIcon("search","搜索对话"){client.chatSearchOpen=!client.chatSearchOpen}
+   if(screen=="chat") Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal=12.dp)) {
+    Box(Modifier.align(Alignment.CenterStart)){CalmIcon("search","搜索对话"){client.chatSearchOpen=!client.chatSearchOpen}}
+    Text("学习助手",Modifier.align(Alignment.Center),fontSize=18.sp,fontWeight=FontWeight.Medium)
+    Box(Modifier.align(Alignment.CenterEnd)){CalmIcon("more","更多"){menu=true}}
+   } else CalmHeader(when(screen){"learn"->"学习";"follow"->"跟进";"calendar"->"本周课表";"files"->"课程资料";else->"设置"},if(screen in listOf("calendar","files","settings")){{screen="learn"}}else null) {
+    if(screen=="learn") {
+     TextButton(onClick={record=true}){Text("录音",fontSize=14.sp)}
+     CalmIcon("search","搜索课程与资料"){learningSearch=!learningSearch;if(!learningSearch)learningQuery=""}
+    }
     CalmIcon("more","更多"){menu=true}
    }
    if(capture.phase!=CapturePhase.IDLE) Row(Modifier.fillMaxWidth().background(Color(0xFFFCF0EE)).clickable{record=true}.padding(horizontal=20.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){Text(when(capture.phase){CapturePhase.STARTING->"正在启动录音";CapturePhase.STOPPING->"正在保存录音";else->"● 正在录音"},color=Color(0xFFA2443F),fontSize=13.sp);Spacer(Modifier.weight(1f));Text("查看",fontSize=13.sp,color=CalmBlue)}
@@ -116,7 +126,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
   if(reader) CalmReader(client,source,drafts,back={reader=false;screen=parent;refresh()},ask={s->client.chatContext=s;reader=false;screen="chat"})
   else when(screen) {
    "chat"->CalmChat(client,record={record=true},upload={open.launch(arrayOf("*/*"))})
-   "learn"->pages.SaveableStateProvider("learn"){CalmLearning(client,notes,recent,error,refresh=::refresh,read=::read,calendar={screen="calendar"},record={record=true},manage={screen="files"})}
+   "learn"->pages.SaveableStateProvider("learn"){CalmLearning(client,notes,recent,error,searching=learningSearch,query=learningQuery,onQuery={learningQuery=it},onSearch={learningSearch=it;if(!it)learningQuery=""},refresh=::refresh,read=::read,calendar={screen="calendar"},manage={screen="files"})}
    "calendar"->WeekSchedule(client,recordings,{screen="settings"},{recordDetails=true}) { screen="files" }
    "files"->CourseFiles(client,assignment,::read) { client.selected=it;download.launch(it.name) }
    "follow"->CalmFollowups(client)
@@ -151,64 +161,5 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
  if(recordDetails)RecordingDetails(client,capture,recordings){recordDetails=false}
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun CalmChat(client:Client,record:()->Unit,upload:()->Unit) {
- val list=rememberLazyListState();var query by rememberSaveable{mutableStateOf("")};var add by remember{mutableStateOf(false)};var selected by remember{mutableStateOf<String?>(null)}
- val keyboard=LocalSoftwareKeyboardController.current;val focus=LocalFocusManager.current
- val clipboard=LocalClipboardManager.current;val scope=rememberCoroutineScope()
- val following by remember { derivedStateOf { !list.canScrollBackward } }
- LaunchedEffect(client.messages.size,client.partial,client.chatBusy){if(following&&list.layoutInfo.totalItemsCount>0)list.scrollToItem(0)}
- Column(Modifier.fillMaxSize()) {
-  if(client.chatSearchOpen)OutlinedTextField(query,{query=it},placeholder={Text("搜索对话…")},singleLine=true,modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=8.dp),shape=RoundedCornerShape(14.dp))
-  LazyColumn(state=list,reverseLayout=true,modifier=Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(horizontal=16.dp,vertical=18.dp),verticalArrangement=Arrangement.spacedBy(21.dp)) {
-   if(client.chatLoaded&&client.messages.isEmpty())item{Text("今天想聊点什么？",color=CalmMuted,modifier=Modifier.fillMaxWidth().padding(top=110.dp),fontSize=17.sp)}
-   if(client.chatBusy)item{if(client.partial.isNotBlank())Surface(color=Color(0xFFF5F6F7),shape=RoundedCornerShape(20.dp),modifier=Modifier.fillMaxWidth(.95f)){Box(Modifier.padding(horizontal=16.dp,vertical=14.dp)){LearningText(client.partial)}}else Text("正在思考…",fontSize=14.sp,color=CalmMuted)}
-   items(client.messages.filter{query.isBlank()||it.text.contains(query,true)}.asReversed()) { message -> val mine=message.role=="user"
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=if(mine)Arrangement.End else Arrangement.Start) {
-     Surface(color=if(mine)Color(0xFFEAF0FC)else Color(0xFFF5F6F7),shape=RoundedCornerShape(20.dp),modifier=Modifier.fillMaxWidth(if(mine).87f else .95f).pointerInput(message.text){detectTapGestures(onLongPress={selected=message.text})}) {
-      SelectionContainer {Box(Modifier.padding(horizontal=16.dp,vertical=14.dp)){if(mine)Text(message.text,fontSize=17.sp,lineHeight=28.sp)else LearningText(message.text)}}
-     }
-    }
-   }
-  }
-  if(!following&&client.messages.isNotEmpty())TextButton(onClick={scope.launch{list.animateScrollToItem(0)}},modifier=Modifier.align(Alignment.CenterHorizontally)){Text("到最新消息 ↓",fontSize=12.sp)}
-  if(client.chatNotice.isNotBlank())Row(Modifier.padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically){Text(client.chatNotice,Modifier.weight(1f),fontSize=13.sp,color=CalmMuted);TextButton(onClick=client::loadChat){Text("重试")}}
-  client.chatContext?.let{ctx->Row(Modifier.padding(horizontal=20.dp),verticalAlignment=Alignment.CenterVertically){Text(ctx.optString("note_title",ctx.optString("asset_name",ctx.optString("course","当前资料"))),Modifier.weight(1f),fontSize=12.sp,color=CalmMuted,maxLines=2);TextButton(onClick={client.chatContext=null}){Text("×")}}}
-  Surface(shape=RoundedCornerShape(23.dp),border=BorderStroke(1.dp,Color(0xFFE6E8ED)),color=Color.White,modifier=Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=10.dp)) {
-   Row(Modifier.padding(5.dp),verticalAlignment=Alignment.Bottom) {
-    CalmIcon("plus","添加"){add=true}
-    BasicTextField(value=client.chatDraft,onValueChange={if(it.length<=4000)client.chatDraft=it},textStyle=LocalTextStyle.current.copy(fontSize=16.sp,lineHeight=25.sp),maxLines=4,modifier=Modifier.weight(1f).padding(vertical=10.dp),decorationBox={inner->if(client.chatDraft.isEmpty())Text("说点什么…",color=Color(0xFF969CA5),fontSize=16.sp);inner()})
-    if(client.chatBusy)TextButton(onClick=client::stopChat){Text("停止",fontSize=13.sp)}else FilledIconButton(onClick={keyboard?.hide();focus.clearFocus();query="";scope.launch{list.scrollToItem(0)};client.ask()},enabled=client.chatLoaded&&!client.chatRunning&&!client.chatNeedsRefresh&&client.chatDraft.isNotBlank(),shape=CircleShape,modifier=Modifier.padding(4.dp).size(36.dp).semantics{contentDescription="发送"},colors=IconButtonDefaults.filledIconButtonColors(containerColor=CalmBlue,disabledContainerColor=Color(0xFFF0F1F3))){CalmGlyph("up",Modifier.size(21.dp))}
-   }
-  }
- }
- if(add)ModalBottomSheet(onDismissRequest={add=false},containerColor=Color.White){Column(Modifier.padding(24.dp)){Text("添加",fontSize=20.sp,fontWeight=FontWeight.SemiBold);TextButton(onClick={add=false;record()}){Text("课堂录音")};TextButton(onClick={add=false;upload()}){Text("上传学习资料")};Spacer(Modifier.height(20.dp))}}
- if(selected!=null)ModalBottomSheet(onDismissRequest={selected=null},containerColor=Color.White){Column(Modifier.padding(24.dp)){TextButton(onClick={clipboard.setText(AnnotatedString(selected!!));selected=null}){Text("复制")};TextButton(onClick={selected=null}){Text("关闭")};Spacer(Modifier.height(20.dp))}}
-}
-
-@Composable private fun CalmLearning(client:Client,notes:List<JSONObject>,recent:JSONObject?,error:String,refresh:()->Unit,read:(JSONObject)->Unit,calendar:()->Unit,record:()->Unit,manage:()->Unit) {
- var course by rememberSaveable{mutableStateOf("")};var query by rememberSaveable{mutableStateOf("")};var searching by remember{mutableStateOf(false)}
- val courses=client.timetable.distinctBy{it.optString("term")+":"+it.optString("course")};val selected=courses.find{it.optString("course_id")==course};val courseName=selected?.optString("course")?:"";val groupedIds=client.timetable.filter{it.optString("term")==selected?.optString("term")&&it.optString("course")==courseName}.map{it.optString("course_id")}.toSet();val now=System.currentTimeMillis()/1000
- val next=client.timetable.filter{!it.optBoolean("cancelled")&&it.optLong("ends")>now}.minByOrNull{it.optLong("starts")}
- LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(horizontal=20.dp,vertical=10.dp)) {
-  item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){if(course.isNotBlank())TextButton(onClick={course=""}){Text("‹ 返回")};Text(courseName,Modifier.weight(1f),fontSize=18.sp,fontWeight=FontWeight.Medium);CalmIcon("search","搜索课程与资料"){searching=!searching}}}
-  if(searching)item{OutlinedTextField(query,{query=it},modifier=Modifier.fillMaxWidth(),placeholder={Text("搜索笔记或资料…")},singleLine=true)}
-  if(error.isNotBlank())item{Text(error,color=CalmMuted,fontSize=13.sp);TextButton(onClick=refresh){Text("重试")}}
-  if(course.isBlank()&&query.isBlank()){
-   recent?.optJSONObject("source")?.let{src->item{CalmLabel("继续阅读");Surface(onClick={read(JSONObject(src.toString()))},color=Color(0xFFF5F6F8),shape=RoundedCornerShape(20.dp),modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text(src.optString("course","上次阅读"),fontSize=13.sp,color=CalmMuted);Text(recent.optString("title","继续阅读"),fontSize=19.sp,fontWeight=FontWeight.SemiBold);Text("接着上次的位置读 ›",fontSize=13.sp,color=CalmMuted)}}}}
-   item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Box(Modifier.weight(1f)){CalmLabel(if(next!=null&&next.optLong("starts")<=now)"正在上课"else"下一节课")};TextButton(onClick=calendar){Text("本周课表",fontSize=13.sp)}}}
-   if(next!=null)item{CalmRow(next.optString("course"),SimpleDateFormat("M月d日 HH:mm",Locale.CHINA).format(Date(next.optLong("starts")*1000))+" · "+next.optString("location")){course=next.optString("course_id")}}
-   item{CalmLabel("我的课程")}
-   items(courses){c->CalmRow(c.optString("course"),c.optString("term")){course=c.optString("course_id")}}
-   item{TextButton(onClick={searching=true}){Text("查找全部笔记与资料")}}
-  }else{
-   item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Box(Modifier.weight(1f)){CalmLabel("笔记")};TextButton(onClick={read(JSONObject().put("note_id","new").put("course_id",selected?.optString("course_id")).put("course",courseName))}){Text("新建")}}}
-   items(notes.filter{(course.isBlank()||it.optJSONObject("source")?.optString("course_id") in groupedIds)&&(query.isBlank()||it.optString("title").contains(query,true)||it.optJSONObject("source")?.optString("course")?.contains(query,true)==true)}){n->CalmRow(n.optString("title"),n.optJSONObject("source")?.optString("course")?:"笔记"){read(JSONObject(n.optJSONObject("source")?.toString()?:"{}").put("note_id",n.optString("id")))}}
-   item{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Box(Modifier.weight(1f)){CalmLabel("课件与资料")};TextButton(onClick=manage){Text("管理")}}}
-   items(client.files.filter{(course.isBlank()||it.courseId in groupedIds)&&(query.isBlank()||it.name.contains(query,true))}){a->CalmRow(a.name,formatSize(a.size)){read(JSONObject().put("asset_id",a.id).put("name",a.name).put("course",a.course).put("page",1))}}
-   item{TextButton(onClick=calendar){Text("查看课堂与录音")}}
-  }
- }
-}
 @Composable internal fun CalmLabel(text:String){Text(text,fontSize=13.sp,color=CalmMuted,modifier=Modifier.padding(top=22.dp,bottom=12.dp))}
 @Composable internal fun CalmRow(title:String,subtitle:String,click:()->Unit){Column{Row(Modifier.fillMaxWidth().clickable(onClick=click).padding(vertical=16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)){Surface(color=Color(0xFFF3F5F9),shape=RoundedCornerShape(12.dp),modifier=Modifier.size(40.dp)){Box(contentAlignment=Alignment.Center){CalmGlyph("book",Modifier.size(21.dp))}};Column(Modifier.weight(1f)){Text(title,fontSize=17.sp,fontWeight=FontWeight.Normal,lineHeight=25.sp);if(subtitle.isNotBlank())Text(subtitle,fontSize=13.sp,color=CalmMuted,modifier=Modifier.padding(top=5.dp))};Text("›",color=CalmMuted)};HorizontalDivider(color=Color(0xFFF0F1F3))}}

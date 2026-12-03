@@ -1,6 +1,6 @@
 # Learning Agent
 
-当前整合版本为 0.5.0，开发与服务器部署以本目录为准。线上入口为 https://learn.huangzhenghao.xyz，发布记录见 [preject_log.md](preject_log.md)。
+当前前端与 Android 版本为 0.5.1，后端沿用 0.5.0，开发与服务器部署以本目录为准。线上入口为 https://learn.huangzhenghao.xyz，发布记录见 [preject_log.md](preject_log.md)。
 
 Android 和 Web 通过 Learning Backend 共用账号与文件。Backend 负责身份、授权、服务绑定和持久化。QwenPaw 负责执行 Agent 任务，DeepTutor 提供独立工作空间。本阶段可用笔记本创建和回读来验证 DeepTutor 连接。
 
@@ -147,3 +147,10 @@ Web 的“课表与资料 → 从学校教务系统导入”提供北邮课表�
 对话传递模型实际产生的正文增量，发送接收成功即清空原草稿，手机收起键盘。生成时可停止，断流保留已收到的正文。模型的准备、检索和首字等待仍取决于上游；本版本没有用逐字播放模拟流式。
 
 可直接交代一次性提醒，也可在跟进页选择时间。Android 在本机安排唤醒，并向服务器复核暂停、完成、免打扰和通知设置；系统限制或无网络会延后通知。Web 提供事项管理，不承诺浏览器关闭后的系统推送。设置和本机通知权限可从更多菜单进入。Android 包名和签名沿用旧版，versionCode 5，可直接覆盖安装；默认使用线上服务，无需 USB 或本机 Docker。
+
+
+## 0.5.1：手机端对话细节
+
+助手气泡两侧留白一致；回到最新消息使用悬浮箭头；输入框弱化边框。右侧主按钮随状态切换：空白时添加、输入后发送、生成时停止。学习搜索位于顶栏，按需展开。Android 支持 Markdown 表格；安装包沿用旧包名和签名，versionCode 6。
+
+跟进页后续与 Agent 的协作方向见 [设计草案](docs/member-b-followup-direction.md)，其中复杂任务状态与成果接入仍待实现。本轮没有重做桌面工作空间。

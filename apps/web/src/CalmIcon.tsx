@@ -5,6 +5,7 @@ export function CalmIcon({name}:{name:string}) {
  check:<><rect x="3" y="3" width="18" height="18" rx="5"/><path d="m8 12 3 3 5-6"/></>,
  search:<><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></>,
  more:<>{[5,12,19].map(cx=><circle key={cx} cx={cx} cy="12" r="1"/>)}</>,
+ down:<path d="M12 5v14m-6-6 6 6 6-6"/>,
  plus:<path d="M12 4v16M4 12h16"/>,up:<path d="M12 19V5m-6 6 6-6 6 6"/>,back:<path d="m14 5-7 7 7 7"/>,
  mic:<><rect x="8" y="2" width="8" height="13" rx="4"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></>,
  calendar:<><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 11h18"/></>,stop:<rect x="6" y="6" width="12" height="12" rx="2"/>

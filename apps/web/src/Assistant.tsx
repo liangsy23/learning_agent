@@ -269,6 +269,7 @@ export function Assistant({
   const log = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const stickToEnd = useRef(true);
+  const [awayFromEnd,setAwayFromEnd] = useState(false);
   const handledExternalSeq = useRef(0);
 
   async function run(task: (signal: AbortSignal) => Promise<void>) {
@@ -346,6 +347,11 @@ export function Assistant({
       log.current.scrollTop = log.current.scrollHeight;
     }
   }, [active, messages, partial, liveSteps, compact]);
+
+  useEffect(() => {
+    const grow = () => { const field = textareaRef.current; if(field){field.style.height="auto";field.style.height=Math.min(field.scrollHeight,130)+"px";} };
+    grow(); window.addEventListener("resize",grow); return()=>window.removeEventListener("resize",grow);
+  }, [draft, compact]);
 
   useEffect(() => {
     if (!externalPrompt || externalPrompt.seq === handledExternalSeq.current) return;
@@ -459,6 +465,7 @@ export function Assistant({
     ) {
       event.preventDefault();
       if (loaded && !busy && !remoteRunning && draft.trim()) {
+        if (matchMedia("(max-width:760px)").matches) textareaRef.current?.blur();
         void dispatchQuestion(draft);
       }
     }
@@ -610,6 +617,7 @@ export function Assistant({
         </div>
       )}
 
+      <div className="calm-conversation">
       <div
         className="chat-log"
         ref={log}
@@ -617,6 +625,7 @@ export function Assistant({
           const element = log.current;
           if (element) {
             stickToEnd.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+            setAwayFromEnd(!stickToEnd.current);
           }
         }}
       >
@@ -645,11 +654,14 @@ export function Assistant({
               <div className="chat-message__meta">
                 <strong>学习助手</strong>
               </div>
-              <p className="reply-pending" role="status">正在思考…</p>
+              {!partial&&<p className="reply-pending" role="status">正在思考…</p>}
               {partial && <ChatMarkdown text={partial} />}
             </article>
           )}
         </div>
+      </div>
+
+      {awayFromEnd&&!searchQuery&&<button className="calm-jump" type="button" aria-label="回到最新消息" onClick={()=>{stickToEnd.current=true;setAwayFromEnd(false);log.current?.scrollTo({top:log.current.scrollHeight,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"})}}><CalmIcon name="down"/></button>}
       </div>
 
       <footer className="chat-footer">
@@ -684,13 +696,12 @@ export function Assistant({
             </div>
           )}
           <div className="composer">
-            <button type="button" className="calm-icon" aria-label="添加" aria-expanded={attachmentOpen} onClick={()=>setAttachmentOpen(!attachmentOpen)}><CalmIcon name="plus"/></button>
             <textarea
               ref={textareaRef}
               rows={1}
               aria-label="向学习助手提问"
               maxLength={4000}
-              placeholder="说点什么…"
+              placeholder="发消息…"
               value={draft}
               onKeyDown={handleComposerKeyDown}
               onChange={(event) => setDraft(event.target.value)}
@@ -699,11 +710,14 @@ export function Assistant({
               {busy && loaded ? (
                 <button
                   type="button"
-                  className="composer-stop-btn"
+                  className="composer-send-btn composer-stop-btn"
+                  aria-label="停止生成"
                   onClick={stopGeneration}
                 >
-                  停止
+                  <CalmIcon name="stop"/>
                 </button>
+              ) : !draft.trim() ? (
+                <button type="button" className="composer-send-btn composer-add-btn" aria-label="添加" aria-expanded={attachmentOpen} onClick={()=>{textareaRef.current?.blur();setAttachmentOpen(!attachmentOpen)}}><CalmIcon name="plus"/></button>
               ) : (
                 <button
                   type="submit"

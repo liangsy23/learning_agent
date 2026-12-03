@@ -5,3 +5,29 @@
 @media(prefers-reduced-motion:reduce){.calm-app *{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
 
 .calm-app .calm-mobile-nav button[aria-current=page]{background:transparent;border:0;box-shadow:none}.calm-app .chat-markdown .katex-display{text-align:center;overflow-x:auto;padding:8px 0}.calm-keyboard .calm-mobile-nav{display:none}
+
+/* 0.5.1: keep reading space stable when the return-to-bottom control appears. */
+.calm-conversation{position:relative;display:flex;flex:1;min-height:0;overflow:hidden}
+.calm-app .calm-jump{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:grid;place-items:center;width:46px;height:46px;padding:0;border:0;border-radius:50%;background:rgba(255,255,255,.96);color:#25272c;box-shadow:0 3px 14px #1922321c;backdrop-filter:blur(16px);z-index:2}
+.calm-app .calm-jump:hover{background:#fff;box-shadow:0 4px 18px #19223226}
+@media(max-width:760px){
+ .calm-app .assistant-head{position:relative;justify-content:center}
+ .calm-app .assistant-head h1{font-size:18px;font-weight:500;margin:0}
+ .calm-app .assistant-tools{position:absolute;inset:0 12px;justify-content:space-between;pointer-events:none}
+ .calm-app .assistant-tools button{pointer-events:auto}
+ .calm-app .chat-reading{padding:0}
+ .calm-app .chat-message{max-width:100%;width:100%;padding:15px 17px;border-radius:22px;background:#f6f6f7}
+ .calm-app .chat-message--mine{width:fit-content;max-width:87%;background:#eaf0fc}
+ .calm-app .chat-footer{padding:10px 14px 13px}
+ .calm-app .composer{border:0;border-radius:28px;padding:5px;background:rgba(255,255,255,.96);box-shadow:0 2px 12px #18243a13,0 0 2px #18243a0d;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+ .calm-app .composer textarea{font-size:17px;padding:10px 6px}
+ .calm-app .composer-send-btn{width:36px;height:36px}
+ .calm-app .chat-markdown table{font-size:16px;line-height:1.65}
+ .calm-app .chat-markdown th,.calm-app .chat-markdown td{padding:11px 8px}
+}
+
+.calm-app .composer-add-btn{background:#f2f3f5;color:#25272c}
+.calm-app .composer-stop-btn{background:#25272c;color:#fff;width:36px;height:36px;padding:8px}
+.calm-app .composer-stop-btn svg{width:17px;height:17px}
+.calm-app .composer-send-btn{transition:background-color .12s ease,color .12s ease}
+@media(max-width:760px){.calm-app .composer textarea{padding-left:15px}.calm-app .composer-actions{padding:3px}}

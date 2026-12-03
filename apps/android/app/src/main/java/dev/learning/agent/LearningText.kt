@@ -22,7 +22,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private enum class TextBlockKind { PARAGRAPH, HEADING, LIST, FORMULA, CODE }
+private enum class TextBlockKind { PARAGRAPH, HEADING, LIST, FORMULA, CODE, TABLE }
 
 private data class TextBlock(val kind: TextBlockKind, val content: String)
 
@@ -61,10 +61,22 @@ private fun inlineText(value: String): AnnotatedString = buildAnnotatedString {
 private fun textBlocks(text: String): List<TextBlock> = buildList {
     val paragraph = mutableListOf<String>()
     fun flushParagraph() {
-        if (paragraph.isNotEmpty()) {
-            add(TextBlock(TextBlockKind.PARAGRAPH, paragraph.joinToString("\n")))
-            paragraph.clear()
+        val plain = mutableListOf<String>()
+        fun flushPlain() {
+            if (plain.isNotEmpty()) { add(TextBlock(TextBlockKind.PARAGRAPH, plain.joinToString("\n"))); plain.clear() }
         }
+        var i = 0
+        while (i < paragraph.size) {
+            if (i + 1 < paragraph.size && parseMarkdownTable(paragraph.subList(i, i + 2)) != null) {
+                flushPlain()
+                var end = i + 2
+                while (end < paragraph.size && '|' in paragraph[end]) end++
+                add(TextBlock(TextBlockKind.TABLE, paragraph.subList(i, end).joinToString("\n")))
+                i = end
+            } else { plain.add(paragraph[i]); i++ }
+        }
+        flushPlain()
+        paragraph.clear()
     }
     var fence: String? = null
     val fenced = mutableListOf<String>()
@@ -129,6 +141,7 @@ internal fun LearningText(text: String, modifier: Modifier = Modifier) {
                 TextBlockKind.LIST ->
                     Text(inlineText(block.content), modifier = Modifier.padding(start = 5.dp), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 28.sp))
                 TextBlockKind.FORMULA -> FormulaView(block.content)
+                TextBlockKind.TABLE -> LearningTable(block.content, ::inlineText)
                 TextBlockKind.CODE -> Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.surfaceVariant,
