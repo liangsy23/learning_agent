@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ActiveContext, CoEditReceipt } from "./Assistant";
 import { RichContent, formatPaddedClock } from "./RichContent";
 import "./StudyWorkspace.css";
+import ChatMarkdown from "./ChatMarkdown";
 
 export type StudySource = {
+  course_id?: string;
   recording_id?: string;
   segment?: number;
   asset_id?: string;
@@ -287,6 +289,7 @@ const OPTION_LETTERS = ["A", "B", "C", "D"];
 
 function inputSource(s: StudySource) {
   return {
+    course_id: s.course_id,
     recording_id: s.recording_id,
     segment: s.segment,
     asset_id: s.asset_id,
@@ -317,7 +320,7 @@ export function StudyWorkspace({
   onContextChange,
   onAskAssistant,
 }: Props) {
-  const [tab, setTab] = useState<StudioTab>("all");
+  const [tab, setTab] = useState<StudioTab>("slides");
   const [source, select] = useState<StudySource>(initial);
   const [showRawText, setShowRawText] = useState(false);
   const [pageJump, setPageJump] = useState("");
@@ -581,10 +584,9 @@ export function StudyWorkspace({
         </div>
         <div className="studio-tabs" role="tablist" aria-label="工作空间视图切换">
           {([
-            ["all", "全景同屏"],
             ["slides", page ? `课件对照 · P.${page.page}` : "课件对照"],
             ["notes", coEditFlash?.kind === "note" ? "学习笔记 (刚更新)" : "学习笔记"],
-            ["skills", "互动知识图谱与练习"],
+            ["skills", "图谱与练习"],
           ] as Array<[StudioTab, string]>).map(([key, label]) => (
             <button
               key={key}
@@ -1179,6 +1181,7 @@ export function StudyWorkspace({
                 onChange={(e) => editNote(title, e.target.value)}
               />
             </label>
+            {content && <details><summary>阅读笔记</summary><ChatMarkdown text={content} note /></details>}
             <div className="study-actions">
               <button disabled={!!openNote && !!noteDraft && noteDraft.revision !== openNote.revision}>
                 {noteBusy ? "保存中…" : "保存笔记"}

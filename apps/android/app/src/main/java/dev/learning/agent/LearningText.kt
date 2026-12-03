@@ -124,10 +124,11 @@ internal fun LearningText(text: String, modifier: Modifier = Modifier) {
         for (block in blocks) {
             when (block.kind) {
                 TextBlockKind.HEADING ->
-                    Text(inlineText(block.content), style = MaterialTheme.typography.titleMedium)
+                    Text(inlineText(block.content), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 TextBlockKind.LIST ->
                     Text(inlineText(block.content), modifier = Modifier.padding(start = 5.dp), style = MaterialTheme.typography.bodyLarge)
-                TextBlockKind.CODE, TextBlockKind.FORMULA -> Surface(
+                TextBlockKind.FORMULA -> FormulaView(block.content)
+                TextBlockKind.CODE -> Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     shape = RoundedCornerShape(8.dp),

@@ -177,7 +177,7 @@ export function AssetLibraryDrawer({
               }}
             />
           </label>
-          <span className="muted">单个文件最多 16 MiB · 可直接关联课程或在画布阅读</span>
+          <span className="muted">单个文件最多 64 MiB · 可直接关联课程或在画布阅读</span>
         </div>
         {transfer && <p role="status" className="status-ok">{transfer}</p>}
         {uploadError && <p role="alert">{uploadError}</p>}
@@ -351,8 +351,8 @@ function SignedIn({ user, leave }: { user: User; leave: () => void }) {
   async function upload(file: File) {
     setUploadError("");
     setTransfer("");
-    if (file.size > 16 * 1024 * 1024) {
-      setUploadError("文件上限为 16 MiB");
+    if (file.size > 64 * 1024 * 1024) {
+      setUploadError("文件上限为 64 MiB");
       return;
     }
     setUploading(true);
@@ -590,13 +590,13 @@ function SignedIn({ user, leave }: { user: User; leave: () => void }) {
             <div className="studio-topbar">
               <div className="studio-topbar__title">
                 <span className="pill-badge pill-badge--sage">伴学工作台画布</span>
-                <small className="muted">同屏对照课件、课堂原声、笔记与互动图谱</small>
+
               </div>
               <button type="button" className="plain" onClick={() => navigate("chat")}>
                 收起画布
               </button>
             </div>
-            <button type="button" onClick={() => setFileScope({})}>课程资料与归属</button>
+            <button type="button" className="plain" onClick={() => setFileScope({})}>管理课程资料</button>
             <StudyWorkspace
               request={request}
               assets={emptyAssets}
@@ -607,24 +607,13 @@ function SignedIn({ user, leave }: { user: User; leave: () => void }) {
               onContextChange={setActiveContext}
               onAskAssistant={(prompt) => askInChat(prompt, false)}
             />
-            <AssetLibraryDrawer
-              assets={assets}
-              loading={filesLoading}
-              error={filesError}
-              uploading={uploading}
-              transfer={transfer}
-              uploadError={uploadError}
-              onUpload={upload}
-              onRefresh={() => void refreshFiles()}
-              onDelete={deleteAsset}
-              onOpenStudy={openStudy}
-            />
+
           </div>
         )}
 
         {visited.has("courses") && (
           <div className="courses-pane content-pane" hidden={screen !== "courses"}>
-            <button type="button" onClick={() => setFileScope({})}>课程资料与归属</button>
+            <button type="button" className="plain" onClick={() => setFileScope({})}>管理课程资料</button>
             <Classroom
               request={request}
               assets={emptyAssets}

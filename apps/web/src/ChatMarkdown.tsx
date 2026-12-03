@@ -4,51 +4,36 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import "katex/dist/katex.min.css";
 
-type MarkdownNode = { type: string; children?: MarkdownNode[]; value?: string; url?: string };
-
-function modelMarkdown(text: string) {
-  const code = /(`+[^]*?`+|^~~~[^]*?^~~~[^\n]*)/m;
-  return text.split(code).map((part, index) => index % 2 ? part : part
-    .replace(/\\\[([^]*?)\\\]/g, (_, math: string) => "\n\n$$\n" + math.trim() + "\n$$\n\n")
-    .replace(/\\\(([^\n]*?)\\\)/g, (_, math: string) => "$" + math + "$")).join("");
-}
-
-function markSources(count: number) {
-  return function convert(node: MarkdownNode) {
-    if (!node.children || node.type === "link" || node.type === "linkReference") return;
-    node.children = node.children.flatMap((child) => {
-      if (child.type !== "text" || !child.value) {
-        convert(child);
-        return [child];
-      }
-      return child.value.split(/(【出处 [1-9]\d*】)/).filter(Boolean).map((value) => {
-        const match = /^【出处 ([1-9]\d*)】$/.exec(value);
-        const content = { type: "text", value };
-        return match && Number(match[1]) <= count
-          ? { type: "link", url: "/_classroom_source/" + match[1], children: [content] }
-          : content;
-      });
+// CommonMark can leave **重点：**正文 literal when Chinese text touches punctuation.
+// Repair only ordinary text nodes, leaving code and formula nodes untouched.
+function chineseEmphasis() {
+  return function visit(node: any) {
+    if (!node.children || ["code", "inlineCode", "math", "inlineMath"].includes(node.type)) return;
+    node.children = node.children.flatMap((child: any) => {
+      if (child.type !== "text") { visit(child); return [child]; }
+      return child.value.split(/(\*\*[^*\n]+\*\*)/g).filter(Boolean).map((s: string) =>
+        s.startsWith("**") && s.endsWith("**")
+          ? {type:"strong", children:[{type:"text", value:s.slice(2,-2)}]}
+          : {type:"text", value:s});
     });
   };
 }
 
-export default function ChatMarkdown({ text, sources, expanded, toggle }: {
-  text: string; sources: number; expanded: number | null; toggle: (index: number) => void;
-}) {
-  return (
-    <Markdown skipHtml disallowedElements={["img"]}
-      remarkPlugins={[remarkGfm, remarkMath, [markSources, sources]]}
-      rehypePlugins={[[rehypeKatex, { trust: false }]]}
-      components={{
-        a: ({ href, children }) => {
-          const match = /^\/_classroom_source\/([1-9]\d*)$/.exec(href ?? "");
-          const index = match ? Number(match[1]) - 1 : -1;
-          return index >= 0 && index < sources
-            ? <button className="chat-inline-source" type="button" onClick={() => toggle(index)}
-                aria-expanded={expanded === index}>{children}</button>
-            : <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>;
-        },
-        table: ({ children }) => <div className="chat-table"><table>{children}</table></div>,
-      }}>{modelMarkdown(text)}</Markdown>
-  );
+export function cleanReply(text: string) {
+  return text.replace(/\[来源:[0-9a-f-]{36}:\d+\]|【出处\s*\d+】|\[出处\s*\d+\]/gi, "")
+    .replace(/\[\[?\s*连通性检查[^\n]*\]/g, "").trim();
+}
+function modelMarkdown(text: string) {
+  return cleanReply(text).split(/(```[\s\S]*?```|`[^`\n]+`)/g).map((part, i) => i % 2 ? part : part
+    .replace(/\\\[([\s\S]*?)\\\]/g, (_, math: string) => "\n\n$$\n" + math.trim() + "\n$$\n\n")
+    .replace(/\\\(([^\n]*?)\\\)/g, (_, math: string) => "$" + math + "$")).join("");
+}
+export default function ChatMarkdown({ text, note = false }: { text: string; note?: boolean }) {
+  return <div className="chat-markdown"><Markdown skipHtml disallowedElements={note ? [] : ["img"]}
+    remarkPlugins={[remarkGfm, remarkMath, chineseEmphasis]} rehypePlugins={[[rehypeKatex, { trust: false }]]}
+    components={{
+      img: ({src,alt}) => /^\/api\/files\/[0-9a-f-]{36}\/image$/.test(src || "") ? <img src={src} alt={alt || "笔记图片"} loading="lazy" style={{maxWidth:"100%",height:"auto"}}/> : <span>{alt}</span>,
+      a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>,
+      table: ({ children }) => <div className="chat-table"><table>{children}</table></div>,
+    }}>{note ? text : modelMarkdown(text)}</Markdown></div>;
 }

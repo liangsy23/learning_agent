@@ -1,3 +1,4 @@
+from .reply_style import clean_reply
 import time
 from typing import Literal
 from uuid import UUID, uuid4
@@ -180,7 +181,7 @@ def inbox(user: Principal, db: Db):
         outbox.c.state.in_(["published", "seen", "ignored"])
     )
     return [
-        dict(row)
+        {**dict(row), "body": clean_reply(row.body)}
         for row in db.execute(query.order_by(outbox.c.published.desc())).mappings()
     ]
 

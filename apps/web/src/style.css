@@ -1,7 +1,7 @@
 :root {
   color-scheme: light;
   font-family: "Inter", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", system-ui, sans-serif;
-  font-size: 14px;
+  font-size: 16px;
   line-height: 1.6;
   color: #1e2a24;
   background: #faf9f5;
@@ -409,14 +409,14 @@ button:disabled { opacity: .52; cursor: not-allowed; }
 
 /* Personal Agent Chat Stream */
 .assistant {
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   height: 100dvh;
   min-height: 420px;
   position: relative;
 }
 .assistant--dragging::after {
-  content: "松开鼠标即可上传课程资料（上限 16 MiB）";
+  content: "松开鼠标即可上传课程资料（上限 64 MiB）";
   position: absolute;
   inset: .75rem;
   border: 2px dashed var(--forest);
@@ -501,7 +501,7 @@ button:disabled { opacity: .52; cursor: not-allowed; }
   gap: .45rem;
 }
 
-.chat-log { overflow: auto; overscroll-behavior: contain; }
+.chat-log { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .chat-reading, .chat-footer {
   width: min(100%, 820px);
   margin-inline: auto;
@@ -1180,7 +1180,7 @@ button:disabled { opacity: .52; cursor: not-allowed; }
 }
 
 @media (max-width: 640px) {
-  .app-layout, .app-layout--slim { display: block; }
+  .app-layout, .app-layout--slim { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
   .sidebar {
     position: static;
     height: auto;
@@ -1201,7 +1201,11 @@ button:disabled { opacity: .52; cursor: not-allowed; }
   .sidebar__bottom { order: 2; margin: 0; width: auto; display: flex; align-items: center; gap: .45rem; }
   .memory-pill-btn { width: auto; padding: .28rem .58rem; font-size: .78rem; }
   .account-menu { border: 0; padding: 0; }
-  .assistant { height: calc(100dvh - 88px); min-height: 380px; }
+  .sidebar { flex-shrink: 0; }
+  .main-area { flex: 1; min-height: 0; overflow: auto; }
+  .chat-pane { height: 100%; }
+  .assistant { height: 100%; min-height: 0; }
+  .main-area--split .assistant { height: min(76dvh, 640px); }
   .chat-message { max-width: 96%; }
 }
 
@@ -1429,3 +1433,32 @@ button:disabled { opacity: .52; cursor: not-allowed; }
     grid-template-columns: 1fr;
   }
 }
+
+/* 0.4.0: the conversation owns the viewport; controls never displace the composer. */
+.assistant-head, .chat-footer, .chat-search-bar { flex-shrink: 0; }
+.chat-footer { padding-top: .65rem; padding-bottom: 1.1rem; }
+.chat-message { font-size: 1rem; box-shadow: none; border-radius: 20px; }
+.chat-message--agent { padding: 1.1rem 1.25rem; }
+.chat-message--mine { padding: .75rem 1.1rem; }
+.chat-markdown { line-height: 1.85; overflow-wrap: anywhere; min-width: 0; }
+.chat-markdown > :first-child { margin-top: 0; }
+.chat-markdown > :last-child { margin-bottom: 0; }
+.chat-markdown h1 { font-size: 1.5rem; margin: 1.2rem 0 .6rem; }
+.chat-markdown h2 { font-size: 1.25rem; margin: 1.1rem 0 .5rem; }
+.chat-markdown h3 { font-size: 1.1rem; margin: 1rem 0 .4rem; }
+.chat-markdown strong { font-weight: 750; }
+.chat-markdown ul, .chat-markdown ol { padding-left: 1.5rem; }
+.chat-markdown li + li { margin-top: .35rem; }
+.chat-markdown pre { overflow-x: auto; padding: 1rem; background: #f2f4ee; border-radius: 12px; }
+.chat-markdown code { font-family: Consolas, monospace; font-size: .9em; }
+.chat-markdown .chat-table, .chat-markdown .katex-display { overflow-x: auto; max-width: 100%; }
+.chat-markdown table { border-collapse: collapse; width: 100%; }
+.chat-markdown th, .chat-markdown td { border: 1px solid var(--border); padding: .4rem .65rem; }
+.reply-pending { color: var(--muted); font-size: .9rem; }
+.main-area, .main-area > *, .followup-hub, .followup-section, .followup-card { min-width: 0; max-width: 100%; }
+.followup-hub { width: min(100%, 960px); margin-inline: auto; }
+.followup-hub .pill-badge { white-space: normal; overflow-wrap: anywhere; }
+.advice-action-card__body { font-weight: 400; line-height: 1.8; }
+.followup-card { padding: 1.2rem; }
+.studio-bottom-grid--single { display: block; }
+@media(max-width: 640px) { .assistant-head { gap: .5rem; } .assistant-tools { gap: .25rem; } .chat-message { max-width: 95%; } }

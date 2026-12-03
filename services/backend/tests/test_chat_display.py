@@ -62,7 +62,7 @@ def test_stream_and_history_expose_only_the_final_answer_and_verified_sources():
     ]
     assert [x["name"] for x in result if x["event"] == "tool"] == ["learning_questions"]
     assert result[-1]["message"] == visible_messages(output)[1]
-    assert result[-1]["message"]["text"] == "讲到了谐振。【出处 1】"
+    assert result[-1]["message"]["text"] == "讲到了谐振。"
     assert result[-1]["message"]["sources"][0]["start_ms"] == 12000
 
 
@@ -78,3 +78,8 @@ def test_interrupted_tool_call_does_not_turn_a_preamble_into_an_answer():
     assert [row["text"] for row in visible_messages(output)] == ["旧问题", "旧答案", "新问题"]
     result = collect([{"status": "completed", "output": output}])
     assert [row["event"] for row in result] == ["error"]
+def test_internal_scroll_headline_is_not_displayed_on_reload():
+    from learning.reply_style import clean_reply
+    assert clean_reply("**解释**\n\n⟦ LC 共振｜状态：已完成｜锚点：LC ⟧") == "**解释**"
+    assert clean_reply("答案\n<!-- 〚 internal | done 〛 -->") == "答案"
+    assert clean_reply("表达式 ⟦x⟧ 的含义") == "表达式 ⟦x⟧ 的含义"

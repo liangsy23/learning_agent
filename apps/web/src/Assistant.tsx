@@ -1,3 +1,4 @@
+import ChatMarkdown from "./ChatMarkdown";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
 import type { StudySource } from "./StudyWorkspace";
 import {
@@ -703,72 +704,6 @@ export function Assistant({
             <span>{buildContextBanner(activeLesson, upcomingLesson)}</span>
           </div>
 
-          {featuredProactive && !searchQuery && !courseFilter && (
-            <article className="proactive-stream-card" aria-label="主动学习跟进卡片">
-              <div className="proactive-stream-card__head">
-                <span className="pill-badge pill-badge--amber">
-                  {featuredProactive.kind === "preview" ? "课前跟进" : "课后巩固"}
-                </span>
-                <span className="proactive-stream-card__course">{featuredProactive.course}</span>
-                {adviceCount > 1 && (
-                  <button type="button" className="icon-ghost-btn" onClick={viewAdvice}>
-                    全部 {adviceCount} 条 →
-                  </button>
-                )}
-              </div>
-              <p className="proactive-stream-card__body">{featuredProactive.body}</p>
-              <p className="proactive-stream-card__reason">依据：{featuredProactive.reason}</p>
-              <InlineAudioSnippet
-                recordingId={featuredProactive.citation.recording_id}
-                startMs={featuredProactive.citation.start_ms}
-                course={featuredProactive.course}
-                quote={featuredProactive.citation.quote}
-                chapter={featuredProactive.citation.chapter}
-                materialId={featuredProactive.citation.material_id}
-                onOpenStudio={openStudy}
-                compact
-              />
-              <div className="proactive-stream-card__actions">
-                <button
-                  type="button"
-                  onClick={() =>
-                    openStudy({
-                      recording_id: featuredProactive.citation.recording_id,
-                      segment: featuredProactive.citation.segment,
-                      quote: featuredProactive.citation.quote,
-                      start_ms: featuredProactive.citation.start_ms,
-                      course: featuredProactive.course,
-                      asset_id: featuredProactive.citation.material_id || undefined,
-                      page: slidePageOf(featuredProactive.citation.chapter) || 1,
-                    })
-                  }
-                >
-                  {featuredProactive.kind === "preview" ? "开始 3 分钟热身" : "在伴学画布巩固"}
-                </button>
-                <button
-                  type="button"
-                  className="plain"
-                  onClick={() => {
-                    const prompt = `围绕《${featuredProactive.course}》的这条建议带我顺一遍：${featuredProactive.body}`;
-                    setDraft(prompt);
-                    textareaRef.current?.focus();
-                  }}
-                >
-                  接着聊聊
-                </button>
-                {onAdviceAction && (
-                  <button
-                    type="button"
-                    className="plain"
-                    onClick={() => void onAdviceAction(featuredProactive, "seen")}
-                  >
-                    先收起
-                  </button>
-                )}
-              </div>
-            </article>
-          )}
-
           {!loaded && busy && <p role="status" className="muted">正在载入连续对话流…</p>}
 
           {loaded && messages.length === 0 && !featuredProactive && (
@@ -812,103 +747,7 @@ export function Assistant({
                 key={index}
                 className={"chat-message" + (isMine ? " chat-message--mine" : " chat-message--agent")}
               >
-                <div className="chat-message__meta">
-                  <strong>{isMine ? "我" : "学习助手"}</strong>
-                  {!isMine && onCreateFollowupGoal && message.text.length > 24 && (
-                    <button
-                      type="button"
-                      className="icon-ghost-btn"
-                      title="将这条复习要点加入『帮你跟进』目标"
-                      onClick={() => {
-                        const firstLine = message.text.replace(/[#*`]/g, "").split("\n").find((l) => l.trim()) || "课堂要点巩固";
-                        const course = message.sources?.[0]?.course || activeContext?.course || "";
-                        void onCreateFollowupGoal(firstLine.slice(0, 42), course).then(() => {
-                          setGoalAddedMsg("已加入「帮你跟进」列表");
-                          setTimeout(() => setGoalAddedMsg(""), 2500);
-                        });
-                      }}
-                    >
-                      + 加入跟进
-                    </button>
-                  )}
-                </div>
-
-                {!isMine && message.steps && message.steps.length > 0 && (
-                  <div className="trace-pill-row">
-                    {message.steps.map((st, si) => (
-                      <span key={si} className="trace-pill trace-pill--done">
-                        ✓ {st.label}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                {isMine ? (
-                  <p className="chat-user-text">{message.text}</p>
-                ) : (
-                  <RichContent
-                    text={message.text}
-                    sources={message.sources}
-                    onToggleCitation={(citeIdx) => {
-                      const key = `${index}:${citeIdx}`;
-                      setExpandedCites((prev) => ({ ...prev, [key]: !prev[key] }));
-                    }}
-                  />
-                )}
-
-                {!isMine && message.receipts && message.receipts.length > 0 && (
-                  <div className="coedit-receipts">
-                    {message.receipts.map((rc, ri) => (
-                      <div key={ri} className="coedit-card">
-                        <div className="coedit-card__head">
-                          <span className="coedit-check" aria-hidden="true">✓</span>
-                          <strong>
-                            {rc.kind === "note"
-                              ? `已将要点协同写入笔记《${rc.title}》`
-                              : `已更新《${rc.title}》第 ${rc.page || 1} 页批注`}
-                          </strong>
-                        </div>
-                        <div className="coedit-card__diff">
-                          <span className="coedit-count">+{rc.line_count}</span>
-                          <div className="coedit-preview">
-                            <span className="coedit-plus">+</span>
-                            <span>{rc.preview}</span>
-                          </div>
-                        </div>
-                        <div className="coedit-card__actions">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openStudy(
-                                rc.kind === "note"
-                                  ? { note_id: rc.note_id, name: rc.title }
-                                  : { asset_id: rc.asset_id, page: rc.page || 1, name: rc.title },
-                              )
-                            }
-                          >
-                            定位查看
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {message.sources.map((citation, i) => {
-                  const citeKey = `${index}:${i}`;
-                  return (
-                    <CitationRow
-                      key={i}
-                      index={i}
-                      citation={citation}
-                      expanded={!!expandedCites[citeKey]}
-                      onToggleInline={() =>
-                        setExpandedCites((prev) => ({ ...prev, [citeKey]: !prev[citeKey] }))
-                      }
-                      openStudy={openStudy}
-                    />
-                  );
-                })}
+                {isMine ? <p className="chat-user-text">{message.text}</p> : <ChatMarkdown text={message.text} />}
               </article>
             );
           })}
@@ -918,23 +757,8 @@ export function Assistant({
               <div className="chat-message__meta">
                 <strong>学习助手</strong>
               </div>
-              <div className="trace-pill-row">
-                {liveSteps.length > 0 ? (
-                  liveSteps.map((st, si) => (
-                    <span
-                      key={si}
-                      className={"trace-pill" + (st.state === "done" ? " trace-pill--done" : " trace-pill--running")}
-                    >
-                      {st.state === "done" ? "✓ " : "● "}{st.label}
-                    </span>
-                  ))
-                ) : (
-                  <span className="trace-pill trace-pill--running">
-                    ● 正在结合你的学习上下文思考…
-                  </span>
-                )}
-              </div>
-              {partial && <RichContent text={partial} />}
+              <p className="reply-pending" role="status">正在思考…</p>
+              {partial && <ChatMarkdown text={partial} />}
             </article>
           )}
         </div>

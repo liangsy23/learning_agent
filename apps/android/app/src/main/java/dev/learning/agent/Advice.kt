@@ -203,23 +203,12 @@ fun AdviceInbox(
                 )
                 OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Surface(color = Color(0xFFFCF0D5), shape = RoundedCornerShape(999.dp)) {
-                                Text(
-                                    "依据：${row.getString("reason")}",
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF8B4C0B),
-                                )
-                            }
-                        }
                         Text(
                             "$course · " + if (row.getString("kind") == "preview") "课前预习" else "课后巩固",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                         )
-                        Text(row.getString("body"), style = MaterialTheme.typography.bodyMedium)
-                        Text("课堂原句：“${src.getString("quote")}”", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        LearningText(row.getString("body"))
 
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Button(
@@ -239,24 +228,13 @@ fun AdviceInbox(
                                 },
                                 shape = RoundedCornerShape(999.dp),
                             ) {
-                                Text("在工作空间学习")
+                                Text("去巩固")
                             }
                             OutlinedButton(
                                 onClick = { askInChat("继续聊聊《$course》的这条建议：${row.getString("body")}") },
                                 shape = RoundedCornerShape(999.dp),
                             ) {
                                 Text("跟助手聊聊")
-                            }
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { player = client.playCitation(ref) }) {
-                                Text("▶ 播放出处 · ${ref.milliseconds / 1000} 秒")
-                            }
-                            client.files.find { it.id == ref.material }?.let { asset ->
-                                TextButton(onClick = { download(asset) }) {
-                                    Text(ref.chapter.ifBlank { "保存课件" })
-                                }
                             }
                         }
 

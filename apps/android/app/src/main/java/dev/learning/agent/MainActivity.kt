@@ -59,7 +59,7 @@ private fun fileAsset(row: JSONObject) = Asset(
     lessonId = row.optionalText("lesson_id"),
 )
 
-private const val maxFileSize = 16L * 1024 * 1024
+private const val maxFileSize = 64L * 1024 * 1024
 
 private class SessionRejected : IOException("登录已失效，请重新登录")
 private class SendRejected(message: String) : IOException(message)
@@ -179,6 +179,12 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                 if (data.isBlank()) null else org.json.JSONTokener(data).nextValue()
             }
         }
+
+    suspend fun noteImage(key: String): android.graphics.Bitmap = withContext(Dispatchers.IO) {
+        execute(request("files/${java.util.UUID.fromString(key)}/image")) { body ->
+            body.byteStream().use { stream -> android.graphics.BitmapFactory.decodeStream(stream) ?: throw IOException("图片无法读取") }
+        }
+    }
 
     suspend fun originalPage(key: String, number: Int): android.graphics.Bitmap =
         withContext(Dispatchers.IO) {
@@ -737,7 +743,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                         val count = stream.read(buffer)
                         if (count < 0) break
                         written += count
-                        if (written > maxFileSize) throw IOException("文件上限为 16 MiB")
+                        if (written > maxFileSize) throw IOException("文件上限为 64 MiB")
                         output.write(buffer, 0, count)
                     }
                 }
@@ -864,6 +870,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         openAdvice = intent.action == ADVICE_CHANNEL
         super.onCreate(savedInstanceState)
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = true
         val client = this.client
         setContent { LearningApp(client, openAdvice) { openAdvice = false } }
     }

@@ -1,3 +1,4 @@
+import SchoolImport from "./SchoolImport";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { StudySource } from "./StudyWorkspace";
 import { formatPaddedClock, slidePageOf } from "./RichContent";
@@ -6,6 +7,7 @@ import "./Classroom.css";
 type Request = (path: string, init?: RequestInit) => Promise<any>;
 type Lesson = {
   id: string;
+  course_id: string;
   term: string;
   course: string;
   starts: number;
@@ -474,7 +476,7 @@ export function Classroom({ request, assets, active = true, openStudy }: {
   const [busy, setBusy] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
-  const [viewMode, setViewMode] = useState<"both" | "week" | "list">("both");
+  const [viewMode, setViewMode] = useState<"both" | "week" | "list">("week");
   const [weekOffset, setWeekOffset] = useState(0);
   const [courseFilter, setCourseFilter] = useState("");
   const [hideCancelled, setHideCancelled] = useState(false);
@@ -723,6 +725,18 @@ export function Classroom({ request, assets, active = true, openStudy }: {
         />
       )}
 
+      <SchoolImport request={request} onImported={() => void reload()} />
+      <details className="classroom-panel">
+        <summary>管理课程 · 删除课程</summary>
+        {[...new Map((lessons.rows || []).map(l => [l.course_id, l])).values()].map(l => <div className="row" key={l.course_id}>
+          <span>{l.course} · {l.term}</span>
+          <button type="button" className="plain" disabled={!!busy} onClick={() => {
+            if (!window.confirm(`删除《${l.course}》及其全部课次、课堂录音和相关提醒？已上传的课件和保存的笔记会保留。`)) return;
+            void run("delete-course", async () => { await request(`classroom/courses/${l.course_id}`, {method:"DELETE"}); await reload(); setCourseFilter(""); return "课程已删除"; });
+          }}>删除课程</button>
+        </div>)}
+        <Status feedback={feedback["delete-course"]} />
+      </details>
       <details className="classroom-panel classroom-csv">
         <summary>从 CSV 导入课表</summary>
         <p className="classroom-muted">时间使用北京时间。每行一项排课，单周或双周按教学周筛选。</p>

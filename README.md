@@ -1,6 +1,6 @@
 # Learning Agent
 
-当前整合版本为 0.3.0，开发与服务器部署以本目录为准。线上入口为 https://learn.huangzhenghao.xyz，发布记录见 [preject_log.md](preject_log.md)。
+当前整合版本为 0.4.0，开发与服务器部署以本目录为准。线上入口为 https://learn.huangzhenghao.xyz，发布记录见 [preject_log.md](preject_log.md)。
 
 Android 和 Web 通过 Learning Backend 共用账号与文件。Backend 负责身份、授权、服务绑定和持久化。QwenPaw 负责执行 Agent 任务，DeepTutor 提供独立工作空间。本阶段可用笔记本创建和回读来验证 DeepTutor 连接。
 
@@ -108,7 +108,7 @@ Android 模拟器默认 Backend 地址是 `http://10.0.2.2:8010`。模拟器没�
    | 实时接收 SSE | `POST /api/integrations/agent/stream` |
    | 工具访问 Backend | QwenPaw 插件携带专用票据访问 `GET /internal/runtime/probe`，返回绑定用户 UUID 和当次请求回执 |
 
-未绑定账号访问集成端点会收到 503。任务和笔记本请求只发往管理员为当前账号登记的实例。账号密码使用 Argon2，服务票据与会话凭据分别校验。每份文件按所有者鉴权，最大 16 MiB。文件上传采用原始请求体，文件名由 `POST /api/files?name=...` 的查询参数提供，文件列表和下载分别使用 `GET /api/files`、`GET /api/files/{id}`。
+未绑定账号访问集成端点会收到 503。任务和笔记本请求只发往管理员为当前账号登记的实例。账号密码使用 Argon2，服务票据与会话凭据分别校验。每份文件按所有者鉴权，最大 64 MiB。文件上传采用原始请求体，文件名由 `POST /api/files?name=...` 的查询参数提供，文件列表和下载分别使用 `GET /api/files`、`GET /api/files/{id}`。
 
 ## 开发与测试
 
@@ -125,3 +125,16 @@ Web 热更新用 Node.js 22，在 `apps/web` 执行 `npm ci && npm run dev`，�
 含企业代理的构建环境可将 `BUILD_CA_FILE` 指向可信 PEM 证书包，在 Compose 命令中追加 `-f deploy/build-ca.compose.yaml`。构建上游时同时追加 `-f deploy/upstreams-ca.compose.yaml`。证书以 BuildKit secret 提供。
 
 见 [Phase 1 验证记录](docs/phase1-validation.md)。
+
+
+## 0.4.0：北邮课表与课程笔记
+
+线上入口为 https://learn.huangzhenghao.xyz，Android 默认连接同一服务器，无需 USB 或本地 Docker。
+
+Web 的“课表与资料 → 从学校教务系统导入”提供北邮课表书签：首次拖入书签栏，打开北邮教务并自行登录，在教务首页点击书签，回到学习助手预览、确认。浏览器的同源限制使普通网页不能直接读取另一个网站的登录页面，所以读取代码在学校页面运行。只传课表，不传学校密码、Cookie 或个人资料。Android 的“课表 → 从学校导入”在应用内登录学校，进入教务首页后自动读取并预览。整学期优先读取学期理论课表，重复导入跳过相同课次，冲突时不覆盖已有排课。
+
+学校登录无法自动连接时，可选已保存 HTML 或 JSON。Web HTML 方式同时选择首页文件、配套文件夹的 xsdPerson.html 和完整学期 xskb_list.html。只选择某一周页面可能漏掉已结课的课程。
+
+“管理课程”支持删除课程及全部课次、课堂录音、相关提醒，确认前显示影响；课件和笔记保留。文件上限 Web、Android、后端统一为 64 MiB。笔记支持课程归属、Markdown 阅读预览和受当前账号权限保护的图片附件。
+
+构建 Android 前先在 apps/web 执行 npm ci，为本地公式渲染准备 KaTeX 资源；随后使用原 Android Gradle 工具链 assembleDebug。包名 dev.learning.agent.lan、versionCode 4，沿用已有签名可覆盖旧版并保留数据。

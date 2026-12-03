@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import case, select, update
+from sqlalchemy import case, select, update, delete
 from sqlalchemy.exc import IntegrityError
 
 from .advice_policy import invalidate, lock_owner
@@ -18,6 +18,7 @@ from .auth import Db, Principal
 from .classroom_schema import courses, personal_evidence, recordings, terms
 from .db import Asset
 from .timetable import Schedule, Slot, csv_schedules
+from .school_import import SchoolSnapshot, parse_snapshot
 
 router = APIRouter(prefix="/api/classroom")
 audio = Path(os.environ["FILE_ROOT"]) / "recordings"
@@ -141,6 +142,61 @@ def list_lessons(user: Principal, db: Db):
         .order_by(lessons.c.starts)
     )
     return [dict(row) for row in db.execute(stmt).mappings()]
+
+
+@router.post("/school/preview")
+def preview_school(body: SchoolSnapshot, user: Principal):
+    rows = parse_snapshot(body)
+    return {"schedules": [r.model_dump(mode="json") for r in rows], "count": len(rows),
+            "courses": sorted({r.course for r in rows}), "complete": body.complete}
+
+
+@router.post("/school/import", status_code=201)
+def import_school(body: SchoolSnapshot, user: Principal, db: Db):
+    rows = parse_snapshot(body)
+    lock_owner(db, user.id)
+    existing = {(r.term, r.course, r.starts): r for r in db.execute(
+        select(terms.c.name.label("term"), courses.c.name.label("course"), lessons.c.starts, lessons.c.ends, lessons.c.cancelled)
+        .join(courses, courses.c.term_id == terms.c.id).join(lessons, lessons.c.course_id == courses.c.id)
+        .where(lessons.c.owner == user.id)).mappings()}
+    created, skipped = 0, 0
+    for row in rows:
+        old = existing.get((row.term, row.course, int(row.starts.timestamp())))
+        if old:
+            if old.ends != int(row.ends.timestamp()) or old.cancelled:
+                raise HTTPException(409, f"《{row.course}》已有不同或已取消的课次，请先核对，整批未导入")
+            skipped += 1
+        else:
+            created += add_schedule(row, user, db)
+    db.commit()
+    return {"created": created, "skipped": skipped}
+
+
+@router.delete("/courses/{course_id}")
+def delete_course(course_id: UUID, user: Principal, db: Db):
+    """Remove a course and its classroom records; retain uploaded documents and saved notes."""
+    from .advice_schema import jobs, outbox, deliveries
+    from .workspace_schema import activities
+    lock_owner(db, user.id)
+    course = owned(db, courses, course_id, user.id, True)
+    ids = list(db.scalars(select(lessons.c.id).where(lessons.c.course_id == course.id, lessons.c.owner == user.id)))
+    recs = list(db.scalars(select(recordings.c.id).where(recordings.c.lesson_id.in_(ids), recordings.c.owner == user.id)))
+    job_ids = select(jobs.c.id).where(jobs.c.lesson_id.in_(ids), jobs.c.owner == user.id)
+    message_ids = select(outbox.c.id).where(outbox.c.job_id.in_(job_ids))
+    db.execute(delete(deliveries).where(deliveries.c.message_id.in_(message_ids)))
+    db.execute(delete(outbox).where(outbox.c.job_id.in_(job_ids)))
+    db.execute(delete(jobs).where(jobs.c.lesson_id.in_(ids), jobs.c.owner == user.id))
+    db.execute(update(activities).where(activities.c.recording_id.in_(recs), activities.c.owner == user.id).values(recording_id=None))
+    db.execute(delete(personal_evidence).where(personal_evidence.c.recording_id.in_(recs), personal_evidence.c.owner == user.id))
+    db.execute(delete(recordings).where(recordings.c.id.in_(recs), recordings.c.owner == user.id))
+    db.execute(update(Asset).where(Asset.owner == user.id, Asset.course_id == course.id).values(course_id=None, lesson_id=None))
+    db.execute(delete(lessons).where(lessons.c.id.in_(ids), lessons.c.owner == user.id))
+    db.execute(delete(courses).where(courses.c.id == course.id, courses.c.owner == user.id))
+    db.commit()
+    for key in recs:
+        for suffix in ("", ".part"):
+            (audio / (key + suffix)).unlink(missing_ok=True)
+    return {"deleted": course.id, "lessons": len(ids)}
 
 
 @router.put("/lessons/{lesson_id}")

@@ -1,3 +1,4 @@
+import ChatMarkdown from "./ChatMarkdown";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { StudySource } from "./StudyWorkspace";
 import { slidePageOf } from "./RichContent";
@@ -485,15 +486,12 @@ export function Advice({
               className={"followup-card advice-action-card" + (m.state !== "published" ? " is-handled" : "")}
             >
               <div className="advice-action-card__head">
-                <span className="pill-badge pill-badge--amber">
-                  依据：{m.reason}
-                </span>
                 <span className="pill-badge pill-badge--sage">
                   {kindLabel(m.kind)} · {m.course}
                 </span>
               </div>
 
-              <p className="advice-action-card__body">{m.body}</p>
+              <div className="advice-action-card__body"><ChatMarkdown text={m.body} /></div>
 
               <div className="advice-action-card__cta">
                 <button
@@ -554,45 +552,7 @@ export function Advice({
                 )}
               </div>
 
-              <details className="advice-evidence-details">
-                <summary>建议依据</summary>
-                <div className="advice-evidence-body">
-                  <button
-                    type="button"
-                    className="plain"
-                    onClick={() =>
-                      openStudy({
-                        recording_id: m.citation.recording_id,
-                        segment: m.citation.segment,
-                        quote: m.citation.quote,
-                        start_ms: m.citation.start_ms,
-                        course: m.course,
-                        asset_id: m.citation.material_id || undefined,
-                        page: slidePageOf(m.citation.chapter) || 1,
-                      })
-                    }
-                  >
-                    在工作空间学习
-                  </button>
-                  <p className="muted">{m.reason}</p>
-                  <blockquote>“{m.citation.quote}”</blockquote>
-                  <audio
-                    controls
-                    preload="none"
-                    src={
-                      "/api/classroom/recordings/" +
-                      m.citation.recording_id +
-                      "/audio#t=" +
-                      m.citation.start_ms / 1000
-                    }
-                  />
-                  {m.citation.material_id && (
-                    <a href={"/api/files/" + m.citation.material_id}>
-                      {m.citation.chapter || "关联资料"}
-                    </a>
-                  )}
-                </div>
-              </details>
+
             </article>
           ))}
         </div>

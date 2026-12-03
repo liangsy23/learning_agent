@@ -24,7 +24,7 @@ from .db import Asset, Binding, Session, User
 from .learning_tools import router as tools_router
 from .learning_tools import runtime_owner
 
-app = FastAPI(title="Learning Backend", version="0.3.0")
+app = FastAPI(title="Learning Backend", version="0.4.0")
 app.include_router(classroom_router)
 app.include_router(assistant_router)
 app.include_router(advice_router)
@@ -34,7 +34,7 @@ app.include_router(workspace.tools)
 app.include_router(study.router)
 store = Path(os.environ["FILE_ROOT"]).resolve()
 store.mkdir(parents=True, exist_ok=True)
-limit = 16 * 1024 * 1024
+limit = 64 * 1024 * 1024
 secure_cookie = os.getenv("COOKIE_SECURE", "true").lower() == "true"
 log = logging.getLogger("uvicorn.error")
 dummy_hash = hasher.hash(secrets.token_urlsafe())
@@ -215,7 +215,7 @@ async def upload(
     length = request.headers.get("content-length", "")
     declared_size = int(length) if length.isascii() and length.isdecimal() else None
     if declared_size is not None and declared_size > limit:
-        raise HTTPException(413, "文件上限为 16 MiB")
+        raise HTTPException(413, "文件上限为 64 MiB")
     course, lesson = file_assignment(db, user.id, course_id, lesson_id)
     asset = Asset(
         id=str(upload_id or uuid4()),
@@ -235,7 +235,7 @@ async def upload(
             async for chunk in request.stream():
                 asset.size += len(chunk)
                 if asset.size > limit:
-                    raise HTTPException(413, "文件上限为 16 MiB")
+                    raise HTTPException(413, "文件上限为 64 MiB")
                 output.write(chunk)
             output.flush()
             os.fsync(output.fileno())
@@ -288,6 +288,20 @@ def download(asset_id: UUID, user: Principal, db: Db):
     return FileResponse(
         store / asset.id, filename=asset.name, media_type="application/octet-stream"
     )
+
+
+@app.get("/api/files/{asset_id}/image")
+def image_file(asset_id: UUID, user: Principal, db: Db):
+    asset = db.scalar(select(Asset).where(Asset.id == str(asset_id), Asset.owner == user.id))
+    if not asset:
+        raise HTTPException(404, "文件不存在")
+    path = store / asset.id
+    with path.open("rb") as file:
+        head = file.read(12)
+    mime = "image/png" if head.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg" if head.startswith(b"\xff\xd8\xff") else "image/webp" if head[:4] == b"RIFF" and head[8:12] == b"WEBP" else None
+    if not mime:
+        raise HTTPException(415, "不支持的图片格式")
+    return FileResponse(path, media_type=mime)
 
 
 @app.delete("/api/files/{asset_id}", status_code=204)

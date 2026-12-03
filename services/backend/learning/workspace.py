@@ -44,6 +44,7 @@ def upstream(method, url, **kwargs):
 
 class Source(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    course_id: UUID | None = None
     recording_id: UUID | None = None
     segment: int = Field(default=0, ge=0)
     asset_id: UUID | None = None
@@ -218,6 +219,11 @@ def tool_annotation(body: Annotation, request: Request, db: Db):
 
 def resolve(db, owner, source):
     info = {}
+    if source.course_id:
+        course = db.execute(select(courses).where(courses.c.id == str(source.course_id), courses.c.owner == owner)).mappings().first()
+        if not course:
+            raise HTTPException(404, "课程不存在")
+        info.update(course_id=course.id, course=course.name)
     if source.recording_id:
         row = (
             db.execute(

@@ -24,7 +24,7 @@ type Upload = Selection & {
 };
 type Request = (path: string, init?: RequestInit) => Promise<any>;
 
-const sizeLimit = 16 * 1024 * 1024;
+const sizeLimit = 64 * 1024 * 1024;
 const allCourses = "*";
 
 function createUploadId() {
@@ -151,7 +151,7 @@ export function CourseFiles({ request, scope, close, assets, loading, error, ref
 
   async function transfer(item: Upload) {
     if (item.file.size > sizeLimit) {
-      setUpload(item.key, { state: "failed", error: "单个文件最多 16 MiB" });
+      setUpload(item.key, { state: "failed", error: "单个文件最多 64 MiB" });
       return;
     }
     setUpload(item.key, { state: "uploading", error: undefined });
@@ -254,7 +254,7 @@ export function CourseFiles({ request, scope, close, assets, loading, error, ref
               }} />
               选择文件
             </label>
-            <span>也可以拖到这里 · 每份最多 16 MiB</span>
+            <span>也可以拖到这里 · 每份最多 64 MiB</span>
           </div>
           {!!queue.length && <ul className="course-files-list" aria-label="上传记录">
             {queue.map((item) => <li className="course-file-item" key={item.key}>

@@ -173,18 +173,6 @@ internal fun StudyChat(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(vertical = 6.dp),
         ) {
-            if (suggestion != null) {
-                item {
-                    ProactiveChatCard(
-                        suggestion = suggestion,
-                        onContinue = {
-                            client.chatDraft = "继续聊聊${suggestion.optString("course")}的这条建议：${suggestion.optString("body")}".take(4000)
-                        },
-                        onOpenAdvice = openAdviceTab,
-                    )
-                }
-            }
-
             if (client.chatLoaded && client.messages.isEmpty() && !client.chatBusy && suggestion == null) {
                 item {
                     OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
@@ -209,53 +197,7 @@ internal fun StudyChat(
             }
 
             items(client.messages) { msg ->
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (msg.role != "user" && msg.steps.isNotEmpty()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            msg.steps.take(2).forEach { step ->
-                                Surface(color = Color(0xFFECEBE3), shape = RoundedCornerShape(999.dp)) {
-                                    Text(
-                                        "✓ $step",
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF425249),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    ChatBubble(msg.text, mine = msg.role == "user")
-
-                    msg.receipts.forEach { rc ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("✓ 已协同更新《${rc.title}》 (+${rc.lineCount})", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                                Text(rc.preview, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-
-                    if (msg.citations.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            msg.citations.forEach { ref ->
-                                CitationCard(ref, play = {
-                                    playbackNotice = ""
-                                    player = client.playCitation(ref) {
-                                        player = null
-                                        playbackNotice = "录音播放失败，请重试。"
-                                    }?.apply {
-                                        setOnCompletionListener { player = null }
-                                    }
-                                }, openWorkspace)
-                            }
-                        }
-                    }
-                }
+                ChatBubble(msg.text, mine = msg.role == "user")
             }
 
             if (partialVisible) {
@@ -263,7 +205,7 @@ internal fun StudyChat(
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Surface(color = Color(0xFFFCF0D5), shape = RoundedCornerShape(999.dp)) {
                             Text(
-                                "● " + client.liveToolLabel.ifBlank { "正在结合课堂上下文思考…" },
+                                "正在思考…",
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color(0xFF8B4C0B),
@@ -526,9 +468,6 @@ private fun ProactiveChatCard(suggestion: JSONObject, onContinue: () -> Unit, on
 
 @Composable
 private fun ChatBubble(text: String, mine: Boolean) {
-    val cleaned = remember(text) {
-        text.replace(Regex("""\*\*([^*]+)\*\*"""), "$1")
-    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         Surface(
             color = if (mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
@@ -538,7 +477,8 @@ private fun ChatBubble(text: String, mine: Boolean) {
             border = if (mine) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.align(if (mine) Alignment.TopEnd else Alignment.TopStart).widthIn(max = maxWidth * .88f),
         ) {
-            Text(cleaned, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+            if (mine) Text(text, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+            else LearningText(text, modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
         }
     }
 }

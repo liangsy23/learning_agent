@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -21,6 +23,7 @@ import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import kotlinx.coroutines.delay
 import org.json.JSONObject
+import kotlinx.coroutines.launch
 
 private val dayLabel = DateTimeFormatter.ofPattern("M月d日 E", Locale.SIMPLIFIED_CHINESE)
 private val shortDayLabel = DateTimeFormatter.ofPattern("M月d日", Locale.SIMPLIFIED_CHINESE)
@@ -35,6 +38,26 @@ internal fun WeekSchedule(
     openFiles: (FileAssignment) -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var importOpen by remember { mutableStateOf(false) }
+    var manageOpen by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<JSONObject?>(null) }
+    var deleteStatus by remember { mutableStateOf("") }
+    var deleting by remember { mutableStateOf(false) }
+    if (importOpen) SchoolImport(client) { importOpen = false }
+    if (manageOpen) AlertDialog(onDismissRequest = { if (!deleting) manageOpen = false }, title = { Text("管理课程") },
+        text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { Text(deleteStatus); client.timetable.distinctBy { it.optString("course_id") }.forEach { row ->
+            TextButton(onClick = { deleteTarget = row }, enabled = !deleting) { Text("删除 · ${row.optString("course")}") }
+        } } }, confirmButton = { TextButton(onClick = { manageOpen = false }) { Text("关闭") } })
+    deleteTarget?.let { row -> AlertDialog(onDismissRequest = { if (!deleting) deleteTarget = null }, title = { Text("删除《${row.optString("course")}》？") },
+        text = { Text("删除全部课次、课堂录音和相关提醒。已上传的课件和保存的笔记会保留。") },
+        confirmButton = { TextButton(enabled = !deleting, onClick = { scope.launch {
+            deleting = true
+            try { client.apiCall("classroom/courses/${row.getString("course_id")}", "DELETE"); deleteTarget = null; deleteStatus = "课程已删除"; client.syncClasses() }
+            catch(e: Exception) { deleteStatus = e.message ?: "删除失败"; deleteTarget = null }
+            finally { deleting = false }
+        } }) { Text("确认删除") } }, dismissButton = { TextButton(onClick = { deleteTarget = null }, enabled = !deleting) { Text("取消") } }) }
+
     val zone = ZoneId.systemDefault()
     val now by produceState(Instant.now()) {
         while (true) {
@@ -75,6 +98,10 @@ internal fun WeekSchedule(
                     style = MaterialTheme.typography.titleLarge,
                 )
                 TextButton(onClick = client::syncClasses, enabled = !client.timetableBusy) { Text("刷新课表") }
+            }
+            Row {
+                TextButton(onClick = { importOpen = true }) { Text("从学校导入") }
+                TextButton(onClick = { manageOpen = true }) { Text("管理课程") }
             }
             if (client.timetableBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (client.timetableNotice.isNotBlank()) Text(client.timetableNotice, color = MaterialTheme.colorScheme.error)

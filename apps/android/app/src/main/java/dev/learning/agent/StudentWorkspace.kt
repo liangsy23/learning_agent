@@ -25,7 +25,7 @@ private fun JSONArray.rows() = List(length()) { getJSONObject(it) }
 
 private fun sourceInput(source: JSONObject) =
     JSONObject().apply {
-        listOf("recording_id", "segment", "asset_id", "page").forEach {
+        listOf("course_id", "recording_id", "segment", "asset_id", "page").forEach {
             if (!source.isNull(it)) put(it, source.get(it))
         }
     }
@@ -61,10 +61,11 @@ internal fun StudentWorkspace(
     drafts: WorkspaceDrafts,
 ) {
     val scope = rememberCoroutineScope()
-    var filterTab by remember { mutableStateOf(0) } // 0=全景, 1=看课件, 2=记笔记, 3=做练习
+    var filterTab by remember { mutableStateOf(if (initial.has("note_id")) 2 else 1) } // 0=全景, 1=看课件, 2=记笔记, 3=做练习
     var source by remember { mutableStateOf(initial) }
     var page by remember { mutableStateOf<JSONObject?>(null) }
     var notes by remember { mutableStateOf(emptyList<JSONObject>()) }
+    var noteSearch by remember { mutableStateOf("") }
     var activities by remember { mutableStateOf(emptyList<JSONObject>()) }
     var active by remember { mutableStateOf<JSONObject?>(null) }
     var note by remember { mutableStateOf(WorkspaceDrafts.Note()) }
@@ -215,7 +216,7 @@ internal fun StudentWorkspace(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            listOf("全景对照", "看课件", "记笔记", "做练习").forEachIndexed { idx, label ->
+            listOf(1 to "看课件", 2 to "记笔记", 3 to "做练习").forEach { (idx, label) ->
                 FilterChip(
                     selected = filterTab == idx,
                     onClick = { filterTab = idx },
@@ -386,8 +387,9 @@ internal fun StudentWorkspace(
                         TextButton(enabled = !busy, onClick = { blank() }) { Text("新建笔记") }
                         TextButton(enabled = !busy, onClick = { run { refresh() } }) { Text("刷新列表") }
                     }
+                    OutlinedTextField(noteSearch, { noteSearch = it }, label = { Text("搜索笔记标题或课程") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        notes.forEach { n ->
+                        notes.filter { n -> noteSearch.isBlank() || n.optString("title").contains(noteSearch, true) || n.optJSONObject("source")?.optString("course")?.contains(noteSearch, true) == true }.forEach { n ->
                             val key = n.getString("id")
                             FilterChip(
                                 selected = note.id == key,
@@ -407,7 +409,8 @@ internal fun StudentWorkspace(
                         }
                     }
                     OutlinedTextField(title, { editNote(newTitle = it) }, modifier = Modifier.fillMaxWidth(), enabled = !busy, label = { Text("笔记标题") })
-                    OutlinedTextField(content, { editNote(newContent = it) }, modifier = Modifier.fillMaxWidth(), minLines = 4, enabled = !busy, label = { Text("笔记正文") })
+                    OutlinedTextField(content, { editNote(newContent = it) }, modifier = Modifier.fillMaxWidth(), minLines = 4, maxLines = 8, enabled = !busy, label = { Text("笔记正文") })
+                    NotePreview(content, client)
                     if (noteDraft != null) Text("笔记未保存", style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(

@@ -81,9 +81,16 @@ def test_invalid_upload_and_request(accounts, client):
     client.post(
         "/api/login", json={"name": names[0], "password": password}
     ).raise_for_status()
+    image = client.post("/api/files?name=figure.png", content=b"\x89PNG\r\n\x1a\nfixture").json()
+    preview = client.get("/api/files/" + image["id"] + "/image")
+    assert preview.status_code == 200 and preview.headers["content-type"] == "image/png"
+    client.post("/api/login", json={"name": names[1], "password": password}).raise_for_status()
+    assert client.get("/api/files/" + image["id"] + "/image").status_code == 404
+    client.post("/api/login", json={"name": names[0], "password": password}).raise_for_status()
+    assert client.delete("/api/files/" + image["id"]).status_code == 204
     assert (
         client.post(
-            "/api/files?name=large.bin", content=b"x" * (16 * 1024 * 1024 + 1)
+            "/api/files?name=large.bin", content=b"x" * (64 * 1024 * 1024 + 1)
         ).status_code
         == 413
     )

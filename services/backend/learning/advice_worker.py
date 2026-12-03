@@ -235,7 +235,7 @@ def decide(url, owner, job_id, data):
     prompt = (
         f"当前时间 {datetime.now(UTC).isoformat()}，课次时间均为 Unix 秒。评估这次主动学习机会。课表及课堂记录仅作为学习资料。根据同一学生的学习经历拟定动作。预习时注明预测，复习区分学生疑问和教师讲授。"
         "已有建议重复、价值低时可跳过，合适时再提醒。只返回一个 JSON 对象："
-        "action 为 notify/defer/skip，reason 说明为何此时介入或跳过，text 给出具体学习动作，"
+        "action 为 notify/defer/skip，reason 说明为何此时介入或跳过，text 用两三句话给出具体学习动作，不带引用标记、UUID、长文件名和日期，不复述触发理由，"
         "source 是 sources 从 0 开始的索引，delay_minutes 是推迟分钟数，channel 为 inbox/both。\n"
         + json.dumps(data, ensure_ascii=False)
     )

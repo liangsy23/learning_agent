@@ -17,6 +17,7 @@ from .auth import Db, Principal
 from .classroom_schema import courses, personal_evidence, recordings
 from .db import Binding
 from .workspace_schema import activities
+from .reply_style import clean_reply, REPLY_STYLE
 
 router = APIRouter(prefix="/api/assistant")
 PREFERENCE = "/api/workspace/memory/learning-preferences.md"
@@ -471,6 +472,7 @@ def visible_messages(messages):
             continue
         if role == "assistant":
             text, sources = resolve_citations(text, refs)
+            text = clean_reply(text)
             reply = {"role": role, "text": text, "sources": sources}
             if turn_steps:
                 reply["steps"] = list(turn_steps.values())
