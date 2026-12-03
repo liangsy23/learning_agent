@@ -34,6 +34,7 @@ class WorkspaceTest {
         screen.onNodeWithContentDescription("更多").performSemanticsAction(SemanticsActions.OnClick)
         if (args.getString("mode") == "read") {
             click("学习工作空间")
+            click("笔记")
             waitText("手机课堂笔记")
             click("手机课堂笔记")
             waitText("网页续写：核对推导")
@@ -42,12 +43,13 @@ class WorkspaceTest {
         click("学习建议")
         waitText("在工作空间学习")
         click("在工作空间学习")
-        waitText("保存笔记")
         waitText("下一页")
         click("查看原页")
         screen.waitUntil(120000) {
             screen.onAllNodesWithContentDescription("第 2 页原图").fetchSemanticsNodes().isNotEmpty()
         }
+        click("笔记")
+        waitText("保存笔记")
         fill("笔记标题", "手机课堂笔记")
         fill("笔记正文", "手机记录的课堂原句")
         click("保存笔记")

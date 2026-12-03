@@ -4,19 +4,36 @@ import json
 import re
 from uuid import UUID
 
+import anyio
 import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 
+from .advice_schema import preferences, schedule as lessons
 from .auth import Db, Principal
+from .classroom_schema import courses, personal_evidence, recordings
 from .db import Binding
+from .workspace_schema import activities
 
 router = APIRouter(prefix="/api/assistant")
 PREFERENCE = "/api/workspace/memory/learning-preferences.md"
 SOURCE = re.compile(r"\[来源:([0-9a-fA-F-]{36}):(\d{1,9})\]")
+CONTEXT_PREFIX = re.compile(r"^\[当前伴学上下文[^\n]*\]\n+", re.MULTILINE)
 TOOLS = {"learning_questions", "learning_lesson_evidence"}
 
+TOOL_LABELS = {
+    "learning_lessons": ("正在查阅近期课表与课次", "已查阅近期课表与课次"),
+    "learning_lesson_evidence": ("正在调取课堂原声与课件依据", "已调取课堂录音与课件依据"),
+    "learning_questions": ("正在检索你标记过的课堂疑问", "已核对你标记过的课堂疑问"),
+    "learning_notes": ("正在读取你的学习笔记", "已读取学习笔记"),
+    "learning_material_page": ("正在翻阅课程课件原页", "已翻阅课程课件对应页"),
+    "learning_edit_note": ("正在协同更新你的学习笔记", "已协同更新学习笔记"),
+    "learning_annotate_page": ("正在为你写入课件批注", "已写入课件本页批注"),
+    "memory_search": ("正在回忆你的学习偏好与习惯", "已结合你的个人学习记忆"),
+}
 
 STUDY_TOOLS = {
     "learning_notes",
@@ -31,6 +48,10 @@ STUDY_TOOLS = {
 }
 
 
+LOOKUP_TOOLS = TOOLS | {
+    "learning_lessons", "learning_material_page", "learning_notes", "memory_search"
+}
+
 def runtime(user, db):
     binding = db.get(Binding, user.id)
     if not binding:
@@ -42,9 +63,22 @@ def session_id(owner):
     return "learning-" + owner
 
 
+class ChatContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    course: str = Field(default="", max_length=120)
+    asset_id: UUID | None = None
+    asset_name: str = Field(default="", max_length=240)
+    page: int | None = Field(default=None, ge=1, le=5000)
+    note_id: UUID | None = None
+    note_title: str = Field(default="", max_length=200)
+    recording_id: UUID | None = None
+    start_ms: int | None = Field(default=None, ge=0)
+
+
 class Question(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1, max_length=4000)
+    context: ChatContext | None = None
 
     @field_validator("text")
     @classmethod
@@ -55,8 +89,85 @@ class Question(BaseModel):
         return value
 
 
+def format_contextual_input(body: Question) -> str:
+    ctx = body.context
+    if not ctx:
+        return body.text
+    parts = []
+    if ctx.course:
+        parts.append(f"课程={ctx.course}")
+    if ctx.asset_id:
+        label = ctx.asset_name or str(ctx.asset_id)
+        parts.append(f"资料={label}(asset_id={ctx.asset_id}" + (f", 第{ctx.page}页)" if ctx.page else ")"))
+    if ctx.note_id:
+        title = ctx.note_title or str(ctx.note_id)
+        parts.append(f"笔记={title}(note_id={ctx.note_id})")
+    if ctx.recording_id:
+        sec = f", 位置={ctx.start_ms // 1000}s" if ctx.start_ms is not None else ""
+        parts.append(f"课堂录音={ctx.recording_id}{sec}")
+    if not parts:
+        return body.text
+    return f"[当前伴学上下文: {'；'.join(parts)}]\n{body.text}"
+
+
 class Preference(BaseModel):
     text: str = Field(max_length=1200)
+
+
+class MemoryProfile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    style: str = Field(default="", max_length=500)
+    rhythm: str = Field(default="", max_length=400)
+    notes: str = Field(default="", max_length=500)
+
+
+def parse_memory_markdown(text: str) -> dict[str, str]:
+    raw = (text or "").strip()
+    if not raw:
+        return {"style": "", "rhythm": "", "notes": ""}
+    sections = {"style": [], "rhythm": [], "notes": []}
+    current = "style"
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            heading = stripped.lstrip("#").strip()
+            if "节奏" in heading or "习惯" in heading or "时间" in heading:
+                current = "rhythm"
+                continue
+            if "目标" in heading or "补充" in heading or "关注" in heading:
+                current = "notes"
+                continue
+            if "偏好" in heading or "讲解" in heading or "风格" in heading:
+                current = "style"
+                continue
+        sections[current].append(line)
+    return {k: "\n".join(v).strip() for k, v in sections.items()}
+
+
+def compose_memory_markdown(profile: MemoryProfile) -> str:
+    blocks = []
+    if profile.style.strip():
+        blocks.append("## 讲解偏好\n" + profile.style.strip())
+    if profile.rhythm.strip():
+        blocks.append("## 学习节奏\n" + profile.rhythm.strip())
+    if profile.notes.strip():
+        blocks.append("## 补充习惯与目标\n" + profile.notes.strip())
+    return ("\n\n".join(blocks))[:1200]
+
+
+def _save_memory_mirror(db, owner: str, text: str):
+    existing = dict(
+        db.scalar(select(preferences.c.settings).where(preferences.c.owner == owner))
+        or {}
+    )
+    existing["memory_mirror"] = text
+    stmt = insert(preferences).values(owner=owner, settings=existing)
+    db.execute(
+        stmt.on_conflict_do_update(
+            index_elements=["owner"], set_={"settings": stmt.excluded.settings}
+        )
+    )
+    db.commit()
 
 
 @router.get("/preference")
@@ -84,7 +195,177 @@ async def save_preference(body: Preference, user: Principal, db: Db):
             json={"content": body.text},
         )
         r.raise_for_status()
+    _save_memory_mirror(db, user.id, body.text)
     return {"text": body.text}
+
+
+@router.get("/memory")
+async def get_memory(user: Principal, db: Db):
+    stored_prefs = dict(
+        db.scalar(select(preferences.c.settings).where(preferences.c.owner == user.id))
+        or {}
+    )
+    raw_text = str(stored_prefs.get("memory_mirror") or "")
+    bound = db.get(Binding, user.id)
+    synced = False
+    if bound:
+        try:
+            async with httpx.AsyncClient(
+                headers={"X-Agent-Id": "default"}, trust_env=False, timeout=10
+            ) as client:
+                r = await client.get(
+                    bound.qwenpaw + PREFERENCE, params={"section": "digest"}
+                )
+                if r.status_code == 200:
+                    raw_text = r.json().get("content", "")
+                    synced = True
+                elif r.status_code == 404:
+                    raw_text = ""
+                    synced = True
+        except httpx.HTTPError:
+            pass
+    course_names = list(
+        db.scalars(
+            select(courses.c.name)
+            .where(courses.c.owner == user.id)
+            .order_by(courses.c.name)
+        )
+    )
+    q_rows = (
+        db.execute(
+            select(
+                personal_evidence.c.segment,
+                recordings.c.id.label("recording_id"),
+                recordings.c.segments,
+                courses.c.name.label("course"),
+            )
+            .select_from(personal_evidence)
+            .join(recordings, recordings.c.id == personal_evidence.c.recording_id)
+            .join(lessons, lessons.c.id == recordings.c.lesson_id)
+            .join(courses, courses.c.id == lessons.c.course_id)
+            .where(
+                personal_evidence.c.owner == user.id,
+                personal_evidence.c.kind == "student_question",
+            )
+            .order_by(lessons.c.starts.desc())
+            .limit(8)
+        )
+        .mappings()
+        .all()
+    )
+    doubts = []
+    for row in q_rows:
+        segs = row.segments or []
+        if 0 <= row.segment < len(segs):
+            doubts.append(
+                {
+                    "course": row.course,
+                    "recording_id": row.recording_id,
+                    "segment": row.segment,
+                    "start_ms": segs[row.segment]["start_ms"],
+                    "quote": segs[row.segment]["text"][:80],
+                }
+            )
+    act_rows = (
+        db.execute(
+            select(activities.c.product, activities.c.answer, activities.c.source)
+            .where(activities.c.owner == user.id, activities.c.kind == "quiz")
+            .order_by(activities.c.created.desc())
+            .limit(20)
+        )
+        .mappings()
+        .all()
+    )
+    weak_topics = []
+    for act in act_rows:
+        ans = act.answer
+        if isinstance(ans, dict) and ans.get("correct") is False:
+            q_text = (act.product or {}).get("question", "")
+            if q_text and q_text[:36] not in weak_topics:
+                weak_topics.append(q_text[:36])
+            if len(weak_topics) >= 5:
+                break
+    parsed = parse_memory_markdown(raw_text)
+    return {
+        **parsed,
+        "text": raw_text,
+        "synced": synced,
+        "courses": course_names[:12],
+        "doubts": doubts,
+        "weak_topics": weak_topics,
+    }
+
+
+@router.put("/memory")
+async def update_memory(body: MemoryProfile, user: Principal, db: Db):
+    text = compose_memory_markdown(body)
+    bound = db.get(Binding, user.id)
+    synced = False
+    if bound:
+        try:
+            async with httpx.AsyncClient(
+                headers={"X-Agent-Id": "default"}, trust_env=False, timeout=15
+            ) as client:
+                r = await client.put(
+                    bound.qwenpaw + PREFERENCE,
+                    params={"section": "digest"},
+                    json={"content": text},
+                )
+                r.raise_for_status()
+                synced = True
+        except httpx.HTTPError:
+            pass
+    _save_memory_mirror(db, user.id, text)
+    return {**parse_memory_markdown(text), "text": text, "synced": synced}
+
+
+def extract_turn_artifacts(message):
+    steps = []
+    receipts = []
+    for part in message.get("content") or []:
+        data = part.get("data") or {}
+        if not isinstance(data, dict):
+            continue
+        name = data.get("name")
+        if name in TOOL_LABELS:
+            steps.append({"name": name, "label": TOOL_LABELS[name][1]})
+        if data.get("state") != "success":
+            continue
+        try:
+            payload = json.loads(data.get("output") or "{}")
+        except (ValueError, TypeError):
+            continue
+        if name == "learning_edit_note" and isinstance(payload.get("note"), dict):
+            note = payload["note"]
+            content = str(note.get("content") or "")
+            lines = [ln.strip() for ln in content.splitlines() if ln.strip()]
+            receipts.append(
+                {
+                    "kind": "note",
+                    "note_id": note.get("id"),
+                    "title": note.get("title", "学习笔记"),
+                    "revision": note.get("revision"),
+                    "line_count": max(1, len(lines)),
+                    "preview": lines[-1][:90] if lines else "已更新笔记内容",
+                }
+            )
+        elif name == "learning_annotate_page" and isinstance(
+            payload.get("material"), dict
+        ):
+            mat = payload["material"]
+            content = str(mat.get("annotation") or "")
+            receipts.append(
+                {
+                    "kind": "annotation",
+                    "asset_id": mat.get("asset_id"),
+                    "title": mat.get("name", "课程资料"),
+                    "page": mat.get("page", 1),
+                    "version": mat.get("annotation_version"),
+                    "line_count": max(1, len(content.splitlines())) if content else 0,
+                    "preview": content[:90] if content else "已清空本页批注",
+                }
+            )
+    return steps, receipts
 
 
 def source_index(message):
@@ -150,27 +431,55 @@ def resolve_citations(text, refs):
 def visible_messages(messages):
     visible = []
     refs = {}
+    reply = None
+    turn_steps = {}
+    turn_receipts = []
     for msg in messages:
-        if msg.get("type") == "plugin_call_output":
+        kind = msg.get("type")
+        if kind in {"plugin_call", "plugin_call_output"}:
+            steps, receipts = extract_turn_artifacts(msg)
+            for step in steps:
+                turn_steps[step["name"]] = step
+            turn_receipts.extend(receipts)
+        if kind in {"reasoning", "plugin_call"}:
+            reply = None
+            continue
+        if kind == "plugin_call_output":
+            reply = None
             refs.update(source_index(msg))
             continue
         role = msg.get("role")
-        if msg.get("type") != "message" or role not in ("assistant", "user"):
+        if kind != "message" or role not in ("assistant", "user"):
             continue
         if role == "user":
+            if reply:
+                visible.append(reply)
+                reply = None
             refs.clear()
+            turn_steps.clear()
+            turn_receipts.clear()
+        elif msg.get("status") not in (None, "completed"):
+            continue
         text = "".join(
             p.get("text", "")
             for p in msg.get("content") or []
             if p.get("type") == "text"
         )
+        if role == "user":
+            text = CONTEXT_PREFIX.sub("", text)
         if not text.strip():
             continue
         if role == "assistant":
             text, sources = resolve_citations(text, refs)
+            reply = {"role": role, "text": text, "sources": sources}
+            if turn_steps:
+                reply["steps"] = list(turn_steps.values())
+            if turn_receipts:
+                reply["receipts"] = list(turn_receipts)
         else:
-            sources = []
-        visible.append({"role": role, "text": text, "sources": sources})
+            visible.append({"role": role, "text": text, "sources": []})
+    if reply:
+        visible.append(reply)
     return visible
 
 
@@ -207,6 +516,71 @@ def frame(event, **fields):
     return json.dumps({"event": event, **fields}, ensure_ascii=False) + "\n"
 
 
+def detect_stream_tool(event: dict) -> tuple[str, str, str] | None:
+    name = None
+    done = False
+    if event.get("type") in ("plugin_call", "plugin_call_output"):
+        done = event.get("type") == "plugin_call_output"
+        for part in event.get("content") or []:
+            data = part.get("data") or {}
+            if isinstance(data, dict) and data.get("name"):
+                name = data["name"]
+                if data.get("state") == "success":
+                    done = True
+                break
+    elif isinstance(event.get("data"), dict) and event["data"].get("name"):
+        name = event["data"]["name"]
+        done = event["data"].get("state") == "success"
+    if name and name in TOOL_LABELS:
+        running_label, done_label = TOOL_LABELS[name]
+        return name, ("done" if done else "running"), (done_label if done else running_label)
+    return None
+
+
+async def visible_reply_frames(lines):
+    parents = {}
+    phase = None
+    seen_tools = set()
+    async for line in lines:
+        if not line.startswith("data:"):
+            continue
+        raw = line[5:].strip()
+        if not raw or raw == "[DONE]":
+            continue
+        event = json.loads(raw)
+        if not isinstance(event, dict):
+            continue
+        if event.get("error") or event.get("status") == "failed":
+            break
+        tool_hit = detect_stream_tool(event)
+        if tool_hit and tool_hit[:2] not in seen_tools:
+            seen_tools.add(tool_hit[:2])
+            yield frame("tool", name=tool_hit[0], state=tool_hit[1], label=tool_hit[2])
+        if event.get("object") == "message" and isinstance(event.get("id"), str):
+            parents[event["id"]] = (event.get("type"), event.get("role"))
+        if event.get("object") == "content" and isinstance(event.get("msg_id"), str):
+            parent = parents.get(event["msg_id"])
+            data = event.get("data")
+            next_phase = None
+            if (parent == ("plugin_call", "assistant") and isinstance(data, dict)
+                    and data.get("name") in LOOKUP_TOOLS):
+                next_phase = "retrieving"
+            elif parent == ("message", "assistant") and event.get("type") == "text":
+                next_phase = "answering"
+            if next_phase and next_phase != phase:
+                phase = next_phase
+                yield frame("status", phase=phase)
+        if event.get("status") == "completed" and isinstance(event.get("output"), list):
+            # An assistant message can precede another tool call. The completed
+            # response is the first point at which its final answer is known.
+            messages = visible_messages(event["output"])
+            if messages and messages[-1]["role"] == "assistant":
+                yield frame("done", message=messages[-1])
+                return
+            break
+    yield frame("error", text="助手未完成回答，可以重试")
+
+
 @router.post("/chat")
 async def chat(body: Question, user: Principal, db: Db):
     url = runtime(user, db)
@@ -218,7 +592,7 @@ async def chat(body: Question, user: Principal, db: Db):
             {
                 "role": "user",
                 "type": "message",
-                "content": [{"type": "text", "text": body.text}],
+                "content": [{"type": "text", "text": format_contextual_input(body)}],
             }
         ],
     }
@@ -246,40 +620,14 @@ async def chat(body: Question, user: Principal, db: Db):
 
     async def stream():
         try:
-            async for line in upstream.aiter_lines():
-                if not line.startswith("data:"):
-                    continue
-                raw = line[5:].strip()
-                if not raw or raw == "[DONE]":
-                    continue
-                event = json.loads(raw)
-                if event.get("error") or event.get("status") == "failed":
-                    break
-                if (
-                    event.get("object") == "content"
-                    and event.get("type") == "text"
-                    and event.get("delta")
-                    and event.get("text")
-                ):
-                    yield frame("delta", text=event["text"])
-                elif event.get("status") == "completed" and isinstance(
-                    event.get("output"), list
-                ):
-                    replies = [
-                        m
-                        for m in visible_messages(event["output"])
-                        if m["role"] == "assistant"
-                    ]
-                    if replies:
-                        yield frame("done", message=replies[-1])
-                        return
-                    break
-            yield frame("error", text="助手未完成回答，请稍后刷新会话")
+            async for visible in visible_reply_frames(upstream.aiter_lines()):
+                yield visible
         except (httpx.HTTPError, ValueError):
             yield frame("error", text="助手连接中断，请刷新会话")
         finally:
-            await upstream.aclose()
-            await client.aclose()
+            with anyio.CancelScope(shield=True):
+                await upstream.aclose()
+                await client.aclose()
 
     return StreamingResponse(
         stream(), media_type="application/x-ndjson", headers={"X-Accel-Buffering": "no"}

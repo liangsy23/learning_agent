@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -39,33 +40,33 @@ import java.util.Date
 import org.json.JSONObject
 
 private val learningColors = lightColorScheme(
-    primary = Color(0xFF176354),
+    primary = Color(0xFF145B44),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE0EEE7),
-    onPrimaryContainer = Color(0xFF174D40),
-    secondaryContainer = Color(0xFFEAEFE9),
-    onSecondaryContainer = Color(0xFF29382F),
-    background = Color(0xFFFAF8F4),
-    surface = Color(0xFFFEFCF8),
-    surfaceVariant = Color(0xFFF0EFEA),
-    onSurface = Color(0xFF202821),
-    onSurfaceVariant = Color(0xFF505C55),
-    outline = Color(0xFF737F76),
-    outlineVariant = Color(0xFFDADFD8),
+    primaryContainer = Color(0xFFE6F0E9),
+    onPrimaryContainer = Color(0xFF104533),
+    secondaryContainer = Color(0xFFECEEE7),
+    onSecondaryContainer = Color(0xFF25352C),
+    background = Color(0xFFFAF9F5),
+    surface = Color(0xFFFFFEFA),
+    surfaceVariant = Color(0xFFF3F3EC),
+    onSurface = Color(0xFF1E2A24),
+    onSurfaceVariant = Color(0xFF56655D),
+    outline = Color(0xFF7B8A81),
+    outlineVariant = Color(0xFFE1E3DA),
     error = Color(0xFFB42334),
     errorContainer = Color(0xFFFBE6E5),
 )
 
 private enum class Page(val label: String) {
     CHAT("对话"),
-    COURSES("课程"),
+    ADVICE("跟进"),
+    COURSES("课表"),
     FILES("资料"),
-    ADVICE("学习建议"),
     WORKSPACE("学习工作空间"),
     SETTINGS("设置"),
 }
 
-private val tabs = listOf(Page.CHAT, Page.COURSES, Page.FILES)
+private val tabs = listOf(Page.CHAT, Page.ADVICE, Page.COURSES)
 private val previewable = setOf("pdf", "ppt", "pptx", "txt", "md")
 
 @Composable
@@ -85,7 +86,22 @@ private fun Login(client: Client) {
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Spacer(Modifier.height(16.dp))
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(44.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text("L", color = Color.White, style = MaterialTheme.typography.titleLarge)
+            }
+        }
         Text("学习助手", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            "懂你课堂上下文的随身 Personal Learning Agent",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         OutlinedTextField(
             client.origin,
             { client.origin = it },
@@ -115,6 +131,8 @@ private fun Login(client: Client) {
         )
         Button(
             onClick = { client.login(password) },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(999.dp),
             enabled = !client.busy && client.account.isNotBlank() && password.isNotEmpty(),
         ) {
             Text("登录")
@@ -158,7 +176,7 @@ private fun SignedInApp(client: Client, openAdvice: Boolean, onAdviceOpened: () 
     val back: () -> Unit = {
         page = when (page) {
             Page.WORKSPACE -> workspaceParent
-            Page.ADVICE, Page.SETTINGS -> menuParent
+            Page.FILES, Page.SETTINGS -> menuParent
             else -> Page.CHAT
         }
     }
@@ -180,7 +198,10 @@ private fun SignedInApp(client: Client, openAdvice: Boolean, onAdviceOpened: () 
     LaunchedEffect(page) {
         when (page) {
             Page.CHAT -> if (!client.adviceLoaded) client.loadAdvice()
-            Page.COURSES -> client.syncClasses()
+            Page.COURSES -> {
+                client.syncClasses()
+                if (!client.filesLoaded) client.loadFiles()
+            }
             Page.FILES -> if (!client.filesLoaded) client.loadFiles()
             else -> Unit
         }
@@ -223,9 +244,14 @@ private fun SignedInApp(client: Client, openAdvice: Boolean, onAdviceOpened: () 
                                     menuOpen = false
                                     if (page != Page.WORKSPACE) openWorkspace(JSONObject())
                                 })
-                                DropdownMenuItem(text = { Text("学习偏好") }, onClick = {
+                                DropdownMenuItem(text = { Text("关于你 · 学习偏好") }, onClick = {
                                     menuOpen = false
                                     preferenceOpen = true
+                                })
+                                DropdownMenuItem(text = { Text("资料文件库") }, onClick = {
+                                    menuOpen = false
+                                    if (page in tabs) menuParent = page
+                                    page = Page.FILES
                                 })
                                 DropdownMenuItem(text = { Text("刷新对话") }, onClick = {
                                     menuOpen = false
@@ -250,6 +276,12 @@ private fun SignedInApp(client: Client, openAdvice: Boolean, onAdviceOpened: () 
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
+                        TextButton(
+                            onClick = { preferenceOpen = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text("关于你", style = MaterialTheme.typography.labelLarge)
+                        }
                         RecordingButton(capture) { recordingNotice = it }
                     }
                     RecordingStatus(capture, recordings.firstOrNull(), recordingNotice) { recordingDetails = true }
@@ -265,10 +297,22 @@ private fun SignedInApp(client: Client, openAdvice: Boolean, onAdviceOpened: () 
                     windowInsets = WindowInsets(0, 0, 0, 0),
                 ) {
                     tabs.forEach { tab ->
+                        val unread = if (tab == Page.ADVICE) client.unreadAdviceCount else 0
                         NavigationBarItem(
                             selected = page == tab,
-                            onClick = { page = tab },
-                            icon = { TabIcon(tab) },
+                            onClick = {
+                                page = tab
+                                if (tab == Page.ADVICE) client.loadAdvice()
+                            },
+                            icon = {
+                                if (unread > 0) {
+                                    BadgedBox(badge = { Badge { Text(unread.toString()) } }) {
+                                        TabIcon(tab)
+                                    }
+                                } else {
+                                    TabIcon(tab)
+                                }
+                            },
                             label = { Text(tab.label) },
                         )
                     }
@@ -278,13 +322,27 @@ private fun SignedInApp(client: Client, openAdvice: Boolean, onAdviceOpened: () 
     ) { insets ->
         Box(Modifier.fillMaxSize().padding(insets).padding(horizontal = 16.dp)) {
             when (page) {
-                Page.CHAT -> StudyChat(client, openWorkspace)
-                Page.COURSES -> TimetablePage(client) {
-                    menuParent = Page.COURSES
-                    page = Page.SETTINGS
+                Page.CHAT -> StudyChat(client, openWorkspace) {
+                    page = Page.ADVICE
+                    client.loadAdvice()
                 }
-                Page.FILES -> FilesPage(client, { open.launch(arrayOf("*/*")) }, openWorkspace, download)
-                Page.ADVICE -> AdviceInbox(client, back, openWorkspace, download)
+                Page.COURSES -> TimetableAndMaterialsPage(
+                    recordings = recordings,
+                    openRecordings = { recordingDetails = true },
+                    client = client,
+                    upload = { open.launch(arrayOf("*/*")) },
+                    openWorkspace = openWorkspace,
+                    download = download,
+                    openSettings = {
+                        menuParent = Page.COURSES
+                        page = Page.SETTINGS
+                    },
+                )
+                Page.FILES -> CourseFiles(client, FileAssignment(), openWorkspace, download)
+                Page.ADVICE -> AdviceInbox(client, back, openWorkspace, download) { prompt ->
+                    client.chatDraft = prompt
+                    page = Page.CHAT
+                }
                 Page.WORKSPACE -> {
                     val source = remember(sourceJson) { JSONObject(sourceJson) }
                     StudentWorkspace(client, source, back, workspaceDrafts)
@@ -300,25 +358,64 @@ private fun SignedInApp(client: Client, openAdvice: Boolean, onAdviceOpened: () 
 @Composable
 private fun TabIcon(tab: Page) {
     val ink = LocalContentColor.current
-    Canvas(Modifier.size(24.dp)) {
+    Canvas(Modifier.size(22.dp)) {
         val stroke = Stroke(width = 1.7.dp.toPx())
         val w = size.width
         val h = size.height
         when (tab) {
             Page.CHAT -> {
-                drawRoundRect(ink, Offset(.11f * w, .17f * h), Size(.78f * w, .58f * h), CornerRadius(4.dp.toPx()), style = stroke)
+                drawRoundRect(ink, Offset(.11f * w, .17f * h), Size(.78f * w, .58f * h), CornerRadius(5.dp.toPx()), style = stroke)
                 drawLine(ink, Offset(.32f * w, .75f * h), Offset(.21f * w, .87f * h), stroke.width)
             }
-            Page.COURSES -> {
-                drawRoundRect(ink, Offset(.14f * w, .18f * h), Size(.72f * w, .68f * h), CornerRadius(3.dp.toPx()), style = stroke)
+            Page.ADVICE -> {
+                drawCircle(ink, radius = .38f * w, center = Offset(.5f * w, .5f * h), style = stroke)
+                drawLine(ink, Offset(.34f * w, .52f * h), Offset(.46f * w, .64f * h), stroke.width)
+                drawLine(ink, Offset(.46f * w, .64f * h), Offset(.68f * w, .38f * h), stroke.width)
+            }
+            else -> {
+                drawRoundRect(ink, Offset(.14f * w, .18f * h), Size(.72f * w, .68f * h), CornerRadius(4.dp.toPx()), style = stroke)
                 drawLine(ink, Offset(.15f * w, .39f * h), Offset(.85f * w, .39f * h), stroke.width)
                 for (x in listOf(.31f, .69f)) drawLine(ink, Offset(x * w, .1f * h), Offset(x * w, .3f * h), stroke.width)
             }
-            else -> {
-                drawRoundRect(ink, Offset(.12f * w, .28f * h), Size(.76f * w, .52f * h), CornerRadius(3.dp.toPx()), style = stroke)
-                drawLine(ink, Offset(.18f * w, .17f * h), Offset(.43f * w, .17f * h), stroke.width)
-                drawLine(ink, Offset(.43f * w, .17f * h), Offset(.55f * w, .28f * h), stroke.width)
+        }
+    }
+}
+
+@Composable
+private fun TimetableAndMaterialsPage(
+    recordings: List<LocalRecording>,
+    openRecordings: () -> Unit,
+    client: Client,
+    upload: () -> Unit,
+    openWorkspace: (JSONObject) -> Unit,
+    download: (Asset) -> Unit,
+    openSettings: () -> Unit,
+) {
+    var fileAssignment by remember { mutableStateOf(FileAssignment()) }
+    var subTab by rememberSaveable { mutableStateOf(0) }
+    Column(Modifier.fillMaxSize().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = subTab == 0,
+                onClick = { subTab = 0 },
+                label = { Text("课程安排") },
+            )
+            FilterChip(
+                selected = subTab == 1,
+                onClick = {
+                    subTab = 1
+                    if (!client.filesLoaded) client.loadFiles()
+                },
+                label = { Text("我的文件 (${client.files.size})") },
+            )
+        }
+        if (subTab == 0) {
+            WeekSchedule(client, recordings, openSettings, openRecordings) { assignment ->
+                fileAssignment = assignment
+                subTab = 1
             }
+        } else {
+            CourseFiles(client, fileAssignment, openWorkspace, download)
         }
     }
 }
@@ -327,7 +424,8 @@ private fun TabIcon(tab: Page) {
 private fun TimetablePage(client: Client, openSettings: () -> Unit) {
     val context = LocalContext.current
     val date = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
-    Column(Modifier.fillMaxSize().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val nowSec = System.currentTimeMillis() / 1000
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("我的课表", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             TextButton(onClick = client::syncClasses, enabled = !client.timetableBusy) { Text("刷新课表") }
@@ -337,15 +435,18 @@ private fun TimetablePage(client: Client, openSettings: () -> Unit) {
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            TextButton(onClick = openSettings) { Text("设置课堂提醒") }
+            TextButton(onClick = openSettings) { Text("开启课堂提醒通知") }
         }
         if (client.timetableLoaded && client.timetable.isEmpty() && !client.timetableBusy && client.timetableNotice.isBlank()) {
-            Text("还没有课次，可以在 Web 端添加或导入课表。")
+            Text("还没有课次，可以在 Web 端添加或导入整学期课表。")
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(client.timetable, key = { it.getString("id") }) { lesson ->
-                val starts = date.format(Date(lesson.getLong("starts") * 1000))
-                val ends = date.format(Date(lesson.getLong("ends") * 1000))
+                val sSec = lesson.getLong("starts")
+                val eSec = lesson.getLong("ends")
+                val starts = date.format(Date(sSec * 1000))
+                val ends = date.format(Date(eSec * 1000))
+                val ongoing = !lesson.getBoolean("cancelled") && sSec <= nowSec && eSec > nowSec
                 val details = buildList {
                     add(lesson.getString("term"))
                     if (!lesson.isNull("teaching_week")) {
@@ -360,11 +461,21 @@ private fun TimetablePage(client: Client, openSettings: () -> Unit) {
                     lesson.optString("location").takeIf { it.isNotBlank() }?.let { add("地点 $it") }
                     if (lesson.getBoolean("cancelled")) add("已取消")
                 }
-                OutlinedCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(lesson.getString("course"), style = MaterialTheme.typography.titleMedium)
+                OutlinedCard(
+                    Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(lesson.getString("course"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            if (ongoing) {
+                                Surface(color = Color(0xFFFCF0D5), shape = RoundedCornerShape(999.dp)) {
+                                    Text("● 上课中", modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = Color(0xFF8B4C0B))
+                                }
+                            }
+                        }
                         Text("$starts — $ends", style = MaterialTheme.typography.bodySmall)
-                        Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                        Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -374,10 +485,10 @@ private fun TimetablePage(client: Client, openSettings: () -> Unit) {
 
 @Composable
 private fun FilesPage(client: Client, upload: () -> Unit, openWorkspace: (JSONObject) -> Unit, download: (Asset) -> Unit) {
-    Column(Modifier.fillMaxSize().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("我的文件 · ${client.account}", style = MaterialTheme.typography.titleMedium)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = upload, enabled = !client.filesBusy) { Text("上传文件") }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = upload, shape = RoundedCornerShape(999.dp), enabled = !client.filesBusy) { Text("上传文件") }
             TextButton(onClick = client::loadFiles, enabled = !client.filesBusy) { Text("刷新") }
         }
         if (client.filesBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -388,22 +499,23 @@ private fun FilesPage(client: Client, upload: () -> Unit, openWorkspace: (JSONOb
             )
         }
         if (client.filesLoaded && client.files.isEmpty() && !client.filesBusy && !client.filesError) {
-            Text("还没有文件")
+            Text("还没有上传课程资料")
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(client.files, key = { it.id }) { asset ->
                 val canRead = asset.name.substringAfterLast('.').lowercase() in previewable
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(asset.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(formatSize(asset.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(asset.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(formatSize(asset.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (canRead) TextButton(onClick = { openWorkspace(JSONObject().put("asset_id", asset.id).put("page", 1)) }) {
+                            Text("阅读")
+                        }
+                        TextButton(onClick = { download(asset) }, enabled = !client.filesBusy) { Text("保存") }
                     }
-                    if (canRead) TextButton(onClick = { openWorkspace(JSONObject().put("asset_id", asset.id).put("page", 1)) }) {
-                        Text("阅读")
-                    }
-                    TextButton(onClick = { download(asset) }, enabled = !client.filesBusy) { Text("保存") }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
     }
@@ -444,9 +556,9 @@ private fun SettingsPage(client: Client, back: () -> Unit, canLogout: Boolean) {
         Text(client.account, style = MaterialTheme.typography.titleMedium)
         Text(client.origin, color = MaterialTheme.colorScheme.onSurfaceVariant)
         HorizontalDivider()
-        Text("课堂提醒", style = MaterialTheme.typography.titleMedium)
+        Text("课堂提醒与权限", style = MaterialTheme.typography.titleMedium)
         if (!hasNotifications && Build.VERSION.SDK_INT >= 33) {
-            Text("允许通知后，可收到课堂录音提醒。")
+            Text("允许通知后，可准时收到上课录音提醒与主动巩固建议。")
             TextButton(onClick = { notifications.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("允许通知") }
             TextButton(onClick = {
                 alarmSettings.launch(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))

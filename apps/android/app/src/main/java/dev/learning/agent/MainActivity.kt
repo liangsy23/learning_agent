@@ -1,4 +1,8 @@
 package dev.learning.agent
+import okhttp3.RequestBody.Companion.asRequestBody
+import kotlinx.coroutines.ensureActive
+import java.util.UUID
+import java.io.File
 
 import android.content.ContentResolver
 import android.net.Uri
@@ -24,14 +28,45 @@ import okio.source
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class Asset(val id: String, val name: String, val size: Long)
+data class Asset(
+    val id: String,
+    val name: String,
+    val size: Long,
+    val courseId: String? = null,
+    val course: String? = null,
+    val term: String? = null,
+    val lessonId: String? = null,
+)
+
+internal enum class FileUploadState { QUEUED, UPLOADING, FAILED }
+
+internal data class FileUpload(
+    val id: String,
+    val uri: Uri,
+    val assignment: FileAssignment,
+    val name: String = "新资料",
+    val state: FileUploadState = FileUploadState.QUEUED,
+    val error: String? = null,
+)
+
+private fun fileAsset(row: JSONObject) = Asset(
+    id = row.getString("id"),
+    name = row.getString("name"),
+    size = row.getLong("size"),
+    courseId = row.optionalText("course_id"),
+    course = row.optionalText("course"),
+    term = row.optionalText("term"),
+    lessonId = row.optionalText("lesson_id"),
+)
+
+private const val maxFileSize = 16L * 1024 * 1024
 
 private class SessionRejected : IOException("登录已失效，请重新登录")
 private class SendRejected(message: String) : IOException(message)
 
 class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel(app) {
     private val classes = Classes(app)
-    var origin by mutableStateOf("http://10.0.2.2:8010")
+    var origin by mutableStateOf("https://learn.huangzhenghao.xyz")
     var account by mutableStateOf("")
     var signedIn by mutableStateOf(false)
         private set
@@ -47,6 +82,10 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     var filesError by mutableStateOf(false)
         private set
     private var filesJob: Job? = null
+    internal var fileUploads by mutableStateOf(emptyList<FileUpload>())
+        private set
+    private var fileUploadJob: Job? = null
+    private var filesRevision = 0
 
     var busy by mutableStateOf(false)
         private set
@@ -56,6 +95,8 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     var selected: Asset? = null
     private var token = ""
     private val http = OkHttpClient.Builder().followRedirects(false).build()
+
+    private val uploadHttp = http.newBuilder().writeTimeout(90, java.util.concurrent.TimeUnit.SECONDS).readTimeout(90, java.util.concurrent.TimeUnit.SECONDS).build()
 
     private val workspaceHttp =
         http.newBuilder().readTimeout(150, java.util.concurrent.TimeUnit.SECONDS).build()
@@ -83,8 +124,8 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         return builder.build()
     }
 
-    private fun <T> execute(request: Request, consume: (ResponseBody) -> T): T {
-        return http.newCall(request).execute().use { response ->
+    private fun <T> execute(request: Request, transport: OkHttpClient = http, consume: (ResponseBody) -> T): T {
+        return transport.newCall(request).execute().use { response ->
             if (response.code == 401 && request.header("Authorization") != null) throw SessionRejected()
             val body = response.body ?: throw IOException("响应为空")
             if (!response.isSuccessful) {
@@ -116,6 +157,24 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                     throw IOException(
                         runCatching { JSONObject(data).getString("detail") }
                             .getOrDefault("请求失败（HTTP ${response.code}）")
+                    )
+                if (data.isBlank()) null else org.json.JSONTokener(data).nextValue()
+            }
+        }
+
+    suspend fun apiCall(path: String, method: String = "GET", payload: JSONObject? = null): Any? =
+        withContext(Dispatchers.IO) {
+            val body = payload?.toString()?.toRequestBody("application/json".toMediaType())
+            val req = request(path).newBuilder().method(method, body).build()
+            http.newCall(req).execute().use { response ->
+                val data = response.body?.string().orEmpty()
+                if (response.code == 401 && req.header("Authorization") != null) throw SessionRejected()
+                if (!response.isSuccessful)
+                    throw IOException(
+                        runCatching { JSONObject(data).optString("detail") }
+                            .getOrNull()
+                            ?.takeIf { it.isNotBlank() }
+                            ?: "请求失败（HTTP ${response.code}）"
                     )
                 if (data.isBlank()) null else org.json.JSONTokener(data).nextValue()
             }
@@ -169,7 +228,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         val rows = execute(req) { JSONArray(it.string()) }
         return List(rows.length()) { i ->
             val item = rows.getJSONObject(i)
-            Asset(item.getString("id"), item.getString("name"), item.getLong("size"))
+            fileAsset(item)
         }
     }
 
@@ -223,6 +282,9 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     var partial by mutableStateOf("")
         private set
 
+    var liveToolLabel by mutableStateOf("")
+        private set
+
     var preference by mutableStateOf("")
         private set
 
@@ -242,12 +304,18 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     var preferenceNotice by mutableStateOf("")
         private set
     private var chatJob: Job? = null
+    private var chatCall: Call? = null
     private var preferenceJob: Job? = null
 
     var advice by mutableStateOf(emptyList<JSONObject>())
         private set
+    var adviceGoals by mutableStateOf(emptyList<JSONObject>())
+        private set
     var adviceLoaded by mutableStateOf(false)
         private set
+
+    val unreadAdviceCount: Int
+        get() = advice.count { it.optString("state") == "published" }
 
     private fun inboxRows(): List<JSONObject> =
         execute(request("advice/inbox")) {
@@ -255,16 +323,36 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             List(rows.length()) { i -> rows.getJSONObject(i) }
         }
 
+    private fun goalRows(): List<JSONObject> =
+        runCatching {
+            execute(request("advice/goals")) {
+                val rows = JSONArray(it.string())
+                List(rows.length()) { i -> rows.getJSONObject(i) }
+            }
+        }.getOrDefault(emptyList())
+
     var adviceSettings by mutableStateOf<JSONObject?>(null)
         private set
 
     fun loadAdvice() = runAction {
         advice = withContext(Dispatchers.IO) { inboxRows() }
+        adviceGoals = withContext(Dispatchers.IO) { goalRows() }
         adviceLoaded = true
         adviceSettings =
             withContext(Dispatchers.IO) {
                 execute(request("advice/settings")) { JSONObject(it.string()) }
             }
+    }
+
+    fun toggleGoalStep(goalId: String, stepIndex: Int) = runAction {
+        val updated = apiCall(
+            "advice/goals/$goalId",
+            "PATCH",
+            JSONObject().put("step_index", stepIndex),
+        ) as? JSONObject
+        if (updated != null) {
+            adviceGoals = adviceGoals.map { if (it.optString("id") == goalId) updated else it }
+        }
     }
 
     suspend fun saveAdviceSettings(settings: JSONObject) {
@@ -310,6 +398,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         if (chatBusy || !signedIn) return
         chatBusy = true
         chatNotice = ""
+        liveToolLabel = ""
         chatJob = viewModelScope.launch {
             try {
                 action()
@@ -323,8 +412,21 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             } finally {
                 chatBusy = false
                 partial = ""
+                liveToolLabel = ""
             }
         }
+    }
+
+    fun stopChat() {
+        chatCall?.cancel()
+        chatJob?.cancel()
+        chatJob = null
+        if (partial.isNotBlank()) {
+            messages = messages + ChatMessage("assistant", partial + "\n（已手动停止）")
+        }
+        partial = ""
+        liveToolLabel = ""
+        chatBusy = false
     }
 
     fun loadChat() = runChat {
@@ -398,7 +500,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         var awaitingReply = false
         try {
             withContext(Dispatchers.IO) {
-                stream.newCall(query).execute().use { r ->
+                stream.newCall(query).also { chatCall = it }.execute().use { r ->
                     if (r.code == 401) throw SessionRejected()
                     if (r.code == 409) {
                         withContext(Dispatchers.Main) { chatRunning = true }
@@ -414,6 +516,10 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                         val line = source.readUtf8Line() ?: throw IOException("回复中断，请刷新对话")
                         val event = JSONObject(line)
                         when (event.getString("event")) {
+                            "tool" ->
+                                withContext(Dispatchers.Main) {
+                                    liveToolLabel = event.optString("label")
+                                }
                             "delta" ->
                                 withContext(Dispatchers.Main) { partial += event.getString("text") }
                             "done" -> {
@@ -421,6 +527,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                                 withContext(Dispatchers.Main) {
                                     messages = messages + answer
                                     if (chatDraft == draftAtSend) chatDraft = ""
+                                    liveToolLabel = ""
                                 }
                                 break
                             }
@@ -535,7 +642,9 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
 
     fun loadFiles() = runFiles {
         val req = request("files")
-        files = withContext(Dispatchers.IO) { listFiles(req) }
+        val revision = filesRevision
+        val loaded = withContext(Dispatchers.IO) { listFiles(req) }
+        files = if (filesRevision == revision) loaded else (files + loaded).distinctBy { it.id }
         filesLoaded = true
     }
 
@@ -548,9 +657,13 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
 
     private fun clearSession() {
         chatJob?.cancel()
+        chatCall?.cancel()
         preferenceJob?.cancel()
         timetableJob?.cancel()
         filesJob?.cancel()
+        fileUploadJob?.cancel()
+        fileUploads.forEach { stagedUpload(it.id).delete() }
+        fileUploads = emptyList()
         classes.logout()
         timetable = emptyList()
         timetableLoaded = false
@@ -576,42 +689,132 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         signedIn = false
     }
 
-    fun upload(resolver: ContentResolver, uri: Uri) = runFiles {
-        filesNotice = "正在上传文件…"
-        val endpoint = request("files")
-        val uploaded = withContext(Dispatchers.IO) {
-            var name = "upload.bin"
-            resolver.query(
-                uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null
-            )?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    val sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE)
-                    if (nameColumn >= 0) name = cursor.getString(nameColumn) ?: name
-                    if (sizeColumn >= 0 && !cursor.isNull(sizeColumn) &&
-                        cursor.getLong(sizeColumn) > 16L * 1024 * 1024
-                    ) {
-                        throw IOException("文件上限为 16 MiB")
+    fun upload(resolver: ContentResolver, uri: Uri) = upload(resolver, listOf(uri), FileAssignment())
+
+    internal fun upload(resolver: ContentResolver, uris: List<Uri>, assignment: FileAssignment) {
+        if (!signedIn || uris.isEmpty()) return
+        fileUploads = fileUploads + uris.distinct().map { uri ->
+            FileUpload(UUID.randomUUID().toString(), uri, assignment)
+        }
+        startFileUploads(resolver)
+    }
+
+    internal fun retryFile(resolver: ContentResolver, id: String) {
+        val failed = fileUploads.find { it.id == id && it.state == FileUploadState.FAILED } ?: return
+        updateFileUpload(failed.copy(state = FileUploadState.QUEUED, error = null))
+        startFileUploads(resolver)
+    }
+
+    internal fun dismissFileUpload(id: String) {
+        if (fileUploads.none { it.id == id && it.state == FileUploadState.FAILED }) return
+        stagedUpload(id).delete()
+        fileUploads = fileUploads.filterNot { it.id == id && it.state == FileUploadState.FAILED }
+    }
+
+    private fun updateFileUpload(task: FileUpload) {
+        fileUploads = fileUploads.map { if (it.id == task.id) task else it }
+    }
+
+    private fun acceptAsset(file: Asset) {
+        filesRevision++
+        files = listOf(file) + files.filterNot { it.id == file.id }
+    }
+
+    private fun stagedUpload(id: String): File =
+        File(getApplication<android.app.Application>().cacheDir, "learning-upload-$id.asset")
+
+    private suspend fun stageUpload(resolver: ContentResolver, uri: Uri, file: File) = withContext(Dispatchers.IO) {
+        if (file.isFile) return@withContext
+        var ready = false
+        try {
+            val input = resolver.openInputStream(uri) ?: throw IOException("无法打开选中的文件")
+            input.use { stream ->
+                file.outputStream().use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var written = 0L
+                    while (true) {
+                        ensureActive()
+                        val count = stream.read(buffer)
+                        if (count < 0) break
+                        written += count
+                        if (written > maxFileSize) throw IOException("文件上限为 16 MiB")
+                        output.write(buffer, 0, count)
                     }
                 }
             }
-            val body =
-                object : RequestBody() {
-                    override fun contentType() = "application/octet-stream".toMediaType()
+            ready = true
+        } finally {
+            if (!ready) file.delete()
+        }
+    }
 
-                    override fun writeTo(sink: BufferedSink) {
-                        val input = resolver.openInputStream(uri) ?: throw IOException("无法打开文件")
-                        input.source().use { sink.writeAll(it) }
+    private fun startFileUploads(resolver: ContentResolver) {
+        if (fileUploadJob?.isActive == true || !signedIn) return
+        fileUploadJob = viewModelScope.launch {
+            while (signedIn) {
+                val queued = fileUploads.firstOrNull { it.state == FileUploadState.QUEUED } ?: break
+                var item = queued.copy(state = FileUploadState.UPLOADING)
+                updateFileUpload(item)
+                val staged = stagedUpload(item.id)
+                try {
+                    if (item.name == "新资料") {
+                        val name = withContext(Dispatchers.IO) {
+                            resolver.query(item.uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                                if (cursor.moveToFirst()) cursor.getString(0) else null
+                            }
+                        }
+                        item = item.copy(name = name?.takeIf { it.isNotBlank() } ?: "upload.bin")
+                        updateFileUpload(item)
                     }
+                    stageUpload(resolver, item.uri, staged)
+                    val endpoint = request("files")
+                    val url = endpoint.url.newBuilder()
+                        .addQueryParameter("name", item.name)
+                        .addQueryParameter("upload_id", item.id)
+                        .apply {
+                            item.assignment.courseId?.let { addQueryParameter("course_id", it) }
+                            item.assignment.lessonId?.let { addQueryParameter("lesson_id", it) }
+                        }.build()
+                    val body = staged.asRequestBody("application/octet-stream".toMediaType())
+                    val file = withContext(Dispatchers.IO) {
+                        execute(endpoint.newBuilder().url(url).post(body).build(), uploadHttp) {
+                            fileAsset(JSONObject(it.string()))
+                        }
+                    }
+                    acceptAsset(file)
+                    staged.delete()
+                    fileUploads = fileUploads.filterNot { it.id == item.id }
+                    filesLoaded = true
+                    filesNotice = "已上传：${file.name}"
+                    filesError = false
+                } catch (e: CancellationException) {
+                    staged.delete()
+                    throw e
+                } catch (e: SessionRejected) {
+                    clearSession()
+                    notice = e.message.orEmpty()
+                } catch (e: Exception) {
+                    val message = when (e) {
+                        is SecurityException, is java.io.FileNotFoundException -> "无法读取文件，请重新选择"
+                        is java.net.SocketTimeoutException -> "上传超时，请检查网络后重试"
+                        is java.net.ConnectException, is java.net.UnknownHostException -> "无法连接服务器，请检查网络后重试"
+                        else -> e.localizedMessage ?: "上传失败，请重试"
+                    }
+                    updateFileUpload(item.copy(state = FileUploadState.FAILED, error = message))
                 }
-            val url = endpoint.url.newBuilder().addQueryParameter("name", name).build()
-            execute(endpoint.newBuilder().url(url).post(body).build()) {
-                val row = JSONObject(it.string())
-                Asset(row.getString("id"), row.getString("name"), row.getLong("size"))
             }
         }
-        files = listOf(uploaded) + files.filter { it.id != uploaded.id }
-        filesNotice = "${uploaded.name} 已上传"
+    }
+
+    internal fun assignFile(id: String, assignment: FileAssignment) = runFiles {
+        val data = JSONObject()
+            .put("course_id", assignment.courseId ?: JSONObject.NULL)
+            .put("lesson_id", assignment.lessonId ?: JSONObject.NULL)
+            .toString().toRequestBody("application/json".toMediaType())
+        val req = request("files/$id/assignment").newBuilder().patch(data).build()
+        val updated = withContext(Dispatchers.IO) { execute(req) { fileAsset(JSONObject(it.string())) } }
+        acceptAsset(updated)
+        filesNotice = "资料归属已更新"
     }
 
     fun save(resolver: ContentResolver, uri: Uri, asset: Asset) = runFiles {

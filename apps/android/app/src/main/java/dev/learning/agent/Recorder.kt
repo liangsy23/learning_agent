@@ -25,6 +25,8 @@ internal data class CaptureState(
     val startedAt: Long? = null,
     val course: String? = null,
     val notice: String? = null,
+    val recordingId: String? = null,
+    val markCount: Int = 0,
 )
 
 class ConfirmLesson : Activity() {
@@ -92,6 +94,22 @@ class Recorder : Service() {
         fun startIntent(context: Context) = Intent(context, Recorder::class.java).setAction(MANUAL_START)
 
         fun stopIntent(context: Context) = Intent(context, Recorder::class.java).setAction(STOP)
+
+        internal fun markDoubt(context: Context): Boolean {
+            val state = capture.value
+            val recId = state.recordingId ?: return false
+            val started = state.startedAt ?: return false
+            if (state.phase != CapturePhase.RECORDING) return false
+            val c = Classes(context)
+            val key = c.identity.takeIf(String::isNotEmpty) ?: return false
+            val elapsed = (SystemClock.elapsedRealtime() - started).coerceAtLeast(0L)
+            val total = RecordingStore(c.directory(key)).addMark(recId, elapsed)
+            if (total > 0) {
+                capture.update { it.copy(markCount = total) }
+                return true
+            }
+            return false
+        }
 
         @Synchronized
         private fun open(dir: File, row: LocalRecording): File {
@@ -173,7 +191,7 @@ class Recorder : Service() {
                 stopIntent(this),
                 PendingIntent.FLAG_IMMUTABLE,
             )
-        capture.value = CaptureState(CapturePhase.STARTING, course = course)
+        capture.value = CaptureState(CapturePhase.STARTING, course = course, recordingId = row.id)
         val f = try {
             startForeground(
                 4110,

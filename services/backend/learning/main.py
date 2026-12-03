@@ -11,18 +11,20 @@ from argon2.exceptions import VerifyMismatchError
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, SecretStr
-from sqlalchemy import select
+from sqlalchemy import and_, select
+from sqlalchemy.exc import IntegrityError
 
 from . import study, workspace
 from .advice_api import router as advice_router
 from .assistant_api import router as assistant_router
 from .auth import Db, Principal, credential, digest, hasher
-from .classroom import router as classroom_router
+from .classroom import owned, router as classroom_router
+from .classroom_schema import courses, lessons, terms
 from .db import Asset, Binding, Session, User
 from .learning_tools import router as tools_router
 from .learning_tools import runtime_owner
 
-app = FastAPI(title="Learning Backend", version="0.1.0")
+app = FastAPI(title="Learning Backend", version="0.3.0")
 app.include_router(classroom_router)
 app.include_router(assistant_router)
 app.include_router(advice_router)
@@ -132,17 +134,69 @@ def me(user: Principal):
     return {"id": user.id, "name": user.name}
 
 
-def metadata(asset):
-    return {"id": asset.id, "name": asset.name, "size": asset.size}
+def file_metadata(owner):
+    return (
+        select(
+            Asset.id,
+            Asset.name,
+            Asset.size,
+            Asset.course_id,
+            courses.c.name.label("course"),
+            terms.c.name.label("term"),
+            Asset.lesson_id,
+        )
+        .select_from(Asset)
+        .outerjoin(
+            courses, and_(courses.c.id == Asset.course_id, courses.c.owner == owner)
+        )
+        .outerjoin(
+            terms, and_(terms.c.id == courses.c.term_id, terms.c.owner == owner)
+        )
+        .where(Asset.owner == owner)
+    )
+
+
+def asset_view(db, asset):
+    return dict(
+        db.execute(file_metadata(asset.owner).where(Asset.id == asset.id)).mappings().one()
+    )
+
+
+def completed_upload(db, candidate, declared_size):
+    saved = db.get(Asset, candidate.id)
+    if saved and (
+        saved.owner != candidate.owner
+        or saved.name != candidate.name
+        or saved.course_id != candidate.course_id
+        or saved.lesson_id != candidate.lesson_id
+        or (declared_size is not None and saved.size != declared_size)
+    ):
+        raise HTTPException(409, "上传编号冲突，请重新选择文件")
+    return saved
+
+
+def file_assignment(db, owner, course_id, lesson_id):
+    course = str(course_id) if course_id else None
+    lesson = str(lesson_id) if lesson_id else None
+    if course:
+        owned(db, courses, course, owner)
+    if lesson:
+        lesson_course = owned(db, lessons, lesson, owner).course_id
+        if course and course != lesson_course:
+            raise HTTPException(422, "课次不属于所选课程")
+        if course is None:
+            owned(db, courses, lesson_course, owner)
+        course = lesson_course
+    return course, lesson
 
 
 @app.get("/api/files")
 def files(user: Principal, db: Db):
     return [
-        metadata(a)
-        for a in db.scalars(
-            select(Asset).where(Asset.owner == user.id).order_by(Asset.name, Asset.id)
-        )
+        dict(row)
+        for row in db.execute(
+            file_metadata(user.id).order_by(Asset.name, Asset.id)
+        ).mappings()
     ]
 
 
@@ -152,24 +206,76 @@ async def upload(
     user: Principal,
     db: Db,
     name: str = Query(min_length=1, max_length=240),
+    course_id: UUID | None = None,
+    lesson_id: UUID | None = None,
+    upload_id: UUID | None = None,
 ):
     if any(ord(c) < 32 or c in "/\\" for c in name) or not name.strip():
         raise HTTPException(422, "文件名无效")
-    asset = Asset(id=str(uuid4()), owner=user.id, name=name, size=0)
-    path = store / asset.id
+    length = request.headers.get("content-length", "")
+    declared_size = int(length) if length.isascii() and length.isdecimal() else None
+    if declared_size is not None and declared_size > limit:
+        raise HTTPException(413, "文件上限为 16 MiB")
+    course, lesson = file_assignment(db, user.id, course_id, lesson_id)
+    asset = Asset(
+        id=str(upload_id or uuid4()),
+        owner=user.id,
+        name=name,
+        size=0,
+        course_id=course,
+        lesson_id=lesson,
+    )
+    if upload_id:
+        saved = completed_upload(db, asset, declared_size)
+        if saved:
+            return asset_view(db, saved)
+    staged = store / f".upload-{uuid4().hex}.part"
     try:
-        with path.open("xb") as output:
+        with staged.open("xb") as output:
             async for chunk in request.stream():
                 asset.size += len(chunk)
                 if asset.size > limit:
                     raise HTTPException(413, "文件上限为 16 MiB")
                 output.write(chunk)
+            output.flush()
+            os.fsync(output.fileno())
         db.add(asset)
+        try:
+            # Reserve the unique ID before publishing the bytes. An older retry
+            # can recover an unindexed file left behind by an interrupted commit.
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            saved = completed_upload(db, asset, declared_size) if upload_id else None
+            if saved:
+                return asset_view(db, saved)
+            raise
+        staged.replace(store / asset.id)
         db.commit()
-    except BaseException:
-        path.unlink(missing_ok=True)
-        raise
-    return metadata(asset)
+    finally:
+        staged.unlink(missing_ok=True)
+    return asset_view(db, asset)
+
+
+class FileAssignment(BaseModel):
+    course_id: UUID | None = None
+    lesson_id: UUID | None = None
+
+
+@app.patch("/api/files/{asset_id}/assignment")
+def assign_file(asset_id: UUID, body: FileAssignment, user: Principal, db: Db):
+    asset = db.scalar(
+        select(Asset)
+        .where(Asset.id == str(asset_id), Asset.owner == user.id)
+        .with_for_update()
+    )
+    if not asset:
+        raise HTTPException(404, "文件不存在")
+    asset.course_id, asset.lesson_id = file_assignment(
+        db, user.id, body.course_id, body.lesson_id
+    )
+    db.commit()
+    return asset_view(db, asset)
 
 
 @app.get("/api/files/{asset_id}")
@@ -182,6 +288,31 @@ def download(asset_id: UUID, user: Principal, db: Db):
     return FileResponse(
         store / asset.id, filename=asset.name, media_type="application/octet-stream"
     )
+
+
+@app.delete("/api/files/{asset_id}", status_code=204)
+def remove_file(asset_id: UUID, user: Principal, db: Db):
+    key = str(asset_id)
+    asset = db.scalar(select(Asset).where(Asset.id == key, Asset.owner == user.id))
+    if not asset:
+        raise HTTPException(404, "文件不存在")
+    from .classroom_schema import lessons as lesson_table
+    from .workspace_schema import materials as material_table
+
+    db.execute(
+        lesson_table.update()
+        .where(lesson_table.c.owner == user.id, lesson_table.c.material_id == key)
+        .values(material_id=None)
+    )
+    db.execute(
+        material_table.delete().where(
+            material_table.c.owner == user.id, material_table.c.asset_id == key
+        )
+    )
+    db.delete(asset)
+    db.commit()
+    (store / key).unlink(missing_ok=True)
+    return Response(status_code=204)
 
 
 def binding(db, user):

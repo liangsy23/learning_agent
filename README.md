@@ -1,5 +1,7 @@
 # Learning Agent
 
+当前整合版本为 0.3.0，开发与服务器部署以本目录为准。线上入口为 https://learn.huangzhenghao.xyz，发布记录见 [preject_log.md](preject_log.md)。
+
 Android 和 Web 通过 Learning Backend 共用账号与文件。Backend 负责身份、授权、服务绑定和持久化。QwenPaw 负责执行 Agent 任务，DeepTutor 提供独立工作空间。本阶段可用笔记本创建和回读来验证 DeepTutor 连接。
 
 Android 支持课表通知、手动录音及上传。匹配到唯一在上课的课次时，录音停止后自动上传。临时录音先保存在本机，关联课次后上传。Web 支持 CSV 课表导入、单双周排课、课堂播放和分析。教师、上课地点和教学周可同步到 Android。[Phase 2 启动与验收记录](docs/phase2-classroom.md)
@@ -33,19 +35,19 @@ docker compose exec backend python -m learning.admin create-user alice
 
 PostgreSQL 16 保存用户、会话摘要、文件元数据和外部服务绑定，文件内容写入独立的 Docker 卷。Backend 启动时运行 Alembic 迁移。命名卷在 `docker compose stop` 和 `docker compose down` 后保留。备份时需同时保留数据库和文件卷。日志可用 `docker compose logs backend` 查看，客户端可用响应头 `X-Request-ID` 对应请求。
 
-## 将 Web 部署到 learn.lsyuan.bond
+## 将 Web 部署到 learn.huangzhenghao.xyz
 
 公网部署使用专属的 Cloudflare Tunnel，将 HTTPS 请求转发到项目内的 Nginx。运行 Compose 的主机需要持久化磁盘，并能向 Cloudflare 的 Tunnel 端点建立出站连接（TCP 或 UDP 7844）。数据库、Backend 和 Web 均通过容器网络通信。
 
-1. 在域名所属 Cloudflare 账户中检查 `learn.lsyuan.bond` 的 DNS 和现有绑定。确认主机名空闲后，为本项目创建独立的远程管理隧道。只配置该主机名，目标服务为 `http://web:8080`，末条回退规则为 `http_status:404`。
+1. 在域名所属 Cloudflare 账户中检查 `learn.huangzhenghao.xyz` 的 DNS 和现有绑定。确认主机名空闲后，为本项目创建独立的远程管理隧道。只配置该主机名，目标服务为 `http://web:8080`，末条回退规则为 `http_status:404`。
 2. 从密钥管理器向部署进程提供此隧道专用的 `LEARNING_TUNNEL_TOKEN`，并按上文准备数据库密码。Cloudflare 管理 API Token 只供配置 DNS 和隧道时使用。首次部署使用新项目卷；更新时沿用相同的 Compose 项目名和卷。
-3. 在主机运行以下命令。连接器变为 Healthy 后，为 `learn.lsyuan.bond` 新建启用代理的 CNAME，目标为该专属隧道的 `<UUID>.cfargotunnel.com`。若主机名已有记录或其他项目的绑定，先确认归属。
+3. 在主机运行以下命令。连接器变为 Healthy 后，为 `learn.huangzhenghao.xyz` 新建启用代理的 CNAME，目标为该专属隧道的 `<UUID>.cfargotunnel.com`。若主机名已有记录或其他项目的绑定，先确认归属。
 
    ```sh
    docker compose -p learning-agent-public -f compose.yaml -f deploy/cloudflare.compose.yaml up -d --build
    ```
 
-4. 公网检查应覆盖 HTTP 到 HTTPS 的跳转、证书有效性、首页及未登录访问 `/api/me` 返回 401。通过 Backend 管理命令创建验证账号，设置 `WEB_ORIGIN=https://learn.lsyuan.bond`，按[浏览器验证说明](docs/phase1-validation.md)执行登录、文件上传、下载和退出。
+4. 公网检查应覆盖 HTTP 到 HTTPS 的跳转、证书有效性、首页及未登录访问 `/api/me` 返回 401。通过 Backend 管理命令创建验证账号，设置 `WEB_ORIGIN=https://learn.huangzhenghao.xyz`，按[浏览器验证说明](docs/phase1-validation.md)执行登录、文件上传、下载和退出。
 
 Codex 临时演示的启动、备份和恢复步骤见[演示源站恢复说明](docs/demo-recovery.md)。
 

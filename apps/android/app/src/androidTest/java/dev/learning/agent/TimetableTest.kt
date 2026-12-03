@@ -22,6 +22,11 @@ class TimetableTest {
         val sync = hasText("课程") and isEnabled()
         screen.waitUntil(30000) { screen.onAllNodes(sync).fetchSemanticsNodes().isNotEmpty() }
         screen.onNode(sync).performSemanticsAction(SemanticsActions.OnClick)
+        screen.onNodeWithText("本周").assertExists()
+        val history = hasText("课程历史") and isEnabled()
+        screen.waitUntil(30000) { screen.onAllNodes(history).fetchSemanticsNodes().isNotEmpty() }
+        screen.onNode(history).performSemanticsAction(SemanticsActions.OnClick)
+        screen.onNodeWithText("实验课 · 2027春").performSemanticsAction(SemanticsActions.OnClick)
         val details =
             hasText("第 2 教学周（双周）", substring = true) and
                 hasText("教师 周老师", substring = true) and

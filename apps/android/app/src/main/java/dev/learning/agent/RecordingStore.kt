@@ -19,6 +19,7 @@ internal data class LocalRecording(
     val size: Long = 0,
     val message: String? = null,
     val createdAt: Long,
+    val marksMs: List<Long> = emptyList(),
 )
 
 internal class RecordingStore(private val directory: File) {
@@ -42,6 +43,8 @@ internal class RecordingStore(private val directory: File) {
 
     private fun read(id: String): LocalRecording? = runCatching {
         val json = JSONObject(String(metadata(id).readFully(), Charsets.UTF_8))
+        val rawMarks = json.optJSONArray("marksMs")
+        val marks = if (rawMarks == null) emptyList() else List(rawMarks.length()) { rawMarks.optLong(it) }
         LocalRecording(
             id = id,
             lessonId = json.optString("lesson").takeIf(String::isNotEmpty),
@@ -51,6 +54,7 @@ internal class RecordingStore(private val directory: File) {
             size = json.optLong("size"),
             message = json.optString("message").takeIf(String::isNotEmpty),
             createdAt = json.getLong("createdAt"),
+            marksMs = marks,
         )
     }.getOrNull()
 
@@ -58,6 +62,7 @@ internal class RecordingStore(private val directory: File) {
         val meta = metadata(row.id)
         val out = meta.startWrite()
         try {
+            val marksArray = org.json.JSONArray().apply { row.marksMs.forEach { put(it) } }
             val json = JSONObject()
                 .put("lesson", row.lessonId)
                 .put("course", row.course)
@@ -66,6 +71,7 @@ internal class RecordingStore(private val directory: File) {
                 .put("size", row.size)
                 .put("message", row.message)
                 .put("createdAt", row.createdAt)
+                .put("marksMs", marksArray)
             out.write(json.toString().toByteArray(Charsets.UTF_8))
             meta.finishWrite(out)
         } catch (e: Exception) {
@@ -73,6 +79,13 @@ internal class RecordingStore(private val directory: File) {
             throw e
         }
         updated()
+    }
+
+    fun addMark(id: String, offsetMs: Long): Int = synchronized(lock) {
+        val existing = read(id) ?: return 0
+        val updatedMarks = (existing.marksMs + offsetMs.coerceAtLeast(0L)).distinct().take(64)
+        save(existing.copy(marksMs = updatedMarks))
+        updatedMarks.size
     }
 
     fun audio() = directory.listFiles { file -> file.isFile && file.extension == "wav" }

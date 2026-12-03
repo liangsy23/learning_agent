@@ -35,6 +35,14 @@ class Asset(Base):
     owner: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
     name: Mapped[str] = mapped_column(String(240))
     size: Mapped[int]
+    course_id: Mapped[str | None] = mapped_column(
+        ForeignKey("courses.id", name="fk_assets_course", ondelete="SET NULL")
+    )
+    lesson_id: Mapped[str | None] = mapped_column(
+        ForeignKey(
+            "lessons.id", name="fk_assets_lesson", ondelete="SET NULL", use_alter=True
+        )
+    )
 
 
 class Binding(Base):

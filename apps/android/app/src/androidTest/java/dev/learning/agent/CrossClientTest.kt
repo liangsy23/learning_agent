@@ -36,7 +36,7 @@ class CrossClientTest {
         screen.waitUntil(timeoutMillis = 120_000) {
             screen.onAllNodes(hasText(expected, substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
-        screen.onNodeWithText("我的文件 · $name").assertExists()
+        screen.onNodeWithText("课程资料").assertExists()
         screen.onNodeWithContentDescription("更多").performSemanticsAction(SemanticsActions.OnClick)
         screen.onNodeWithText("设置").performSemanticsAction(SemanticsActions.OnClick)
         screen.onNodeWithText("退出").performSemanticsAction(SemanticsActions.OnClick)

@@ -10,7 +10,8 @@ from pathlib import Path
 import httpx
 from sqlalchemy import select
 
-from .classroom_schema import lessons, recordings
+from .classroom import apply_millisecond_marks
+from .classroom_schema import lessons, personal_evidence, recordings
 from .db import Asset, sessions
 from .speech import transcribe
 
@@ -47,18 +48,9 @@ def material_pages(asset):
     return {}
 
 
-def analyze(segments, asset, chapter):
-    pages = material_pages(asset)
-    # Keep bounded prompts for full-length classes. A source index is local to each batch.
-    evidence = []
-    with httpx.Client(timeout=90) as client:
-        for start in range(0, len(segments), 60):
-            batch = segments[start : start + 60]
-            prompt = {
-                "transcript": [s["text"] for s in batch],
-                "pages": pages,
-                "chapter_hint": chapter,
-            }
+def analyze_batch(client, prompt):
+    for attempt in range(1, 4):
+        try:
             r = client.post(
                 "https://api.deepseek.com/chat/completions",
                 headers={"Authorization": "Bearer " + os.environ["CLASS_MODEL_KEY"]},
@@ -80,7 +72,29 @@ def analyze(segments, asset, chapter):
                 },
             )
             r.raise_for_status()
-            answer = json.loads(r.json()["choices"][0]["message"]["content"])
+            return json.loads(r.json()["choices"][0]["message"]["content"])
+        except (httpx.RequestError, httpx.HTTPStatusError) as exc:
+            status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+            if attempt == 3 or (status is not None and status not in (408, 429) and status < 500):
+                raise
+            log.warning(
+                "classroom analysis attempt=%d error=%s status=%s",
+                attempt, type(exc).__name__, status,
+            )
+            time.sleep(attempt)
+
+
+def analyze(segments, asset, chapter):
+    pages = material_pages(asset)
+    # Keep bounded prompts for full-length classes. A source index is local to each batch.
+    evidence = []
+    with httpx.Client(timeout=90) as client:
+        for start in range(0, len(segments), 60):
+            batch = segments[start : start + 60]
+            answer = analyze_batch(
+                client, {"transcript": [s["text"] for s in batch],
+                         "pages": pages, "chapter_hint": chapter}
+            )
             for item in answer["items"]:
                 i = item["segment"]
                 if (
@@ -114,7 +128,10 @@ def work_once():
         row = (
             db.execute(
                 select(recordings)
-                .where(recordings.c.status.in_(["queued", "transcribed"]))
+                .where(
+                    recordings.c.status.in_(["saved", "queued", "transcribed"]),
+                    recordings.c.received == recordings.c.size,
+                )
                 .order_by(recordings.c.id)
                 .with_for_update(skip_locked=True)
                 .limit(1)
@@ -128,6 +145,23 @@ def work_once():
         try:
             if row.segments is None:
                 segments = asyncio.run(transcribe(root / "recordings" / row.id))
+                pending = list(
+                    db.scalars(
+                        select(personal_evidence.c.segment).where(
+                            personal_evidence.c.owner == row.owner,
+                            personal_evidence.c.recording_id == row.id,
+                            personal_evidence.c.kind == "pending_ms",
+                        )
+                    )
+                )
+                if pending:
+                    apply_millisecond_marks(db, row.owner, row.id, segments, pending)
+                    db.execute(
+                        personal_evidence.delete().where(
+                            personal_evidence.c.recording_id == row.id,
+                            personal_evidence.c.kind == "pending_ms",
+                        )
+                    )
                 values = {"segments": segments, "status": "transcribed"}
             else:
                 lesson = (

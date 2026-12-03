@@ -1,0 +1,270 @@
+package dev.learning.agent
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import org.json.JSONObject
+
+internal data class FileAssignment(val courseId: String? = null, val lessonId: String? = null)
+
+internal data class CourseChoice(val id: String, val name: String, val term: String?) {
+    val label get() = if (term.isNullOrBlank()) name else "$name · $term"
+}
+
+internal fun JSONObject.optionalText(name: String): String? =
+    if (isNull(name)) null else optString(name).takeIf { it.isNotBlank() }
+
+internal fun courseChoices(lessons: List<JSONObject>, files: List<Asset>): List<CourseChoice> =
+    (lessons.mapNotNull { row ->
+        val id = row.optionalText("course_id") ?: return@mapNotNull null
+        val name = row.optionalText("course") ?: return@mapNotNull null
+        CourseChoice(id, name, row.optionalText("term"))
+    } + files.mapNotNull { file ->
+        val id = file.courseId ?: return@mapNotNull null
+        val name = file.course ?: return@mapNotNull null
+        CourseChoice(id, name, file.term)
+    }).distinctBy { it.id }.sortedWith(compareBy<CourseChoice> { it.name }.thenBy { it.term })
+
+private const val NO_COURSE = "unassigned"
+private val supportedPreview = setOf("pdf", "ppt", "pptx", "txt", "md")
+private val lessonDate = DateTimeFormatter.ofPattern("M月d日 HH:mm", Locale.SIMPLIFIED_CHINESE)
+
+@Composable
+internal fun CourseFiles(
+    client: Client,
+    initial: FileAssignment,
+    openWorkspace: (JSONObject) -> Unit,
+    download: (Asset) -> Unit,
+) {
+    val context = LocalContext.current
+    val courses = courseChoices(client.timetable, client.files)
+    var filter by rememberSaveable(initial.courseId, initial.lessonId) { mutableStateOf(initial.courseId) }
+    var pendingCourse by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingLesson by rememberSaveable { mutableStateOf<String?>(null) }
+    var assigning by rememberSaveable { mutableStateOf<String?>(null) }
+    var chooseUpload by rememberSaveable { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            client.upload(context.contentResolver, uris, FileAssignment(pendingCourse, pendingLesson))
+        }
+    }
+    fun pick(target: FileAssignment) {
+        pendingCourse = target.courseId
+        pendingLesson = target.lessonId
+        picker.launch(arrayOf("*/*"))
+    }
+    val currentCourse = courses.find { it.id == filter }
+    val currentLesson = initial.lessonId.takeIf { filter != null && filter == initial.courseId }
+    val visible = client.files.filter { asset ->
+        when (filter) {
+            null -> true
+            NO_COURSE -> asset.courseId == null
+            else -> asset.courseId == filter
+        }
+    }
+    val grouped = visible.groupBy { it.courseId }.entries.sortedWith(
+        compareBy<Map.Entry<String?, List<Asset>>> { it.key == null }
+            .thenBy { entry -> entry.value.firstOrNull()?.course.orEmpty() },
+    )
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("课程资料", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick = client::loadFiles, enabled = !client.filesBusy) { Text("刷新") }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    CourseMenu(
+                        currentCourse?.label ?: if (filter == NO_COURSE) "未归类" else "全部课程",
+                        courses,
+                        listOf("全部课程" to null, "未归类" to NO_COURSE),
+                    ) { filter = it }
+                }
+                Button(
+                    onClick = {
+                        when {
+                            currentLesson != null -> pick(FileAssignment(currentCourse?.id, currentLesson))
+                            filter == NO_COURSE || courses.isEmpty() -> pick(FileAssignment())
+                            else -> chooseUpload = true
+                        }
+                    },
+                    enabled = !client.timetableBusy || courses.isNotEmpty(),
+                ) { Text("添加资料") }
+            }
+            if (currentLesson != null) {
+                client.timetable.find { it.optString("id") == currentLesson }?.let { row ->
+                    Text("添加资料到 ${lessonLabel(row)} 的课次", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            if (client.filesBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (client.filesNotice.isNotBlank()) Text(
+                client.filesNotice,
+                color = if (client.filesError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        items(client.fileUploads, key = { "upload:${it.id}" }) { upload ->
+            OutlinedCard(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(upload.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val message = when (upload.state) {
+                            FileUploadState.QUEUED -> "等待上传"
+                            FileUploadState.UPLOADING -> "正在上传"
+                            FileUploadState.FAILED -> upload.error ?: "上传失败"
+                        }
+                        Text(message, style = MaterialTheme.typography.bodySmall, color =
+                            if (upload.state == FileUploadState.FAILED) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (upload.state == FileUploadState.UPLOADING) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
+                    }
+                    if (upload.state == FileUploadState.FAILED) {
+                        TextButton(onClick = { client.retryFile(context.contentResolver, upload.id) }) { Text("重试") }
+                        TextButton(onClick = { client.dismissFileUpload(upload.id) }) { Text("移除") }
+                    }
+                }
+            }
+        }
+        if (client.filesLoaded && visible.isEmpty() && !client.filesBusy && client.fileUploads.isEmpty()) {
+            item {
+                Text("这里还没有资料。", Modifier.padding(vertical = 15.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        grouped.forEach { (courseId, files) ->
+            item(key = "file-group:$courseId") {
+                val label = courses.find { it.id == courseId }?.label ?: "未归类"
+                Text(label, Modifier.padding(top = 7.dp), style = MaterialTheme.typography.titleMedium)
+            }
+            items(files.sortedBy { it.name }, key = { "asset:${it.id}" }) { file ->
+                val kind = file.name.substringAfterLast('.', "").lowercase()
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 9.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
+                            Text(kind.uppercase().take(5).ifBlank { "文件" }, Modifier.padding(7.dp), style = MaterialTheme.typography.labelSmall)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            val date = client.timetable.find { it.optString("id") == file.lessonId }?.let(::lessonLabel)
+                            Text(listOfNotNull(formatSize(file.size), date).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Row(Modifier.padding(horizontal = 5.dp)) {
+                        if (kind in supportedPreview) {
+                            TextButton(onClick = {
+                                val source = JSONObject().put("asset_id", file.id).put("page", 1)
+                                file.lessonId?.let { source.put("lesson_id", it) }
+                                openWorkspace(source)
+                            }) { Text("打开") }
+                        }
+                        TextButton(onClick = { download(file) }, enabled = !client.filesBusy) { Text("保存") }
+                        TextButton(onClick = { assigning = file.id }, enabled = !client.filesBusy) { Text("归类") }
+                    }
+                }
+            }
+        }
+    }
+
+    if (chooseUpload) AssignmentDialog("添加资料", "选择文件", FileAssignment(currentCourse?.id), courses, client.timetable,
+        close = { chooseUpload = false }, confirm = { assignment ->
+            chooseUpload = false
+            pick(assignment)
+        })
+    client.files.find { it.id == assigning }?.let { file ->
+        AssignmentDialog("归类资料", "保存归属", FileAssignment(file.courseId, file.lessonId), courses, client.timetable,
+            close = { assigning = null }, confirm = { assignment ->
+                assigning = null
+                client.assignFile(file.id, assignment)
+            })
+    }
+}
+
+@Composable
+private fun CourseMenu(
+    label: String,
+    choices: List<CourseChoice>,
+    extra: List<Pair<String, String?>>,
+    onSelect: (String?) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            (extra + choices.map { it.label to it.id }).forEach { (title, id) ->
+                DropdownMenuItem(text = { Text(title) }, onClick = { open = false; onSelect(id) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun AssignmentDialog(
+    title: String,
+    action: String,
+    initial: FileAssignment,
+    courses: List<CourseChoice>,
+    lessons: List<JSONObject>,
+    close: () -> Unit,
+    confirm: (FileAssignment) -> Unit,
+) {
+    var course by rememberSaveable(initial.courseId) { mutableStateOf(initial.courseId) }
+    var lesson by rememberSaveable(initial.lessonId) { mutableStateOf(initial.lessonId) }
+    var showLessons by remember { mutableStateOf(false) }
+    val matching = if (course == null) emptyList() else lessons.filter { it.optString("course_id") == course }
+        .sortedByDescending { it.optLong("starts") }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("课程", style = MaterialTheme.typography.labelMedium)
+                CourseMenu(courses.find { it.id == course }?.label ?: "未归类", courses, listOf("未归类" to null)) {
+                    if (it != course) lesson = null
+                    course = it
+                }
+                if (course != null && matching.isNotEmpty()) {
+                    Text("课次（可选）", style = MaterialTheme.typography.labelMedium)
+                    Box {
+                        OutlinedButton(onClick = { showLessons = true }) {
+                            Text(matching.find { it.optString("id") == lesson }?.let(::lessonLabel) ?: "整门课")
+                        }
+                        DropdownMenu(expanded = showLessons, onDismissRequest = { showLessons = false }, modifier = Modifier.heightIn(max = 300.dp)) {
+                            DropdownMenuItem(text = { Text("整门课") }, onClick = { lesson = null; showLessons = false })
+                            matching.forEach { row ->
+                                DropdownMenuItem(text = { Text(lessonLabel(row)) }, onClick = {
+                                    lesson = row.optString("id")
+                                    showLessons = false
+                                })
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { Button(onClick = { confirm(FileAssignment(course, lesson)) }) { Text(action) } },
+        dismissButton = { TextButton(onClick = close) { Text("取消") } },
+    )
+}
+
+private fun lessonLabel(row: JSONObject): String = Instant.ofEpochSecond(row.optLong("starts"))
+    .atZone(ZoneId.systemDefault()).format(lessonDate)

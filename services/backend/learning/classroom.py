@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import case, select, update
 from sqlalchemy.exc import IntegrityError
 
 from .advice_policy import invalidate, lock_owner
@@ -177,6 +177,45 @@ class AudioMeta(BaseModel):
     lesson_id: UUID
     size: int = Field(gt=44, le=512 * 1024 * 1024)
     sha256: str = Field(pattern="^[0-9a-f]{64}$")
+    marks_ms: list[int] = Field(default_factory=list, max_length=64)
+
+
+def segment_for_ms(segments: list[dict], offset_ms: int) -> int | None:
+    if not segments:
+        return None
+    target = max(0, offset_ms)
+    for idx, seg in enumerate(segments):
+        if seg["start_ms"] <= target <= seg["end_ms"]:
+            return idx
+    return min(
+        range(len(segments)),
+        key=lambda idx: abs(segments[idx]["start_ms"] - target),
+    )
+
+
+def apply_millisecond_marks(db, owner: str, recording_id: str, segments, marks_ms: list[int]):
+    for raw_ms in marks_ms[:64]:
+        ms = max(0, min(int(raw_ms), 24 * 3600 * 1000))
+        if segments:
+            seg_idx = segment_for_ms(segments, ms)
+            if seg_idx is not None:
+                named(
+                    db,
+                    personal_evidence,
+                    owner=owner,
+                    recording_id=recording_id,
+                    segment=seg_idx,
+                    kind="student_question",
+                )
+        else:
+            named(
+                db,
+                personal_evidence,
+                owner=owner,
+                recording_id=recording_id,
+                segment=ms,
+                kind="pending_ms",
+            )
 
 
 @router.put("/recordings/{key}")
@@ -197,9 +236,12 @@ def begin(key: UUID, body: AudioMeta, user: Principal, db: Db):
         db.commit()
     except IntegrityError:
         db.rollback()
-    row = owned(db, recordings, key, user.id)
+    row = owned(db, recordings, key, user.id, True)
     if any(row[k] != v for k, v in values.items()):
         raise HTTPException(409, "录音元数据冲突")
+    if body.marks_ms:
+        apply_millisecond_marks(db, user.id, row.id, row.segments, body.marks_ms)
+        db.commit()
     return {"received": row.received, "status": row.status}
 
 
@@ -236,7 +278,7 @@ async def append(
                 )
                 db.commit()
                 raise HTTPException(422, "校验失败，请重新上传")
-        status = "saved"
+        status = "queued"
     db.execute(
         update(recordings)
         .where(recordings.c.id == str(key))
@@ -248,12 +290,27 @@ async def append(
 
 @router.get("/recordings")
 def summaries(user: Principal, db: Db):
-    return [
+    rows = [
         dict(row)
         for row in db.execute(
             select(recordings).where(recordings.c.owner == user.id)
         ).mappings()
     ]
+    if not rows:
+        return rows
+    pending_by_rec: dict[str, list[int]] = {r["id"]: [] for r in rows}
+    for rec_id, ms in db.execute(
+        select(personal_evidence.c.recording_id, personal_evidence.c.segment).where(
+            personal_evidence.c.owner == user.id,
+            personal_evidence.c.kind == "pending_ms",
+            personal_evidence.c.recording_id.in_(pending_by_rec),
+        )
+    ):
+        pending_by_rec[rec_id].append(ms)
+    for r in rows:
+        if pending_by_rec.get(r["id"]):
+            r["pending_marks_ms"] = sorted(pending_by_rec[r["id"]])
+    return rows
 
 
 @router.get("/recordings/{key}/audio")
@@ -266,16 +323,36 @@ def playback(key: UUID, user: Principal, db: Db):
 
 @router.post("/recordings/{key}/process")
 def process(key: UUID, user: Principal, db: Db):
-    row = owned(db, recordings, key, user.id, True)
+    row = owned(db, recordings, key, user.id)
+    if row.status in ("queued", "transcribed", "ready"):
+        return {"status": row.status}
     if row.status not in ("saved", "failed"):
         raise HTTPException(409, "当前状态无法提交处理")
-    db.execute(
+    status = db.scalar(
         update(recordings)
         .where(recordings.c.id == row.id)
-        .values(status="queued", error=None)
+        .where(recordings.c.status.in_(("saved", "failed")))
+        .values(
+            status=case((recordings.c.segments.is_(None), "queued"), else_="transcribed"),
+            error=None,
+        )
+        .returning(recordings.c.status)
     )
     db.commit()
-    return {"status": "queued"}
+    return {"status": status or owned(db, recordings, key, user.id).status}
+
+
+class TimeMark(BaseModel):
+    offset_ms: int = Field(ge=0, le=24 * 3600 * 1000)
+
+
+@router.post("/recordings/{key}/marks", status_code=201)
+def mark_millisecond(key: UUID, body: TimeMark, user: Principal, db: Db):
+    row = owned(db, recordings, key, user.id, True)
+    apply_millisecond_marks(db, user.id, row.id, row.segments, [body.offset_ms])
+    db.commit()
+    resolved = segment_for_ms(row.segments or [], body.offset_ms)
+    return {"recording_id": row.id, "offset_ms": body.offset_ms, "segment": resolved}
 
 
 @router.put("/recordings/{key}/questions/{segment}")
@@ -295,11 +372,28 @@ def mark_question(key: UUID, segment: int, user: Principal, db: Db):
     return {"id": key}
 
 
+@router.delete("/recordings/{key}/questions/{segment}", status_code=204)
+def unmark_question(key: UUID, segment: int, user: Principal, db: Db):
+    row = owned(db, recordings, key, user.id, True)
+    db.execute(
+        personal_evidence.delete().where(
+            personal_evidence.c.owner == user.id,
+            personal_evidence.c.recording_id == row.id,
+            personal_evidence.c.segment == segment,
+            personal_evidence.c.kind == "student_question",
+        )
+    )
+    db.commit()
+
+
 @router.get("/questions")
 def questions(user: Principal, db: Db):
     return [
         dict(row)
         for row in db.execute(
-            select(personal_evidence).where(personal_evidence.c.owner == user.id)
+            select(personal_evidence).where(
+                personal_evidence.c.owner == user.id,
+                personal_evidence.c.kind == "student_question",
+            )
         ).mappings()
     ]

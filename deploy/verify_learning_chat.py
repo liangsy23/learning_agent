@@ -314,7 +314,8 @@ def verify(origin, web=None, device=None, android_origin=None):
         assert events[-1].get("message", {}).get("text") == provider.answer, [
             e["event"] for e in events
         ]
-        assert any(e["event"] == "delta" for e in events)
+        assert any(e["event"] == "status" and e["phase"] == "answering" for e in events)
+        assert all(e["event"] in {"status", "done"} for e in events)
         assert not (
             {"execute_shell_command", "read_file", "write_file"} & provider.tools
         )
