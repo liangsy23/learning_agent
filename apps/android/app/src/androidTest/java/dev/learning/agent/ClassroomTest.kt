@@ -51,6 +51,12 @@ class ClassroomTest {
         val ctx = inst.targetContext
         val c = Classes(ctx)
         val origin = args.getString("origin")!!
+        val name = args.getString("account")!!
+        c.rememberedSession()?.let { session ->
+            check(session.origin == origin.trimEnd('/') && session.account == name) {
+                "Use an isolated test profile; the existing personal session is preserved."
+            }
+        }
         val http = OkHttpClient()
         var token = ""
         fun api(path: String, payload: JSONObject? = null): String {
@@ -63,7 +69,6 @@ class ClassroomTest {
                 it.body!!.string()
             }
         }
-        val name = args.getString("account")!!
         token =
             JSONObject(
                     api(
@@ -116,7 +121,10 @@ class ClassroomTest {
             .send()
         await(120000) {
             val rows = JSONArray(api("classroom/recordings"))
-            (0 until rows.length()).any { rows.getJSONObject(it).getString("status") == "saved" }
+            (0 until rows.length()).any {
+                val row = rows.getJSONObject(it)
+                row.getLong("received") == row.getLong("size")
+            }
         }
         inst.uiAutomation.executeShellCommand("input keyevent 224").close()
         c.logout()

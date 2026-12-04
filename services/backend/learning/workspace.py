@@ -3,6 +3,7 @@
 import hashlib
 import os
 import re
+import time
 from pathlib import Path
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
@@ -16,7 +17,8 @@ from .auth import Db, Principal
 from .classroom_schema import courses, lessons, recordings
 from .db import Asset, Binding
 from .learning_tools import runtime_owner
-from .workspace_schema import materials, notes
+from .workspace_schema import activities, materials, notes
+from .desktop_schema import note_revisions
 
 router = APIRouter(prefix="/api/workspace")
 tools = APIRouter(prefix="/internal/runtime/workspace")
@@ -44,6 +46,7 @@ def upstream(method, url, **kwargs):
 
 class Source(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    course_id: UUID | None = None
     recording_id: UUID | None = None
     segment: int = Field(default=0, ge=0)
     asset_id: UUID | None = None
@@ -218,6 +221,11 @@ def tool_annotation(body: Annotation, request: Request, db: Db):
 
 def resolve(db, owner, source):
     info = {}
+    if source.course_id:
+        course = db.execute(select(courses).where(courses.c.id == str(source.course_id), courses.c.owner == owner)).mappings().first()
+        if not course:
+            raise HTTPException(404, "课程不存在")
+        info.update(course_id=course.id, course=course.name)
     if source.recording_id:
         row = (
             db.execute(
@@ -316,6 +324,7 @@ class NoteText(BaseModel):
 class NewNote(NoteText):
     id: UUID
     source: Source = Field(default_factory=Source)
+    activity_id: UUID | None = None
 
 
 class EditNote(NoteText):
@@ -385,6 +394,13 @@ def create(body: NewNote, user: Principal, db: Db):
     if existing:
         return initialize(db, user.id, key, body)
     source = resolve(db, user.id, body.source)
+    if body.activity_id:
+        activity = db.execute(select(activities.c.id).where(
+            activities.c.id == str(body.activity_id), activities.c.owner == user.id
+        )).first()
+        if not activity:
+            raise HTTPException(404, "学习成果不存在")
+        source["activity_id"] = activity.id
     # Recover an upstream creation if the API stopped before committing its mapping.
     marker = "learning-agent/" + key
     docs = upstream("GET", origin + "/api/documents")["documents"]
@@ -421,6 +437,17 @@ def get_note(key: UUID, user: Principal, db: Db):
 
 def edit(db, owner, key, body):
     row = lookup(db, owner, key)
+    db.execute(select(notes.c.id).where(notes.c.id == row.id).with_for_update())
+    previous = upstream("GET", document_url(row))
+    if previous["revision"] != body.revision:
+        raise HTTPException(409, "另一端已修改，草稿已保留，请先读取最新版本")
+    if not db.scalar(select(note_revisions.c.id).where(
+        note_revisions.c.note_id == row.id, note_revisions.c.revision == previous["revision"]
+    )):
+        db.execute(note_revisions.insert().values(
+            id=str(uuid4()), owner=owner, note_id=row.id, revision=previous["revision"],
+            title=previous["title"], content=previous["content"], created=time.time_ns() // 1000000,
+        ))
     doc = upstream(
         "PUT",
         document_url(row),
@@ -430,12 +457,70 @@ def edit(db, owner, key, body):
             "expected_revision": body.revision,
         },
     )
+    db.commit()
     return project(row, doc)
 
 
 @router.put("/notes/{key}")
 def edit_note(key: UUID, body: EditNote, user: Principal, db: Db):
     return edit(db, user.id, key, body)
+
+
+@router.get("/notes/{key}/history")
+def note_history(key: UUID, user: Principal, db: Db):
+    row = lookup(db, user.id, key)
+    return [dict(r) for r in db.execute(
+        select(note_revisions.c.revision, note_revisions.c.title, note_revisions.c.created)
+        .where(note_revisions.c.note_id == row.id, note_revisions.c.owner == user.id)
+        .order_by(note_revisions.c.revision.desc())
+    ).mappings()]
+
+
+@router.get("/notes/{key}/history/{revision}")
+def historical_note(key: UUID, revision: int, user: Principal, db: Db):
+    row = lookup(db, user.id, key)
+    result = db.execute(select(note_revisions).where(
+        note_revisions.c.note_id == row.id, note_revisions.c.owner == user.id,
+        note_revisions.c.revision == revision,
+    )).mappings().first()
+    if not result:
+        raise HTTPException(404, "历史版本不存在")
+    return {k: result[k] for k in ("revision", "title", "content", "created")}
+
+
+class RestoreNote(BaseModel):
+    revision: int = Field(ge=0)
+    expected_revision: int = Field(ge=0)
+
+
+@router.post("/notes/{key}/restore")
+def restore_note(key: UUID, body: RestoreNote, user: Principal, db: Db):
+    old = historical_note(key, body.revision, user, db)
+    return edit(db, user.id, key, EditNote(
+        revision=body.expected_revision, title=old["title"], content=old["content"],
+    ))
+
+
+class NoteAssignment(BaseModel):
+    course_id: UUID | None = None
+
+
+@router.patch("/notes/{key}/assignment")
+def assign_note(key: UUID, body: NoteAssignment, user: Principal, db: Db):
+    row = lookup(db, user.id, key)
+    source = dict(row.source)
+    if body.course_id:
+        c = db.execute(select(courses).where(courses.c.id == str(body.course_id),
+                                            courses.c.owner == user.id)).mappings().first()
+        if not c:
+            raise HTTPException(404, "课程不存在")
+        source.update(course_id=c.id, course=c.name)
+    else:
+        source.pop("course_id", None)
+        source.pop("course", None)
+    db.execute(notes.update().where(notes.c.id == row.id).values(source=source))
+    db.commit()
+    return {"id": row.id, "source": source}
 
 
 @router.delete("/notes/{key}", status_code=204)

@@ -4,17 +4,28 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val mathAssets = tasks.register<Sync>("prepareMathAssets") {
+    from("../../web/node_modules/katex/dist") {
+        include("katex.min.js", "katex.min.css", "fonts/*.woff2", "fonts/*.woff", "fonts/*.ttf")
+    }
+    from("../../web/node_modules/katex/LICENSE")
+    into(layout.buildDirectory.dir("generated/mathAssets/math"))
+}
+tasks.configureEach { if (name.startsWith("merge") && name.endsWith("Assets")) dependsOn(mathAssets) }
+
 android {
     namespace = "dev.learning.agent"
     compileSdk = 35
     defaultConfig {
-        applicationId = "dev.learning.agent"
+        applicationId = "dev.learning.agent.lan"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 9
+        versionName = "0.5.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    sourceSets.getByName("main").assets.srcDir("../../../shared")
+    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/mathAssets"))
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

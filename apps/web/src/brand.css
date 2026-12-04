@@ -1,0 +1,8 @@
+.alan-brand{display:inline-flex;align-items:center;gap:9px;color:inherit;line-height:1.2;white-space:nowrap}
+.alan-brand img{width:32px;height:32px;display:block;object-fit:cover;border-radius:10px;flex-shrink:0}
+.assistant-head .alan-brand{font-size:inherit;font-weight:inherit}
+.assistant-head .alan-brand img{width:28px;height:28px;border-radius:50%}
+.login .app-brand .alan-brand img{width:56px;height:56px;border-radius:16px}
+.login-screen{background:#f7f9fc;--forest:#2864d7;--forest-hover:#2158bf}
+.login-screen .login{background:#fff;border-color:#e9edf3;box-shadow:0 12px 45px #26354d0a}
+.login-screen .login h1{color:#252b34}

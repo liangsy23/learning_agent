@@ -1,12 +1,14 @@
-# Learning Agent
+# 阿蓝 · Learning Agent
+
+当前 Web 版本为 0.6.2，后端为 0.6.0，Android 为 0.5.4，开发与服务器部署以本目录为准。产品名为阿蓝，品牌素材见 [品牌说明](docs/brand/README.md)。线上入口为 https://learn.huangzhenghao.xyz，发布记录见 [preject_log.md](preject_log.md)。电脑端功能及边界见 [桌面工作空间](docs/desktop-workspace.md)。
 
 Android 和 Web 通过 Learning Backend 共用账号与文件。Backend 负责身份、授权、服务绑定和持久化。QwenPaw 负责执行 Agent 任务，DeepTutor 提供独立工作空间。本阶段可用笔记本创建和回读来验证 DeepTutor 连接。
 
 Android 支持课表通知、手动录音及上传。匹配到唯一在上课的课次时，录音停止后自动上传。临时录音先保存在本机，关联课次后上传。Web 支持 CSV 课表导入、单双周排课、课堂播放和分析。教师、上课地点和教学周可同步到 Android。[Phase 2 启动与验收记录](docs/phase2-classroom.md)
 
-Web 和 Android 提供「学习助手」入口，支持接续同一段对话并查阅课堂出处。[Phase 3 配置与验证](docs/phase3-assistant.md)
+Web 和 Android 提供「学习助手」入口，支持流式回复和接续同一段对话，按需查阅本人课堂与学习资料。[Phase 3 配置与验证](docs/phase3-assistant.md)
 
-登录后可在「学习建议」查看基于本人课堂证据的课前预习和课后巩固建议，并设置免打扰时段及提醒频率。[Phase 4 启动与验证](docs/phase4-proactive.md)
+登录后可在「跟进」创建、暂停和完成定时事项，在更多菜单设置提醒偏好；课堂建议保留为次级入口，并设置免打扰时段及提醒频率。[Phase 4 启动与验证](docs/phase4-proactive.md)
 
 个人工作空间可以从课堂建议定位到录音和课件，跨端编辑笔记与批注，并开展基于出处的练习、讨论和知识梳理。[Phase 5 部署与验证](docs/phase5-workspace.md)
 
@@ -33,19 +35,19 @@ docker compose exec backend python -m learning.admin create-user alice
 
 PostgreSQL 16 保存用户、会话摘要、文件元数据和外部服务绑定，文件内容写入独立的 Docker 卷。Backend 启动时运行 Alembic 迁移。命名卷在 `docker compose stop` 和 `docker compose down` 后保留。备份时需同时保留数据库和文件卷。日志可用 `docker compose logs backend` 查看，客户端可用响应头 `X-Request-ID` 对应请求。
 
-## 将 Web 部署到 learn.lsyuan.bond
+## 将 Web 部署到 learn.huangzhenghao.xyz
 
 公网部署使用专属的 Cloudflare Tunnel，将 HTTPS 请求转发到项目内的 Nginx。运行 Compose 的主机需要持久化磁盘，并能向 Cloudflare 的 Tunnel 端点建立出站连接（TCP 或 UDP 7844）。数据库、Backend 和 Web 均通过容器网络通信。
 
-1. 在域名所属 Cloudflare 账户中检查 `learn.lsyuan.bond` 的 DNS 和现有绑定。确认主机名空闲后，为本项目创建独立的远程管理隧道。只配置该主机名，目标服务为 `http://web:8080`，末条回退规则为 `http_status:404`。
+1. 在域名所属 Cloudflare 账户中检查 `learn.huangzhenghao.xyz` 的 DNS 和现有绑定。确认主机名空闲后，为本项目创建独立的远程管理隧道。只配置该主机名，目标服务为 `http://web:8080`，末条回退规则为 `http_status:404`。
 2. 从密钥管理器向部署进程提供此隧道专用的 `LEARNING_TUNNEL_TOKEN`，并按上文准备数据库密码。Cloudflare 管理 API Token 只供配置 DNS 和隧道时使用。首次部署使用新项目卷；更新时沿用相同的 Compose 项目名和卷。
-3. 在主机运行以下命令。连接器变为 Healthy 后，为 `learn.lsyuan.bond` 新建启用代理的 CNAME，目标为该专属隧道的 `<UUID>.cfargotunnel.com`。若主机名已有记录或其他项目的绑定，先确认归属。
+3. 在主机运行以下命令。连接器变为 Healthy 后，为 `learn.huangzhenghao.xyz` 新建启用代理的 CNAME，目标为该专属隧道的 `<UUID>.cfargotunnel.com`。若主机名已有记录或其他项目的绑定，先确认归属。
 
    ```sh
    docker compose -p learning-agent-public -f compose.yaml -f deploy/cloudflare.compose.yaml up -d --build
    ```
 
-4. 公网检查应覆盖 HTTP 到 HTTPS 的跳转、证书有效性、首页及未登录访问 `/api/me` 返回 401。通过 Backend 管理命令创建验证账号，设置 `WEB_ORIGIN=https://learn.lsyuan.bond`，按[浏览器验证说明](docs/phase1-validation.md)执行登录、文件上传、下载和退出。
+4. 公网检查应覆盖 HTTP 到 HTTPS 的跳转、证书有效性、首页及未登录访问 `/api/me` 返回 401。通过 Backend 管理命令创建验证账号，设置 `WEB_ORIGIN=https://learn.huangzhenghao.xyz`，按[浏览器验证说明](docs/phase1-validation.md)执行登录、文件上传、下载和退出。
 
 Codex 临时演示的启动、备份和恢复步骤见[演示源站恢复说明](docs/demo-recovery.md)。
 
@@ -57,10 +59,10 @@ Codex 临时演示的启动、备份和恢复步骤见[演示源站恢复说明]
 cd apps/android
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n dev.learning.agent/.MainActivity
+adb shell am start -n dev.learning.agent.lan/dev.learning.agent.MainActivity
 ```
 
-Android 模拟器默认 Backend 地址是 `http://10.0.2.2:8010`。模拟器没有虚拟网络路由或使用 USB 真机时，可运行 `adb reverse tcp:8010 tcp:8010` 并在登录页填写 `http://127.0.0.1:8010`。同一账号可以查看 Web 上传的文件，点击文件可用系统文件选择器保存副本。Android 使用 Android Keystore 保护本机保存的登录令牌，重新打开 App 时自动恢复会话。主动退出会在服务端撤销令牌。升级前的会话需要重新登录一次。明文 HTTP 仅在 debug 构建开启。
+Android 默认连接 `https://learn.huangzhenghao.xyz`，正常使用不需要 USB 或本地 Docker。连接本机开发后端时，模拟器可填写 `http://10.0.2.2:8010`；模拟器没有虚拟网络路由或使用 USB 真机时，可运行 `adb reverse tcp:8010 tcp:8010` 并填写 `http://127.0.0.1:8010`。同一账号可以查看 Web 上传的文件，点击文件可用系统文件选择器保存副本。Android 使用 Android Keystore 保护本机保存的登录令牌，重新打开 App 时自动恢复会话。主动退出会在服务端撤销令牌。覆盖升级沿用同一包名和签名，不主动清除登录与本机录音。明文 HTTP 仅在 debug 构建开启。
 
 ### 手动配置 Android 局域网连接
 
@@ -106,7 +108,7 @@ Android 模拟器默认 Backend 地址是 `http://10.0.2.2:8010`。模拟器没�
    | 实时接收 SSE | `POST /api/integrations/agent/stream` |
    | 工具访问 Backend | QwenPaw 插件携带专用票据访问 `GET /internal/runtime/probe`，返回绑定用户 UUID 和当次请求回执 |
 
-未绑定账号访问集成端点会收到 503。任务和笔记本请求只发往管理员为当前账号登记的实例。账号密码使用 Argon2，服务票据与会话凭据分别校验。每份文件按所有者鉴权，最大 16 MiB。文件上传采用原始请求体，文件名由 `POST /api/files?name=...` 的查询参数提供，文件列表和下载分别使用 `GET /api/files`、`GET /api/files/{id}`。
+未绑定账号访问集成端点会收到 503。任务和笔记本请求只发往管理员为当前账号登记的实例。账号密码使用 Argon2，服务票据与会话凭据分别校验。每份文件按所有者鉴权，最大 64 MiB。文件上传采用原始请求体，文件名由 `POST /api/files?name=...` 的查询参数提供，文件列表和下载分别使用 `GET /api/files`、`GET /api/files/{id}`。
 
 ## 开发与测试
 
@@ -123,3 +125,32 @@ Web 热更新用 Node.js 22，在 `apps/web` 执行 `npm ci && npm run dev`，�
 含企业代理的构建环境可将 `BUILD_CA_FILE` 指向可信 PEM 证书包，在 Compose 命令中追加 `-f deploy/build-ca.compose.yaml`。构建上游时同时追加 `-f deploy/upstreams-ca.compose.yaml`。证书以 BuildKit secret 提供。
 
 见 [Phase 1 验证记录](docs/phase1-validation.md)。
+
+
+## 0.4.0：北邮课表与课程笔记
+
+线上入口为 https://learn.huangzhenghao.xyz，Android 默认连接同一服务器，无需 USB 或本地 Docker。
+
+Web 的“课表与资料 → 从学校教务系统导入”提供北邮课表书签：首次拖入书签栏，打开北邮教务并自行登录，在教务首页点击书签，回到学习助手预览、确认。浏览器的同源限制使普通网页不能直接读取另一个网站的登录页面，所以读取代码在学校页面运行。只传课表，不传学校密码、Cookie 或个人资料。Android 的“课表 → 从学校导入”在应用内登录学校，进入教务首页后自动读取并预览。整学期优先读取学期理论课表，重复导入跳过相同课次，冲突时不覆盖已有排课。
+
+学校登录无法自动连接时，可选已保存 HTML 或 JSON。Web HTML 方式同时选择首页文件、配套文件夹的 xsdPerson.html 和完整学期 xskb_list.html。只选择某一周页面可能漏掉已结课的课程。
+
+“管理课程”支持删除课程及全部课次、课堂录音、相关提醒，确认前显示影响；课件和笔记保留。文件上限 Web、Android、后端统一为 64 MiB。笔记支持课程归属、Markdown 阅读预览和受当前账号权限保护的图片附件。
+
+构建 Android 前先在 apps/web 执行 npm ci，为本地公式渲染准备 KaTeX 资源；随后使用原 Android Gradle 工具链 assembleDebug。包名 dev.learning.agent.lan、versionCode 4，沿用已有签名可覆盖旧版并保留数据。
+
+
+## 0.5.0：对话、学习、跟进
+
+主导航收为三个入口，笔记默认显示排版后的正文，点“编辑”再修改；学习页按学期与课程聚合现有资料，不删除或合并原始课程记录。继续阅读会同步最近内容和页码；编辑中的草稿按账号保留在当前浏览器会话或 Android 会话中。课堂录音位于“学习 → 录音”和“对话 → ＋ → 课堂录音”，操作为开始、结束；再次开始会另存一段。Web 录音需要 HTTPS 和麦克风权限，先写入当前浏览器，关闭页面会中断录音；Android 继续使用后台录音服务。
+
+对话传递模型实际产生的正文增量，发送接收成功即清空原草稿，手机收起键盘。生成时可停止，断流保留已收到的正文。模型的准备、检索和首字等待仍取决于上游；本版本没有用逐字播放模拟流式。
+
+可直接交代一次性提醒，也可在跟进页选择时间。Android 在本机安排唤醒，并向服务器复核暂停、完成、免打扰和通知设置；系统限制或无网络会延后通知。Web 提供事项管理，不承诺浏览器关闭后的系统推送。设置和本机通知权限可从更多菜单进入。Android 包名和签名沿用旧版，versionCode 5，可直接覆盖安装；默认使用线上服务，无需 USB 或本机 Docker。
+
+
+## 0.5.1：手机端对话细节
+
+助手气泡两侧留白一致；回到最新消息使用悬浮箭头；输入框弱化边框。右侧主按钮随状态切换：空白时添加、输入后发送、生成时停止。学习搜索位于顶栏，按需展开。Android 支持 Markdown 表格；安装包沿用旧包名和签名，versionCode 6。
+
+跟进页后续与 Agent 的协作方向见 [设计草案](docs/member-b-followup-direction.md)，其中复杂任务状态与成果接入仍待实现。本轮没有重做桌面工作空间。

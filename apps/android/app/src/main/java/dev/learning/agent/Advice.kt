@@ -7,11 +7,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -66,10 +70,10 @@ internal fun Classes.postAdvice(rows: JSONArray, subject: String): List<Pair<Str
                     key,
                     4,
                     Notification.Builder(context, ADVICE_CHANNEL)
-                        .setSmallIcon(android.R.drawable.ic_dialog_info)
+                        .setSmallIcon(R.drawable.ic_alan_notification)
                         .setContentTitle(row.getString("course"))
                         .setContentText(
-                            if (row.getString("kind") == "preview") "查看课前预习建议" else "查看课后巩固建议"
+                            if (row.getString("kind") == "reminder") row.optString("body", "你交代的提醒到时间了") else if (row.getString("kind") == "preview") "查看课前预习建议" else "查看课后巩固建议"
                         )
                         .setContentIntent(pi)
                         .setAutoCancel(true)
@@ -94,6 +98,7 @@ fun AdviceInbox(
     back: () -> Unit,
     openWorkspace: (JSONObject) -> Unit,
     download: (Asset) -> Unit,
+    askInChat: (String) -> Unit = {},
 ) {
     var showSettings by remember { mutableStateOf(false) }
     val settings = client.adviceSettings
@@ -109,10 +114,13 @@ fun AdviceInbox(
         val saved = player
         onDispose { saved?.release() }
     }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row {
-            TextButton(onClick = back) { Text("返回") }
-            TextButton(onClick = client::loadAdvice, enabled = !client.busy) { Text("刷新建议") }
+    Column(Modifier.fillMaxSize().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("帮你跟进", style = MaterialTheme.typography.titleLarge)
+                Text("后台守护与主动学习建议", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = client::loadAdvice, enabled = !client.busy) { Text("刷新") }
             TextButton(
                 enabled = settings != null && !client.busy,
                 onClick = { showSettings = true },
@@ -120,73 +128,160 @@ fun AdviceInbox(
                 Text("提醒设置")
             }
         }
-        Text("学习建议", style = MaterialTheme.typography.titleLarge)
-        if (client.busy) LinearProgressIndicator()
+        if (client.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (client.notice.isNotBlank()) Text(client.notice)
-        if (client.adviceLoaded && client.advice.isEmpty() && !client.busy && client.notice.isBlank())
-            Text("当前没有需要处理的学习建议")
-        LazyColumn(Modifier.weight(1f)) {
-            items(client.advice, key = { it.getString("id") }) { row ->
-                val course = row.getString("course")
-                val src = row.getJSONObject("citation")
-                Text(course + " · " + if (row.getString("kind") == "preview") "课前预习" else "课后巩固")
-                Text(row.getString("body"))
-                Text(row.getString("reason"))
-                Text("课堂出处 · " + src.getString("quote"))
-                val ref =
-                    Citation(
-                        src.getString("recording_id"),
-                        src.getLong("start_ms"),
-                        course,
-                        src.getString("quote"),
-                        if (src.isNull("material_id")) null else src.getString("material_id"),
-                        src.optString("chapter"),
-                    )
-                TextButton(onClick = { player = client.playCitation(ref) }) {
-                    Text("播放出处 · ${ref.milliseconds/1000} 秒")
+
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
+            if (client.adviceGoals.isNotEmpty()) {
+                item {
+                    Text("后台持续跟进中", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                TextButton(
-                    onClick = {
-                        val source = JSONObject(src.toString()).put("course", course)
-                        if (!src.isNull("material_id"))
-                            source
-                                .put("asset_id", src.getString("material_id"))
-                                .put(
-                                    "page",
-                                    Regex("""(\d+)$""")
-                                        .find(src.optString("chapter"))
-                                        ?.value
-                                        ?.toIntOrNull() ?: 1,
-                                )
-                        openWorkspace(source)
-                    }
-                ) {
-                    Text("在工作空间学习")
-                }
-                client.files
-                    .find { it.id == ref.material }
-                    ?.let { asset ->
-                        TextButton(onClick = { download(asset) }) {
-                            Text(ref.chapter.ifBlank { "保存课件" })
-                        }
-                    }
-                if (row.getString("state") == "published") {
-                    val canDefer =
-                        row.optLong("expires", Long.MAX_VALUE) >
-                            System.currentTimeMillis() / 1000L + 3600L
-                    val actions = listOf("seen" to "已查看", "later" to "一小时后", "ignore" to "忽略")
-                    Row {
-                        actions.filter { (action, _) -> action != "later" || canDefer }.forEach { (action, label) ->
-                            TextButton(
-                                enabled = !client.busy,
-                                onClick = { client.adviceAction(row, action) },
-                            ) {
-                                Text(label)
+                items(client.adviceGoals, key = { it.getString("id") }) { goal ->
+                    val steps = goal.optJSONArray("steps") ?: JSONArray()
+                    val doneCount = (0 until steps.length()).count { steps.getJSONObject(it).optBoolean("done") }
+                    OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(goal.optString("title"), style = MaterialTheme.typography.titleSmall)
+                                Text("已完成 $doneCount/${steps.length()} 步", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                for (i in 0 until steps.length()) {
+                                    val done = steps.getJSONObject(i).optBoolean("done")
+                                    Surface(
+                                        onClick = { client.toggleGoalStep(goal.getString("id"), i) },
+                                        shape = CircleShape,
+                                        color = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+                                        modifier = Modifier.size(26.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                "${i + 1}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (done) Color.White else MaterialTheme.colorScheme.onSecondaryContainer,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                } else Text(if (row.getString("state") == "seen") "已查看" else "已忽略")
-                HorizontalDivider()
+                }
+            }
+
+            item {
+                Text("今日主动建议", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            if (client.adviceLoaded && client.advice.isEmpty() && !client.busy && client.notice.isBlank()) {
+                item {
+                    OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                        Text(
+                            "当前没有需要处理的学习建议，你可以安心按自己的节奏学习。",
+                            modifier = Modifier.padding(14.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            items(client.advice, key = { it.getString("id") }) { row ->
+                val course = row.getString("course")
+                val src = row.getJSONObject("citation")
+                val ref = Citation(
+                    src.getString("recording_id"),
+                    src.getLong("start_ms"),
+                    course,
+                    src.getString("quote"),
+                    if (src.isNull("material_id")) null else src.getString("material_id"),
+                    src.optString("chapter"),
+                )
+                OutlinedCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "$course · " + if (row.getString("kind") == "preview") "课前预习" else "课后巩固",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        LearningText(row.getString("body"))
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Button(
+                                onClick = {
+                                    val source = JSONObject(src.toString()).put("course", course)
+                                    if (!src.isNull("material_id"))
+                                        source
+                                            .put("asset_id", src.getString("material_id"))
+                                            .put(
+                                                "page",
+                                                Regex("""(\d+)$""")
+                                                    .find(src.optString("chapter"))
+                                                    ?.value
+                                                    ?.toIntOrNull() ?: 1,
+                                            )
+                                    openWorkspace(source)
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                            ) {
+                                Text("去巩固")
+                            }
+                            OutlinedButton(
+                                onClick = { askInChat("继续聊聊《$course》的这条建议：${row.getString("body")}") },
+                                shape = RoundedCornerShape(999.dp),
+                            ) {
+                                Text("跟助手聊聊")
+                            }
+                        }
+
+                        if (row.getString("state") == "published") {
+                            val canDefer =
+                                row.optLong("expires", Long.MAX_VALUE) >
+                                    System.currentTimeMillis() / 1000L + 3600L
+                            val actions = listOf("seen" to "已查看", "later" to "一小时后", "ignore" to "忽略")
+                            Row {
+                                actions.filter { (action, _) -> action != "later" || canDefer }.forEach { (action, label) ->
+                                    TextButton(
+                                        enabled = !client.busy,
+                                        onClick = { client.adviceAction(row, action) },
+                                    ) {
+                                        Text(label)
+                                    }
+                                }
+                            }
+                        } else {
+                            Text(
+                                if (row.getString("state") == "seen") "已查看" else "已忽略",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            settings?.let { s ->
+                val qFrom = s.optInt("quiet_from", 22)
+                val qTo = s.optInt("quiet_to", 8)
+                item {
+                    Surface(
+                        color = Color(0xFFD8E9DD),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            if (qFrom == qTo) "免打扰守护当前未开启"
+                            else String.format("🌙 免打扰守护已开启（%02d:00–%02d:00 自动静默低优提醒）", qFrom, qTo),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFF154634),
+                        )
+                    }
+                }
             }
         }
         if (player != null) TextButton(onClick = { player = null }) { Text("停止播放") }
@@ -194,7 +289,7 @@ fun AdviceInbox(
 }
 
 @Composable
-private fun AdviceSettings(
+internal fun AdviceSettings(
     settings: JSONObject,
     onDismiss: () -> Unit,
     onSave: suspend (JSONObject) -> Unit,
@@ -298,7 +393,7 @@ private fun AdviceSettings(
 
 @Composable
 private fun AdviceToggle(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked, onCheckedChange = onChange, enabled = enabled)
         Text(label)
     }

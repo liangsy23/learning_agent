@@ -1,9 +1,10 @@
+from .reply_style import clean_reply
 import time
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
@@ -14,6 +15,22 @@ from .auth import Db, Principal
 router = APIRouter(prefix="/api/advice")
 
 
+def _stored_settings_map(db, owner: str) -> dict:
+    return dict(
+        db.scalar(select(preferences.c.settings).where(preferences.c.owner == owner))
+        or {}
+    )
+
+
+def _write_settings_map(db, owner: str, payload: dict):
+    stmt = insert(preferences).values(owner=owner, settings=payload)
+    db.execute(
+        stmt.on_conflict_do_update(
+            index_elements=["owner"], set_={"settings": stmt.excluded.settings}
+        )
+    )
+
+
 @router.get("/settings")
 def get_settings(user: Principal, db: Db):
     return settings(db, user.id)
@@ -22,12 +39,9 @@ def get_settings(user: Principal, db: Db):
 @router.put("/settings")
 def configure(body: Settings, user: Principal, db: Db):
     lock_owner(db, user.id)
-    stmt = insert(preferences).values(owner=user.id, settings=body.model_dump())
-    db.execute(
-        stmt.on_conflict_do_update(
-            index_elements=["owner"], set_={"settings": stmt.excluded.settings}
-        )
-    )
+    merged = _stored_settings_map(db, user.id)
+    merged.update(body.model_dump())
+    _write_settings_map(db, user.id, merged)
     now = int(time.time())
     for kind in ("preview", "review"):
         if not getattr(body, kind):
@@ -47,6 +61,122 @@ def configure(body: Settings, user: Principal, db: Db):
     )
     db.commit()
     return body
+
+
+class GoalStep(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    label: str = Field(min_length=1, max_length=160)
+    done: bool = False
+
+
+class NewGoal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=160)
+    course: str = Field(default="", max_length=120)
+    due_label: str = Field(default="", max_length=60)
+    remind_at: int | None = Field(default=None, ge=1)
+    steps: list[str] = Field(default_factory=list, max_length=6)
+
+
+class UpdateGoal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    remind_at: int | None = Field(default=None, ge=1)
+    paused: bool | None = None
+    completed: bool | None = None
+    step_index: int | None = Field(default=None, ge=0, lt=6)
+    done: bool | None = None
+
+
+@router.get("/goals")
+def list_goals(user: Principal, db: Db):
+    raw = _stored_settings_map(db, user.id).get("goals")
+    return raw if isinstance(raw, list) else []
+
+
+@router.post("/goals", status_code=201)
+def create_goal(body: NewGoal, user: Principal, db: Db):
+    lock_owner(db, user.id)
+    store = _stored_settings_map(db, user.id)
+    goals = list(store.get("goals") or [])
+    if len(goals) >= 30:
+        raise HTTPException(422, "跟进目标数量已达上限，请先清理已完成项")
+    if not body.title.strip():
+        raise HTTPException(422, "请输入要跟进的事情")
+    if body.remind_at and body.remind_at <= int(time.time()):
+        raise HTTPException(422, "请选择未来的提醒时间")
+    step_labels = [s.strip() for s in body.steps if s.strip()] or [
+        "回听课堂关键片段并核对课件",
+        "整理核心推导与易错点进学习笔记",
+        "完成 1 道自测练习检验掌握度",
+    ]
+    goal = {
+        "id": str(uuid4()),
+        "title": body.title.strip(),
+        "course": body.course.strip(),
+        "due_label": body.due_label.strip(),
+        "created": int(time.time()),
+        "remind_at": body.remind_at,
+        "paused": False,
+        "completed": False,
+        "steps": [{"label": s, "done": False} for s in step_labels[:6]],
+    }
+    store["goals"] = [goal, *goals]
+    _write_settings_map(db, user.id, store)
+    db.commit()
+    return goal
+
+
+@router.patch("/goals/{goal_id}")
+def update_goal(goal_id: UUID, body: UpdateGoal, user: Principal, db: Db):
+    lock_owner(db, user.id)
+    store = _stored_settings_map(db, user.id)
+    goals = list(store.get("goals") or [])
+    key = str(goal_id)
+    target = next((g for g in goals if g.get("id") == key), None)
+    if not target:
+        raise HTTPException(404, "跟进目标不存在")
+    for field in ("title", "remind_at", "paused", "completed"):
+        if field in body.model_fields_set:
+            value=getattr(body,field)
+            if field=="title" and (value is None or not value.strip()):
+                raise HTTPException(422,"请输入要跟进的事情")
+            if field=="remind_at":
+                if value is not None and value<=int(time.time()):
+                    raise HTTPException(422,"请选择未来的提醒时间")
+                target.pop("android_ack",None)
+            target[field]=value.strip() if field=="title" else value
+    steps = list(target.get("steps") or [])
+    if body.step_index is not None:
+        if body.step_index >= len(steps):
+            raise HTTPException(422, "步骤序号超出范围")
+        next_done = (
+            body.done
+            if body.done is not None
+            else not bool(steps[body.step_index].get("done"))
+        )
+        steps[body.step_index] = {**steps[body.step_index], "done": next_done}
+    elif body.done is not None:
+        steps = [{**s, "done": body.done} for s in steps]
+    target["steps"] = steps
+    store["goals"] = goals
+    _write_settings_map(db, user.id, store)
+    db.commit()
+    return target
+
+
+@router.delete("/goals/{goal_id}", status_code=204)
+def delete_goal(goal_id: UUID, user: Principal, db: Db):
+    lock_owner(db, user.id)
+    store = _stored_settings_map(db, user.id)
+    key = str(goal_id)
+    before = list(store.get("goals") or [])
+    after = [g for g in before if g.get("id") != key]
+    if len(after) == len(before):
+        raise HTTPException(404, "跟进目标不存在")
+    store["goals"] = after
+    _write_settings_map(db, user.id, store)
+    db.commit()
 
 
 def listing(owner, now):
@@ -73,7 +203,7 @@ def inbox(user: Principal, db: Db):
         outbox.c.state.in_(["published", "seen", "ignored"])
     )
     return [
-        dict(row)
+        {**dict(row), "body": clean_reply(row.body)}
         for row in db.execute(query.order_by(outbox.c.published.desc())).mappings()
     ]
 
@@ -172,3 +302,29 @@ def act(key: UUID, body: Change, user: Principal, db: Db):
         db.execute(update(outbox).where(outbox.c.id == row.id).values(**values))
     db.commit()
     return {"id": row.id}
+
+
+@router.get("/reminders/android")
+def pending_reminders(user: Principal, db: Db):
+    now=int(time.time())
+    p=settings(db,user.id)
+    if not p.android or quiet_until(p,now)>now:
+        return []
+    return [{"id":g["id"],"edition":g["remind_at"],"kind":"reminder","course":g["title"],"body":g["title"],"expires":g["remind_at"]+7*86400,"acknowledged":bool(g.get("android_ack"))}
+        for g in _stored_settings_map(db,user.id).get("goals",[]) if g.get("remind_at") and g["remind_at"]<=now<g["remind_at"]+7*86400 and not g.get("paused") and not g.get("completed")]
+
+class ReminderAck(BaseModel):
+    edition: int
+
+@router.post("/reminders/{goal_id}/ack", status_code=204)
+def acknowledge_reminder(goal_id: UUID, body: ReminderAck, user: Principal, db: Db):
+    lock_owner(db,user.id)
+    data=_stored_settings_map(db,user.id)
+    goal=next((g for g in data.get("goals",[]) if g["id"]==str(goal_id)),None)
+    if not goal:
+        raise HTTPException(404,"事项不存在")
+    if goal.get("remind_at")!=body.edition or body.edition>int(time.time()) or goal.get("paused") or goal.get("completed"):
+        raise HTTPException(409,"提醒已变更")
+    goal["android_ack"]=int(time.time())
+    _write_settings_map(db,user.id,data)
+    db.commit()

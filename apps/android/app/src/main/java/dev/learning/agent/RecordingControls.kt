@@ -10,10 +10,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
@@ -66,9 +68,9 @@ internal fun RecordingButton(capture: CaptureState, showNotice: (String) -> Unit
     }
     val active = capture.phase == CapturePhase.RECORDING
     val text = when (capture.phase) {
-        CapturePhase.IDLE -> if (pendingFrom != null) "启动中" else "课堂录音"
+        CapturePhase.IDLE -> if (pendingFrom != null) "启动中" else "开始"
         CapturePhase.STARTING -> "启动中"
-        CapturePhase.RECORDING -> "停止"
+        CapturePhase.RECORDING -> "结束"
         CapturePhase.STOPPING -> "保存中"
     }
     OutlinedButton(
@@ -134,11 +136,64 @@ private fun ElapsedTime(startedAt: Long?) {
 
 @Composable
 internal fun RecordingStatus(capture: CaptureState, latest: LocalRecording?, notice: String, details: () -> Unit) {
+    val context = LocalContext.current
+    var markFeedback by remember { mutableStateOf("") }
+    LaunchedEffect(markFeedback) {
+        if (markFeedback.isNotBlank()) {
+            delay(2200)
+            markFeedback = ""
+        }
+    }
+
+    if (capture.phase == CapturePhase.RECORDING) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 2.dp,
+            shadowElevation = 2.dp,
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RecordingPulse()
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "正在听课 · ${capture.course ?: "临时课堂"}",
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ElapsedTime(capture.startedAt)
+                        if (markFeedback.isNotBlank()) {
+                            Text(markFeedback, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        } else if (capture.markCount > 0) {
+                            Text("已标 ${capture.markCount} 处疑点", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                Button(
+                    onClick = {
+                        if (Recorder.markDoubt(context)) {
+                            markFeedback = "✓ 已记下此刻疑点"
+                        }
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text("⚡ 记个疑点", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+        return
+    }
+
     val error = notice.ifBlank {
         capture.notice.orEmpty().takeUnless { it.startsWith("录音已保存") }.orEmpty()
     }
     val status = when {
-        capture.phase == CapturePhase.RECORDING -> capture.course ?: "临时课堂"
         capture.phase == CapturePhase.STOPPING -> "正在保存录音"
         error.isNotBlank() -> error
         latest != null && latest.state != RecordingUploadState.UPLOADED -> latest.label()
@@ -156,7 +211,7 @@ internal fun RecordingStatus(capture: CaptureState, latest: LocalRecording?, not
             style = MaterialTheme.typography.bodySmall,
             maxLines = 2,
         )
-        if (latest != null || capture.phase == CapturePhase.RECORDING) {
+        if (latest != null) {
             TextButton(onClick = details) { Text("录音详情") }
         }
     }
@@ -194,7 +249,7 @@ internal fun RecordingDetails(client: Client, capture: CaptureState, recordings:
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(row.course ?: "临时录音", style = MaterialTheme.typography.titleMedium)
                         Text(date.format(Date(row.createdAt)), style = MaterialTheme.typography.bodySmall)
-                        Text(row.label())
+                        Text(row.label() + if (row.marksMs.isNotEmpty()) " · 含 ${row.marksMs.size} 处课中疑点" else "")
                         if (row.state == RecordingUploadState.UPLOADING) {
                             if (row.size > 0) {
                                 val progress = (row.sent.toFloat() / row.size).coerceIn(0f, 1f)

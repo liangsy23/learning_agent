@@ -3,7 +3,9 @@ from hashlib import sha256
 from uuid import uuid4
 
 
-def test_classroom_capture(accounts, client):
+def test_classroom_capture(accounts, client, monkeypatch):
+    from learning import class_worker
+
     users, password = accounts
 
     def login(i):
@@ -41,6 +43,7 @@ def test_classroom_capture(accounts, client):
         "lesson_id": first["id"],
         "size": len(data),
         "sha256": sha256(data).hexdigest(),
+        "marks_ms": [500],
     }
     assert client.put(path, json=meta).json()["received"] == 0
     chunk = 1024 * 1024
@@ -49,6 +52,7 @@ def test_classroom_capture(accounts, client):
         == chunk
     )
     assert client.put(path + "/chunk?offset=0", content=data[:chunk]).status_code == 409
+    assert client.get(base + "/recordings").json()[0]["status"] == "uploading"
     assert client.get(path + "/audio").status_code == 409
     assert client.put(path, json=meta).json()["received"] == chunk
     login(1)
@@ -62,10 +66,32 @@ def test_classroom_capture(accounts, client):
         client.put(
             path + "/chunk", params={"offset": i}, content=data[i : i + chunk]
         ).raise_for_status()
-    assert client.put(path, json=meta).json()["status"] == "saved"
+    assert client.put(path, json=meta).json() == {"status": "queued", "received": len(data)}
     assert client.get(path + "/audio").content == data
     assert len(client.get(base + "/recordings").json()) == 1
-    assert client.post(path + "/process").json()["status"] == "queued"
+    transcript = [{"start_ms": 100, "end_ms": 900, "text": "引力"}]
+
+    async def transcribe(audio):
+        assert audio.name == path.rsplit("/", 1)[-1]
+        return transcript
+
+    monkeypatch.setattr(class_worker, "transcribe", transcribe)
+    monkeypatch.setattr(class_worker, "analyze", lambda segments, asset, chapter: [])
+    assert class_worker.work_once()
+    assert client.get(base + "/recordings").json()[0]["status"] == "transcribed"
+    assert class_worker.work_once()
+    ready = client.get(base + "/recordings").json()[0]
+    assert (ready["status"], ready["segments"], ready["evidence"]) == ("ready", transcript, [])
+    assert client.post(path + "/process").json() == {"status": "ready"}
+    assert ready["pending_marks_ms"] == [] if "pending_marks_ms" in ready else True
+    from learning.classroom_schema import personal_evidence
+    from learning.db import sessions
+    from sqlalchemy import select
+    with sessions() as db:
+        marks = db.execute(select(personal_evidence.c.kind, personal_evidence.c.segment).where(
+            personal_evidence.c.recording_id == path.rsplit("/", 1)[-1]
+        )).all()
+    assert marks == [("student_question", 0)]
 
 
 def test_checksum_recovery(accounts, client):
@@ -89,9 +115,9 @@ def test_checksum_recovery(accounts, client):
     meta = {"lesson_id": lesson, "size": len(data), "sha256": sha256(data).hexdigest()}
     client.put(path, json=meta).raise_for_status()
     assert client.put(path + "/chunk?offset=0", content=b"b" * 100).status_code == 422
-    assert client.put(path, json=meta).json()["received"] == 0
+    assert client.put(path, json=meta).json() == {"status": "uploading", "received": 0}
     assert (
-        client.put(path + "/chunk?offset=0", content=data).json()["status"] == "saved"
+        client.put(path + "/chunk?offset=0", content=data).json()["status"] == "queued"
     )
 
 

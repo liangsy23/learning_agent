@@ -234,3 +234,124 @@
 @media (max-width: 26rem) {
   .classroom .classroom-week-fields { grid-template-columns: minmax(0, 1fr); }
 }
+
+
+/* Weekly Timetable Grid & Audio-Synced Segments */
+.classroom-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.week-grid-panel {
+  display: grid;
+  gap: 0.75rem;
+}
+.week-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(110px, 1fr));
+  gap: 0.5rem;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+}
+.week-col {
+  background: #f7f8f3;
+  border: 1px solid var(--course-line);
+  border-radius: 11px;
+  padding: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-height: 9.5rem;
+}
+.week-col.is-today {
+  background: #eef5f0;
+  border-color: #9dc0ac;
+}
+.week-col__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid #e4e8e0;
+  font-size: 0.82rem;
+}
+.week-col__body {
+  display: grid;
+  gap: 0.4rem;
+}
+.week-empty {
+  color: #a3afa8;
+  font-size: 0.8rem;
+  text-align: center;
+  padding-top: 1.5rem;
+}
+.week-slot {
+  width: 100%;
+  text-align: left;
+  background: #fffefa;
+  color: var(--course-ink);
+  border: 1px solid #cedbd1;
+  border-radius: 9px;
+  padding: 0.45rem 0.52rem;
+  display: grid;
+  gap: 0.14rem;
+  font-size: 0.78rem;
+}
+.week-slot:hover:not(:disabled) {
+  background: #e6f0e9;
+  border-color: var(--course-pine);
+}
+.week-slot.is-cancelled {
+  opacity: 0.52;
+  text-decoration: line-through;
+}
+.week-slot strong {
+  font-size: 0.82rem;
+  color: #164b38;
+}
+.week-slot__rec {
+  color: var(--course-pine);
+  font-weight: 620;
+  font-size: 0.72rem;
+}
+
+.classroom-lesson.is-ongoing {
+  border-color: #d79c43;
+  box-shadow: 0 3px 14px rgba(180, 108, 18, 0.08);
+}
+
+.classroom .classroom-segment {
+  padding: 0.42rem 0.55rem;
+  border-radius: 8px;
+  transition: background 0.15s ease;
+}
+.classroom .classroom-segment.is-playing {
+  background: #e5f1e9;
+  border-left: 3px solid var(--course-pine);
+}
+.classroom .classroom-segment.is-marked {
+  background: #fdf4e1;
+}
+.segment-time-btn {
+  font-variant-numeric: tabular-nums;
+}
+.segment-text {
+  flex: 1 1 200px;
+}
+.doubt-badge-btn {
+  background: #fcf0d5;
+  color: #8b4c0b;
+  border: 1px solid #ead09b;
+}
+.doubt-badge-btn:hover:not(:disabled) {
+  background: #f7e4b8;
+}
+.classroom-evidence-item {
+  padding: 0.35rem 0.55rem;
+  background: #fffefa;
+  border: 1px solid #e3e8e0;
+  border-radius: 9px;
+}

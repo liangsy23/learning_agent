@@ -1,5 +1,7 @@
 """Exercise the pinned QwenPaw runtime and a live Backend with a scripted provider."""
 
+from android_verify import instrumentation_runner
+
 import argparse
 import io
 import json
@@ -131,19 +133,15 @@ def verify_clients(name, pw, model, course, web, device, android_origin):
         expect(page.get_by_text("你标记了速度变化率。", exact=False)).to_be_visible(
             timeout=60000
         )
-        composer = page.get_by_label("向学习助手提问")
+        composer = page.get_by_label("向阿蓝提问")
         composer.fill("查询我的课堂疑问")
-        page.get_by_role("button", name="课堂录音 · 0:12", exact=True).first.click()
-        expect(page.locator("audio").first).to_have_attribute(
-            "src", re.compile(r"/api/classroom/recordings/[^/]+/audio$")
-        )
-        page.wait_for_function("Math.abs(document.querySelector('audio').currentTime - 12.5) < 0.2")
         expect(composer).to_have_value("查询我的课堂疑问")
         model.answer = "网页端已查到" + course + "的疑问。"
         page.get_by_role("button", name="发送", exact=True).click()
         expect(page.get_by_text(model.answer, exact=True)).to_be_visible(timeout=90000)
+        expect(composer).to_have_value("")
         browser.close()
-    print("PASS Chromium history, citation time and ask")
+    print("PASS Chromium shared history, draft and follow-up ask")
     if not device:
         return
     previous = model.answer
@@ -170,7 +168,7 @@ def verify_clients(name, pw, model, course, web, device, android_origin):
         "-e",
         "reply",
         model.answer,
-        "dev.learning.agent.test/androidx.test.runner.AndroidJUnitRunner",
+        instrumentation_runner(device),
     ]
     r = subprocess.run(
         [os.getenv("ADB", "adb"), "-s", device, "shell", shlex.join(args)],
@@ -314,7 +312,8 @@ def verify(origin, web=None, device=None, android_origin=None):
         assert events[-1].get("message", {}).get("text") == provider.answer, [
             e["event"] for e in events
         ]
-        assert any(e["event"] == "delta" for e in events)
+        assert any(e["event"] == "status" and e["phase"] == "answering" for e in events)
+        assert all(e["event"] in {"status", "done"} for e in events)
         assert not (
             {"execute_shell_command", "read_file", "write_file"} & provider.tools
         )

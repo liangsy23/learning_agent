@@ -9,26 +9,15 @@ import org.junit.Test
 
 class TimetableTest {
     @get:Rule val screen = createAndroidComposeRule<MainActivity>()
-
-    @Test
-    fun displaysImportedLessons() {
-        val args = InstrumentationRegistry.getArguments()
-        for ((label, key) in listOf("服务地址" to "origin", "账号" to "account", "密码" to "password")) {
-            screen
-                .onNode(hasText(label) and hasSetTextAction())
-                .performTextReplacement(args.getString(key)!!)
-        }
-        screen.onNodeWithText("登录").performSemanticsAction(SemanticsActions.OnClick)
-        val sync = hasText("课程") and isEnabled()
-        screen.waitUntil(30000) { screen.onAllNodes(sync).fetchSemanticsNodes().isNotEmpty() }
-        screen.onNode(sync).performSemanticsAction(SemanticsActions.OnClick)
-        val details =
-            hasText("第 2 教学周（双周）", substring = true) and
-                hasText("教师 周老师", substring = true) and
-                hasText("地点 东楼302", substring = true)
-        screen.waitUntil(30000) { screen.onAllNodes(details).fetchSemanticsNodes().isNotEmpty() }
-        screen.onNode(details).assertIsDisplayed()
-        screen.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        screen.onNodeWithText("向学习助手提问").assertExists()
+    @Test fun displaysImportedLessons() {
+        val ui = CurrentUi(screen)
+        ui.login(InstrumentationRegistry.getArguments())
+        ui.click("学习"); ui.click("本周课表")
+        ui.waitText("本周"); ui.icon("课表选项"); ui.click("课程历史")
+        ui.click("实验课 · 2027春")
+        ui.waitText("周老师"); ui.waitText("东楼302")
+        screen.onNodeWithText("返回本周").assertExists()
+        ui.click("返回本周"); ui.waitText("本周"); ui.back(); ui.click("对话")
+        screen.onNodeWithText("阿蓝").assertExists()
     }
 }

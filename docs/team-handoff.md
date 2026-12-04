@@ -1,6 +1,6 @@
 # 队友本地部署与验收
 
-每个人在自己的电脑启动一套 Learning Agent。Web 和 Android 用这套环境的同一个账号，聊天、课表和资料会从同一个后端读取。
+每个人在自己的电脑启动一套阿蓝（Learning Agent）。Web 和 Android 用这套环境的同一个账号，聊天、课表和资料会从同一个后端读取。
 
 ## 1. 先启动 Web
 
@@ -49,7 +49,19 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 cd ../..
 ```
 
-源码构建的包名为 `dev.learning.agent`。团队已验证的 LAN 调试包可以私下发给只需体验的成员，其包名为 `dev.learning.agent.lan`，会与源码构建版分别安装。覆盖升级时要沿用对应包名和签名；看到签名不一致时先保留旧 App 里的本地录音。
+当前源码默认包名与已发布 LAN 包一致，均为 `dev.learning.agent.lan`；代码 namespace 仍是 `dev.learning.agent`。历史 `dev.learning.agent` 安装与当前包分别存在，不能互相覆盖。覆盖升级还需要沿用原签名；不同电脑自动生成的调试签名通常不同，个人已有本地录音时应使用原签名打包，或安装团队提供的同签名 APK。
+
+运行 Android 自动验收时使用独立模拟器/测试设备及测试账号，并先安装主包和测试包：
+
+```powershell
+cd apps/android
+.\gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+cd ../..
+```
+
+部署验收脚本会从设备上查找目标为 `dev.learning.agent.lan` 的实际 instrumentation runner。测试不会清除其他账号的登录状态；若设备已有个人账号，请换独立测试环境。涉及系统通知、录音和准时提醒时，需要先允许相应权限。Android 构建中的公式资源依赖 `apps/web/node_modules/katex/dist`，先按 Web 锁文件安装前端依赖。
 
 电脑和手机连到同一个可信局域网。用 `ipconfig` 查到电脑 IPv4 后替换示例地址。
 
@@ -62,15 +74,18 @@ cd ../..
 ## 4. 确认交付可用
 
 1. 在 Web 和 Android 登录同一账号。上传一份资料或添加一个课次，确认另一端能看到。关闭后重开 Android，确认登录状态恢复。
-2. 在 Web 创建一个覆盖当前时间的课次。Android 在「我的课表」点「刷新课表」，再点「课堂录音」。允许麦克风权限，做一段短录音后点「停止」。进入「录音详情」查看上传结果，回 Web 确认课次下出现录音。
-3. 在 Web 点「提交语音转写和课堂分析」。确认状态从排队进入完成，能读到带时间戳的转写并回放。需要提醒联调时，再建一堂即将开始的课并允许通知权限。
+2. 在 Web 创建一个覆盖当前时间的课次。Android 从「学习 → 本周课表 → 课表选项」刷新课表；从「学习 → 录音」或「对话 → 添加 → 课堂录音」开始，允许麦克风权限，做一段短录音后点「结束」。在录音面板点「查看已录内容」查看上传结果，回 Web 确认课次下出现录音。
+3. 在 Web 观察录音自动开始转写和课堂分析。确认状态从等待转写进入完成，能读到带时间戳的转写并回放。需要提醒联调时，再建一堂即将开始的课并允许通知权限。
 4. 测一次临时录音。没有匹配课次时先显示「待关联课次」，选择正确课次后才上传。
+5. 从「更多 → 课堂建议」查看建议；点击系统建议通知也应进入该页。检查「开始学习」能打开对应资料，「忽略」能同步到后端。对话默认只展示正文，录音/资料定位在对应学习页面检查。
+
+更新已有数据库时需要迁移 `0008`（文件归属）和 `0009`（学期/课程管理与笔记历史）。标准容器启动会执行 `alembic upgrade head`；保留已有数据库和文件卷。
 
 ## 常见卡点
 
 - **Docker 启动或拉取失败。** 确认 Docker Desktop 已启动，普通 PowerShell 中 `docker info` 能访问 Linux 引擎。首次下载需要访问镜像仓库和上游 GitHub 仓库。拉取超时时先检查 Docker Desktop 的网络或代理设置。已有可用的本机 HTTP 构建代理时，可在 `.env` 设置 `LEARNING_DOCKER_PROXY`。
 - **浏览器可用，手机连不上。** 核对终端打印的 LAN 地址、电脑的 Wi-Fi IPv4、端口和网络隔离。防火墙只在可信网络上开放该 Web 端口。开发 Web 时 Vite 可能使用 5173 等其他端口，日常使用以启动脚本打印的地址为准。
-- **有录音，仍未转写。** 先看 Web 是否已收到录音，再提交转写和分析。用 `-Verify` 检查语音与模型服务，以及所填密钥的权限和额度。
+- **有录音，仍未转写。** 先看上传是否完成、`classroom-worker` 是否已启动，并用 `-Verify` 检查语音与模型服务。若页面显示处理失败，可在录音卡片重试。
 - **停止或更新服务。** 在同一个仓库目录用 `docker compose stop` 暂停。更新前保留原 `.env` 和数据卷。清除卷会删除本地数据库和资料，保留数据时避免 `docker compose down -v`。
 
 手动启动、上游绑定和公网部署见 [README](../README.md#手动启动-backend-和-web)。

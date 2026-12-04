@@ -1,6 +1,6 @@
 {
   "name": "learning-workspace",
-  "version": "0.1.0",
+  "version": "0.6.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,8 +8,13 @@
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
+    "katex": "0.16.47",
     "react": "19.1.1",
-    "react-dom": "19.1.1"
+    "react-dom": "19.1.1",
+    "react-markdown": "10.1.0",
+    "rehype-katex": "7.0.1",
+    "remark-gfm": "4.0.1",
+    "remark-math": "6.0.0"
   },
   "devDependencies": {
     "@types/react": "19.1.10",

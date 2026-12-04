@@ -154,6 +154,7 @@ internal class Classes(val context: Context) {
             val key = origin.trim().trimEnd('/') + "|" + user
             if (identity != key) {
                 clearAdvice()
+            ReminderAlarms(context).clear()
                 replace(JSONArray())
             }
             check(
@@ -246,7 +247,7 @@ class LessonAlarm : BroadcastReceiver() {
             id,
             1,
             Notification.Builder(context, "classes")
-                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setSmallIcon(R.drawable.ic_alan_notification)
                 .setContentTitle(item.getString("course"))
                 .setContentText("上课时间到了，点此确认是否录音")
                 .setContentIntent(confirm)
@@ -296,7 +297,11 @@ internal class ClassSync(val c: Classes) {
 
     fun syncAdvice() =
         synchronized(syncLock) {
+            val goals = JSONArray(call("goals", advice = true))
+            ReminderAlarms(c.context).replace(goals.objects())
             val rows = JSONArray(call("android", advice = true))
+            val reminders = JSONArray(call("reminders/android", advice = true))
+            for(i in 0 until reminders.length()) rows.put(reminders.getJSONObject(i))
             for ((id, edition) in c.postAdvice(rows, identity)) {
                 val body =
                     JSONObject()
@@ -304,7 +309,9 @@ internal class ClassSync(val c: Classes) {
                         .put("edition", edition)
                         .toString()
                         .toRequestBody("application/json".toMediaType())
-                call("$id/action", body, advice = true)
+                val reminder = reminders.objects().find { it.optString("id") == id }
+                if(reminder != null) call("reminders/$id/ack", JSONObject().put("edition", edition).toString().toRequestBody("application/json".toMediaType()), advice = true)
+                else call("$id/action", body, advice = true)
             }
         }
 
@@ -384,10 +391,12 @@ internal class ClassSync(val c: Classes) {
                 digest.update(buffer, 0, n)
             }
         }
+        val marksJson = JSONArray().apply { row.marksMs.forEach { put(it) } }
         val meta = JSONObject()
             .put("lesson_id", row.lessonId)
             .put("size", size)
             .put("sha256", digest.digest().joinToString("") { "%02x".format(it) })
+            .put("marks_ms", marksJson)
         val initial = call(path, meta.toString().toRequestBody("application/json".toMediaType()))
         var offset = JSONObject(initial).getLong("received")
         check(offset in 0..size)

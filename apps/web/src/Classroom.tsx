@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import SchoolImport from "./SchoolImport";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import type { StudySource } from "./StudyWorkspace";
+import { formatPaddedClock, slidePageOf } from "./RichContent";
 import "./Classroom.css";
 
 type Request = (path: string, init?: RequestInit) => Promise<any>;
 type Lesson = {
   id: string;
+  course_id: string;
   term: string;
   course: string;
   starts: number;
@@ -27,6 +31,7 @@ type Recording = {
   error: string | null;
   segments: Segment[] | null;
   evidence: Evidence[] | null;
+  pending_marks_ms?: number[];
 };
 type Question = { recording_id: string; segment: number };
 type Asset = { id: string; name: string };
@@ -45,6 +50,7 @@ const labels: Record<string, string> = {
 const advancing = new Set(["uploading", "queued", "transcribed"]);
 const dayMs = 24 * 60 * 60 * 1000;
 const localClock = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const WEEKDAY_NAMES = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
 function localInput(d: Date) {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -53,8 +59,23 @@ function localInput(d: Date) {
 function lessonTime(l: Lesson) {
   const starts = new Date(l.starts * 1000);
   const ends = new Date(l.ends * 1000);
-  return starts.toLocaleDateString() + " " + localClock.format(starts) + "–" +
-    (starts.toDateString() !== ends.toDateString() ? "次日 " : "") + localClock.format(ends);
+  return (
+    starts.toLocaleDateString() +
+    " " +
+    localClock.format(starts) +
+    "–" +
+    (starts.toDateString() !== ends.toDateString() ? "次日 " : "") +
+    localClock.format(ends)
+  );
+}
+
+function startOfMonday(base: Date) {
+  const d = new Date(base);
+  d.setHours(0, 0, 0, 0);
+  const day = d.getDay();
+  const offset = day === 0 ? -6 : 1 - day;
+  d.setDate(d.getDate() + offset);
+  return d;
 }
 
 const freshDraft = {
@@ -102,9 +123,12 @@ function scheduleTimes(draft: Draft) {
   const end = new Date(endDate + "T" + draft.endTime);
   let error = "";
   if (draft.date && draft.startTime && draft.endTime) {
-    if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) ||
-        !localInput(start).startsWith(draft.date + "T" + draft.startTime) ||
-        !localInput(end).startsWith(endDate + "T" + draft.endTime)) {
+    if (
+      !Number.isFinite(start.getTime()) ||
+      !Number.isFinite(end.getTime()) ||
+      !localInput(start).startsWith(draft.date + "T" + draft.startTime) ||
+      !localInput(end).startsWith(endDate + "T" + draft.endTime)
+    ) {
       error = "该日期与时间组合在本机时区内不可用";
     } else if (end <= start) {
       error = "下课时间必须晚于上课时间";
@@ -120,8 +144,11 @@ function weekValidation(draft: Draft) {
   const first = Number(draft.firstWeek);
   const weeks = Number(draft.weeks);
   if (first + weeks - 1 > 52) return "覆盖的课次不能超出第 52 教学周";
-  if (weeks === 1 && draft.weekPattern !== "all" &&
-      first % 2 !== (draft.weekPattern === "odd" ? 1 : 0)) {
+  if (
+    weeks === 1 &&
+    draft.weekPattern !== "all" &&
+    first % 2 !== (draft.weekPattern === "odd" ? 1 : 0)
+  ) {
     return "所选范围没有符合单双周规则的课次";
   }
   return "";
@@ -134,8 +161,12 @@ function message(error: unknown) {
 function Status({ feedback }: { feedback?: Feedback }) {
   if (!feedback) return null;
   return (
-    <p className={"classroom-feedback" + (feedback.error ? " is-error" : "")}
-       role={feedback.error ? "alert" : "status"}>{feedback.text}</p>
+    <p
+      className={"classroom-feedback" + (feedback.error ? " is-error" : "")}
+      role={feedback.error ? "alert" : "status"}
+    >
+      {feedback.text}
+    </p>
   );
 }
 
@@ -147,7 +178,10 @@ function LoadState<T>({ listing, caption, retry }: {
   if (!listing.error) return listing.rows === null ? <p role="status">正在加载{caption}…</p> : null;
   return (
     <div className="classroom-load-error" role="alert">
-      <span>{caption}刷新失败。{listing.rows !== null ? "下方仍显示上次加载的内容。" : "请稍后重试。"}{listing.error}</span>
+      <span>
+        {caption}刷新失败。{listing.rows !== null ? "下方仍显示上次加载的内容。" : "请稍后重试。"}
+        {listing.error}
+      </span>
       <button type="button" className="plain" onClick={retry}>重新加载</button>
     </div>
   );
@@ -172,6 +206,19 @@ function ScheduleEditor({ draft, lesson, assets, saving, blocked, feedback, chan
   const { start, end, error } = scheduleTimes(draft);
   const weekError = lesson ? "" : weekValidation(draft);
 
+  const previewCount = useMemo(() => {
+    if (lesson || !draft.repeat) return 1;
+    const first = Number(draft.firstWeek) || 1;
+    const count = Number(draft.weeks) || 1;
+    let total = 0;
+    for (let w = first; w < first + count; w++) {
+      if (draft.weekPattern === "all") total++;
+      else if (draft.weekPattern === "odd" && w % 2 === 1) total++;
+      else if (draft.weekPattern === "even" && w % 2 === 0) total++;
+    }
+    return total;
+  }, [lesson, draft.repeat, draft.firstWeek, draft.weeks, draft.weekPattern]);
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!error && !weekError && draft.date && draft.startTime && draft.endTime) {
@@ -190,8 +237,8 @@ function ScheduleEditor({ draft, lesson, assets, saving, blocked, feedback, chan
         <fieldset disabled={saving}>
           {!lesson && (
             <div className="classroom-fields classroom-two-fields">
-              <label>学期<input name="term" value={draft.term} onChange={(e) => change("term", e.target.value)} required maxLength={120} /></label>
-              <label>课程<input name="course" value={draft.course} onChange={(e) => change("course", e.target.value)} required maxLength={120} /></label>
+              <label>学期<input name="term" placeholder="例如：2026 秋季学期" value={draft.term} onChange={(e) => change("term", e.target.value)} required maxLength={120} /></label>
+              <label>课程<input name="course" placeholder="例如：大学物理" value={draft.course} onChange={(e) => change("course", e.target.value)} required maxLength={120} /></label>
             </div>
           )}
           <div className="classroom-fields classroom-time-fields">
@@ -206,7 +253,7 @@ function ScheduleEditor({ draft, lesson, assets, saving, blocked, feedback, chan
           {!lesson && (
             <>
               <label className="classroom-check">
-                <input type="checkbox" checked={draft.repeat} onChange={(e) => change("repeat", e.target.checked)} />按教学周安排
+                <input type="checkbox" checked={draft.repeat} onChange={(e) => change("repeat", e.target.checked)} />按教学周批量排课
               </label>
               {draft.repeat && (
                 <>
@@ -217,18 +264,19 @@ function ScheduleEditor({ draft, lesson, assets, saving, blocked, feedback, chan
                       {Object.entries(patterns).map(([value, caption]) => <option key={value} value={value}>{caption}</option>)}
                     </select></label>
                   </div>
+                  {!weekError && <p className="classroom-muted">预计将生成 {previewCount} 节课次</p>}
                   {weekError && <p id="classroom-week-error" className="classroom-feedback is-error" role="alert">{weekError}</p>}
                 </>
               )}
             </>
           )}
-          <details className="classroom-options">
-            <summary>教师、地点和课件</summary>
+          <details className="classroom-options" open={Boolean(draft.teacher || draft.location || draft.material)}>
+            <summary>教师、地点和关联课件</summary>
             <div className="classroom-fields classroom-two-fields">
               <label>教师<input name="teacher" value={draft.teacher} onChange={(e) => change("teacher", e.target.value)} maxLength={120} /></label>
               <label>上课地点<input name="location" value={draft.location} onChange={(e) => change("location", e.target.value)} maxLength={120} /></label>
               <label>课件<select name="material" value={draft.material} onChange={(e) => change("material", e.target.value)}>
-                <option value="">待关联</option>
+                <option value="">待关联（可在下方我的文件上传）</option>
                 {assets.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select></label>
               <label>课件章节或页码<input name="chapter" value={draft.chapter} onChange={(e) => change("chapter", e.target.value)} maxLength={240} /></label>
@@ -246,16 +294,30 @@ function ScheduleEditor({ draft, lesson, assets, saving, blocked, feedback, chan
   );
 }
 
-function RecordingCard({ recording: r, questions, busy, feedback, process, mark }: {
+function RecordingCard({
+  lesson,
+  recording: r,
+  questions,
+  busy,
+  feedback,
+  process,
+  mark,
+  unmark,
+  openStudy,
+}: {
+  lesson: Lesson;
   recording: Recording;
   questions: Question[];
   busy: boolean;
   feedback?: Feedback;
   process: () => void;
   mark: (index: number) => void;
+  unmark: (index: number) => void;
+  openStudy?: (source: StudySource) => void;
 }) {
   const audio = useRef<HTMLAudioElement>(null);
   const [playbackError, setPlaybackError] = useState("");
+  const [activeSeg, setActiveSeg] = useState<number | null>(null);
 
   async function seek(segment: Segment) {
     if (!audio.current) return;
@@ -279,12 +341,17 @@ function RecordingCard({ recording: r, questions, busy, feedback, process, mark 
   return (
     <div className="classroom-recording">
       <div className="classroom-title-row">
-        <strong>课堂录音</strong>
+        <strong>课堂录音与音字回看</strong>
         <span className={"classroom-recording-state" + (r.status === "failed" ? " is-error" : "")}>
           {labels[r.status] || "状态暂不可用"}
         </span>
       </div>
       {r.error && <p className="classroom-feedback is-error" role="alert">{r.error}</p>}
+      {r.pending_marks_ms && r.pending_marks_ms.length > 0 && (
+        <p className="classroom-muted">
+          ⚡ 课中已实时打点 {r.pending_marks_ms.length} 处疑问（{r.pending_marks_ms.map(formatPaddedClock).join("、")}），转写完成后将自动对齐到对应句子。
+        </p>
+      )}
       {r.status === "uploading" && r.size > 0 && (
         <progress aria-label="录音上传进度" max={r.size} value={Math.min(r.received, r.size)} />
       )}
@@ -296,6 +363,12 @@ function RecordingCard({ recording: r, questions, busy, feedback, process, mark 
           preload="none"
           aria-label="课堂录音"
           src={"/api/classroom/recordings/" + r.id + "/audio"}
+          onTimeUpdate={(e) => {
+            if (!r.segments?.length) return;
+            const ms = e.currentTarget.currentTime * 1000;
+            const idx = r.segments.findIndex((s) => ms >= s.start_ms && ms <= s.end_ms + 300);
+            setActiveSeg(idx >= 0 ? idx : null);
+          }}
         />
       )}
       {playbackError && <p className="classroom-feedback is-error" role="alert">{playbackError}</p>}
@@ -307,41 +380,91 @@ function RecordingCard({ recording: r, questions, busy, feedback, process, mark 
       <Status feedback={feedback} />
       {r.segments && (
         <details className="classroom-transcript">
-          <summary>带时间戳的转写</summary>
-          {r.segments.map((s, i) => (
-            <div key={i} id={r.id + "-" + i} className="classroom-segment">
-              <button type="button" className="plain" onClick={() => void seek(s)}>{(s.start_ms / 1000).toFixed(1)} 秒</button>
-              <span>{s.text}</span>
-              {questions.some((q) => q.recording_id === r.id && q.segment === i) ? (
-                <small>我有疑问</small>
-              ) : (
-                <button type="button" className="plain" disabled={busy} onClick={() => mark(i)}>标记为我的疑问</button>
-              )}
-            </div>
-          ))}
+          <summary>带时间戳的音字同步转写（{r.segments.length} 段）</summary>
+          {r.segments.map((s, i) => {
+            const marked = questions.some((q) => q.recording_id === r.id && q.segment === i);
+            return (
+              <div
+                key={i}
+                id={r.id + "-" + i}
+                className={"classroom-segment" + (activeSeg === i ? " is-playing" : "") + (marked ? " is-marked" : "")}
+              >
+                <button type="button" className="plain segment-time-btn" onClick={() => void seek(s)}>
+                  {formatPaddedClock(s.start_ms)}
+                </button>
+                <span className="segment-text">{s.text}</span>
+                {marked ? (
+                  <button
+                    type="button"
+                    className="doubt-badge-btn"
+                    disabled={busy}
+                    title="点击取消疑问标记"
+                    onClick={() => unmark(i)}
+                  >
+                    ⚡ 我有疑问
+                  </button>
+                ) : (
+                  <button type="button" className="plain" disabled={busy} onClick={() => mark(i)}>
+                    标记为我的疑问
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </details>
       )}
       {r.evidence && (
         <div className="classroom-evidence">
           <h3>教师实际讲授进度</h3>
-          {r.evidence.length === 0 && <p>证据不足，待核对</p>}
-          {r.evidence.map((v, i) => (
-            <div className="classroom-actions" key={i}>
-              <span>{v.topic}</span>
-              <button type="button" className="plain" onClick={() => openEvidence(v.segment)}>听课堂出处</button>
-              {v.material_id ? <a href={"/api/files/" + v.material_id}>{v.chapter || "课件"}</a> : <small>课件关联待核对</small>}
-            </div>
-          ))}
+          {r.evidence.length === 0 && <p className="classroom-muted">证据不足，待核对</p>}
+          {r.evidence.map((v, i) => {
+            const page = slidePageOf(v.chapter);
+            return (
+              <div className="classroom-actions classroom-evidence-item" key={i}>
+                <strong>{v.topic}</strong>
+                <button type="button" className="plain" onClick={() => openEvidence(v.segment)}>
+                  听课堂出处
+                </button>
+                {v.material_id ? (
+                  <>
+                    <a href={"/api/files/" + v.material_id}>{v.chapter || "课件"}</a>
+                    {openStudy && (
+                      <button
+                        type="button"
+                        className="plain"
+                        onClick={() =>
+                          openStudy({
+                            recording_id: r.id,
+                            segment: v.segment,
+                            start_ms: r.segments?.[v.segment]?.start_ms,
+                            quote: r.segments?.[v.segment]?.text,
+                            course: lesson.course,
+                            asset_id: v.material_id || undefined,
+                            page: page || 1,
+                          })
+                        }
+                      >
+                        在伴学画布打开 →
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <small className="classroom-muted">课件关联待核对</small>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
   );
 }
 
-export function Classroom({ request, assets, active = true }: {
+export function Classroom({ request, assets, active = true, openStudy }: {
   request: Request;
   assets: Asset[];
   active?: boolean;
+  openStudy?: (source: StudySource) => void;
 }) {
   const [lessons, setLessons] = useState<Listing<Lesson>>({ rows: null });
   const [audio, setAudio] = useState<Listing<Recording>>({ rows: null });
@@ -352,6 +475,12 @@ export function Classroom({ request, assets, active = true }: {
   const [feedback, setFeedback] = useState<Record<string, Feedback>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+
+  const [viewMode, setViewMode] = useState<"both" | "week" | "list">("week");
+  const [weekOffset, setWeekOffset] = useState(0);
+  const [courseFilter, setCourseFilter] = useState("");
+  const [hideCancelled, setHideCancelled] = useState(false);
+
   const requestVersion = useRef(0);
   const cancelDialog = useRef<HTMLDialogElement>(null);
   const edit = lessons.rows?.find((l) => l.id === editor) || null;
@@ -399,8 +528,9 @@ export function Classroom({ request, assets, active = true }: {
     const dialog = cancelDialog.current;
     if (active && cancelTarget) {
       if (dialog && !dialog.open) dialog.showModal();
+    } else if (dialog?.open) {
+      dialog.close();
     }
-    else if (dialog?.open) dialog.close();
   }, [active, cancelTarget]);
 
   function setStatus(key: string, value?: Feedback) {
@@ -428,7 +558,7 @@ export function Classroom({ request, assets, active = true }: {
 
   function openEditor(key: string, lesson?: Lesson) {
     if (!feedback[key]?.error) setStatus(key);
-    setDrafts((prev) => prev[key] ? prev : { ...prev, [key]: lesson ? lessonDraft(lesson) : { ...freshDraft } });
+    setDrafts((prev) => (prev[key] ? prev : { ...prev, [key]: lesson ? lessonDraft(lesson) : { ...freshDraft } }));
     setEditor(key);
   }
 
@@ -457,18 +587,20 @@ export function Classroom({ request, assets, active = true }: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (editing) setLessons((prev) => ({
-        ...prev,
-        rows: prev.rows?.map((l) => l.id === key ? {
-          ...l,
-          teacher: slot.teacher,
-          location: slot.location,
-          starts: start.getTime() / 1000,
-          ends: end.getTime() / 1000,
-          material_id: slot.material_id,
-          chapter: slot.chapter,
-        } : l) || prev.rows,
-      }));
+      if (editing) {
+        setLessons((prev) => ({
+          ...prev,
+          rows: prev.rows?.map((l) => (l.id === key ? {
+            ...l,
+            teacher: slot.teacher,
+            location: slot.location,
+            starts: start.getTime() / 1000,
+            ends: end.getTime() / 1000,
+            material_id: slot.material_id,
+            chapter: slot.chapter,
+          } : l)) || prev.rows,
+        }));
+      }
       setDrafts((prev) => {
         const next = { ...prev };
         delete next[key];
@@ -506,8 +638,8 @@ export function Classroom({ request, assets, active = true }: {
   function cancelLesson(lesson: Lesson) {
     void run("cancel-" + lesson.id, async () => {
       await request("classroom/lessons/" + lesson.id, { method: "DELETE" });
-      setLessons((prev) => ({ ...prev, rows: prev.rows?.map((l) => l.id === lesson.id ? { ...l, cancelled: true } : l) || prev.rows }));
-      setEditor((current) => current === lesson.id ? null : current);
+      setLessons((prev) => ({ ...prev, rows: prev.rows?.map((l) => (l.id === lesson.id ? { ...l, cancelled: true } : l)) || prev.rows }));
+      setEditor((current) => (current === lesson.id ? null : current));
       setCancelTarget(null);
       return "已取消本次课";
     });
@@ -516,95 +648,309 @@ export function Classroom({ request, assets, active = true }: {
   function process(r: Recording) {
     void run(r.id, async () => {
       await request("classroom/recordings/" + r.id + "/process", { method: "POST" });
-      setAudio((prev) => ({ ...prev, rows: prev.rows?.map((item) => item.id === r.id ? { ...item, status: "queued", error: null } : item) || prev.rows }));
+      setAudio((prev) => ({
+        ...prev,
+        rows: prev.rows?.map((item) => (item.id === r.id ? { ...item, status: "queued", error: null } : item)) || prev.rows,
+      }));
       return "已提交处理";
     });
   }
 
+  const courseOptions = useMemo(() => {
+    const names = new Set((lessons.rows || []).map((l) => l.course));
+    return Array.from(names);
+  }, [lessons.rows]);
+
+  const filteredLessons = useMemo(() => {
+    return (lessons.rows || []).filter((l) => {
+      if (courseFilter && l.course !== courseFilter) return false;
+      if (hideCancelled && l.cancelled) return false;
+      return true;
+    });
+  }, [lessons.rows, courseFilter, hideCancelled]);
+
+  const weekStart = useMemo(() => {
+    const monday = startOfMonday(new Date());
+    monday.setDate(monday.getDate() + weekOffset * 7);
+    return monday;
+  }, [weekOffset]);
+
+  const weekDays = useMemo(() => {
+    return Array.from({ length: 7 }, (_, i) => {
+      const dayStart = new Date(weekStart);
+      dayStart.setDate(weekStart.getDate() + i);
+      const startSec = dayStart.getTime() / 1000;
+      const endSec = startSec + 86400;
+      const dayLessons = filteredLessons.filter((l) => l.starts >= startSec && l.starts < endSec);
+      const isToday = dayStart.toDateString() === new Date().toDateString();
+      return {
+        label: WEEKDAY_NAMES[i],
+        dateText: `${dayStart.getMonth() + 1}/${dayStart.getDate()}`,
+        isToday,
+        lessons: dayLessons,
+      };
+    });
+  }, [weekStart, filteredLessons]);
+
+  const nowSec = Date.now() / 1000;
+
   return (
     <article className="classroom">
       <div className="classroom-title-row classroom-page-heading">
-        <h1>课程与课表</h1>
-        <button type="button" disabled={!!busy} onClick={() => openEditor("new")}>添加课次</button>
+        <div>
+          <h1>课程与课表</h1>
+          <p className="classroom-muted">统一管理学期周课表、课堂录音音字回看与课程关联资料</p>
+        </div>
+        <div className="classroom-actions">
+          <div className="studio-tabs" role="group" aria-label="课表视图模式">
+            <button type="button" className={"studio-tab" + (viewMode === "both" ? " is-active" : "")} onClick={() => setViewMode("both")}>周视图 + 列表</button>
+            <button type="button" className={"studio-tab" + (viewMode === "week" ? " is-active" : "")} onClick={() => setViewMode("week")}>仅周课表</button>
+            <button type="button" className={"studio-tab" + (viewMode === "list" ? " is-active" : "")} onClick={() => setViewMode("list")}>仅课次详情</button>
+          </div>
+          <button type="button" disabled={!!busy} onClick={() => openEditor("new")}>添加课次</button>
+        </div>
       </div>
+
       {editor && drafts[editor] && (
         <ScheduleEditor
-          draft={drafts[editor]} lesson={edit} assets={assets} saving={busy === editor} blocked={!!busy}
+          draft={drafts[editor]}
+          lesson={edit}
+          assets={assets}
+          saving={busy === editor}
+          blocked={!!busy}
           feedback={feedback[editor]}
           change={(field, value) => setDrafts((prev) => ({ ...prev, [editor]: { ...prev[editor], [field]: value } }))}
           close={() => setEditor(null)}
           save={(draft, start, end) => save(editor, draft, start, end)}
         />
       )}
+
+      <SchoolImport request={request} onImported={() => void reload()} />
+      <details className="classroom-panel">
+        <summary>管理课程 · 删除课程</summary>
+        {[...new Map((lessons.rows || []).map(l => [l.course_id, l])).values()].map(l => <div className="row" key={l.course_id}>
+          <span>{l.course} · {l.term}</span>
+          <button type="button" className="plain" disabled={!!busy} onClick={() => {
+            if (!window.confirm(`删除《${l.course}》及其全部课次、课堂录音和相关提醒？已上传的课件和保存的笔记会保留。`)) return;
+            void run("delete-course", async () => { await request(`classroom/courses/${l.course_id}`, {method:"DELETE"}); await reload(); setCourseFilter(""); return "课程已删除"; });
+          }}>删除课程</button>
+        </div>)}
+        <Status feedback={feedback["delete-course"]} />
+      </details>
       <details className="classroom-panel classroom-csv">
         <summary>从 CSV 导入课表</summary>
         <p className="classroom-muted">时间使用北京时间。每行一项排课，单周或双周按教学周筛选。</p>
         <a href="/timetable-template.csv" download>下载 CSV 模板</a>
         <form className="classroom-form" onSubmit={importCsv}>
           <label>课表 CSV 文件<input name="timetable" type="file" accept=".csv,text/csv" required /></label>
-          <div className="classroom-actions"><button type="submit" disabled={!!busy}>{busy === "csv" ? "导入中…" : "导入课表"}</button></div>
+          <div className="classroom-actions">
+            <button type="submit" disabled={!!busy}>{busy === "csv" ? "导入中…" : "导入课表"}</button>
+          </div>
         </form>
         <Status feedback={feedback.csv} />
       </details>
-      <section className="classroom-lessons" aria-labelledby="classroom-lessons-title">
-        <div className="classroom-title-row">
-          <h2 id="classroom-lessons-title">课次与录音</h2>
+
+      {!!lessons.rows?.length && (
+        <div className="classroom-filter-bar">
+          <div className="classroom-actions">
+            <select
+              value={courseFilter}
+              onChange={(e) => setCourseFilter(e.target.value)}
+              aria-label="按课程筛选"
+              style={{ width: "auto" }}
+            >
+              <option value="">全部课程（{courseOptions.length}）</option>
+              {courseOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <label className="classroom-check">
+              <input type="checkbox" checked={hideCancelled} onChange={(e) => setHideCancelled(e.target.checked)} />
+              隐藏已取消课次
+            </label>
+          </div>
           <button type="button" className="plain" disabled={!!busy || refreshing} onClick={() => void reload()}>
             {refreshing ? "刷新中…" : "刷新"}
           </button>
         </div>
+      )}
+
+      {/* Weekly Timetable Grid */}
+      {viewMode !== "list" && !!lessons.rows?.length && (
+        <section className="classroom-panel week-grid-panel" aria-label="本周课表网格">
+          <div className="classroom-title-row">
+            <h2>周课表预览</h2>
+            <div className="classroom-actions">
+              <button type="button" className="plain" onClick={() => setWeekOffset((w) => w - 1)}>← 上一周</button>
+              <button type="button" className="plain" onClick={() => setWeekOffset(0)}>回到本周</button>
+              <button type="button" className="plain" onClick={() => setWeekOffset((w) => w + 1)}>下一周 →</button>
+            </div>
+          </div>
+          <div className="week-grid">
+            {weekDays.map((day) => (
+              <div key={day.label} className={"week-col" + (day.isToday ? " is-today" : "")}>
+                <div className="week-col__head">
+                  <strong>{day.label}</strong>
+                  <small>{day.dateText}</small>
+                </div>
+                <div className="week-col__body">
+                  {day.lessons.length === 0 ? (
+                    <span className="week-empty">—</span>
+                  ) : (
+                    day.lessons.map((l) => {
+                      const hasRec = audio.rows?.some((r) => r.lesson_id === l.id);
+                      return (
+                        <button
+                          key={l.id}
+                          type="button"
+                          className={"week-slot" + (l.cancelled ? " is-cancelled" : "")}
+                          onClick={() => {
+                            if (viewMode === "week") setViewMode("both");
+                            setTimeout(() => {
+                              document.getElementById("lesson-card-" + l.id)?.scrollIntoView({ behavior: "smooth", block: "center" });
+                            }, 50);
+                          }}
+                        >
+                          <strong>{l.course}</strong>
+                          <span>{localClock.format(new Date(l.starts * 1000))}–{localClock.format(new Date(l.ends * 1000))}</span>
+                          {l.location && <small>{l.location}</small>}
+                          {hasRec && <span className="week-slot__rec">🎙 有录音</span>}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Detailed Lessons & Recordings */}
+      <section
+        className="classroom-lessons"
+        aria-labelledby="classroom-lessons-title"
+        hidden={viewMode === "week"}
+      >
+        <div className="classroom-title-row">
+          <h2 id="classroom-lessons-title">课次与录音</h2>
+          {!lessons.rows?.length && (
+            <button type="button" className="plain" disabled={!!busy || refreshing} onClick={() => void reload()}>
+              {refreshing ? "刷新中…" : "刷新"}
+            </button>
+          )}
+        </div>
         {!editor && <Status feedback={feedback.new && !feedback.new.error ? feedback.new : undefined} />}
         <LoadState listing={lessons} caption="课表" retry={() => void reload()} />
-        {lessons.rows?.length === 0 && !lessons.error && <p className="classroom-panel classroom-muted">暂无课次，可以添加课次或导入课表。</p>}
-        {!!lessons.rows?.length && (
+        {lessons.rows?.length === 0 && !lessons.error && (
+          <p className="classroom-panel classroom-muted">暂无课次，可以点击右上角「添加课次」或从 CSV 导入整学期课表。</p>
+        )}
+        {!!filteredLessons.length && (
           <>
             <LoadState listing={audio} caption="课堂录音" retry={() => void reload()} />
             {!!audio.rows?.some((r) => r.segments?.length) && (
               <LoadState listing={questions} caption="疑问标记" retry={() => void reload()} />
             )}
-            {lessons.rows.map((lesson) => (
-              <section className="classroom-panel classroom-lesson" key={lesson.id}>
-                <div className="classroom-title-row">
-                  <div>
-                    <h3>{lesson.course}</h3>
-                    <p className="classroom-lesson-time">{lessonTime(lesson)}</p>
+            {filteredLessons.map((lesson) => {
+              const isOngoing = !lesson.cancelled && lesson.starts <= nowSec && lesson.ends > nowSec;
+              const isPast = lesson.ends <= nowSec;
+              const linkedAsset = assets.find((a) => a.id === lesson.material_id);
+              return (
+                <section
+                  id={"lesson-card-" + lesson.id}
+                  className={"classroom-panel classroom-lesson" + (isOngoing ? " is-ongoing" : "")}
+                  key={lesson.id}
+                >
+                  <div className="classroom-title-row">
+                    <div>
+                      <div className="classroom-actions">
+                        <h3>{lesson.course}</h3>
+                        {lesson.cancelled ? (
+                          <span className="classroom-recording-state">已取消</span>
+                        ) : isOngoing ? (
+                          <span className="pill-badge pill-badge--amber">● 正在上课</span>
+                        ) : isPast ? (
+                          <span className="classroom-recording-state">已结束</span>
+                        ) : (
+                          <span className="pill-badge pill-badge--sage">即将开始</span>
+                        )}
+                      </div>
+                      <p className="classroom-lesson-time">{lessonTime(lesson)}</p>
+                    </div>
+                    {linkedAsset && openStudy && (
+                      <button
+                        type="button"
+                        className="plain"
+                        onClick={() => openStudy({ asset_id: linkedAsset.id, page: 1, course: lesson.course, name: linkedAsset.name })}
+                      >
+                        阅读课件《{linkedAsset.name.slice(0, 14)}》
+                      </button>
+                    )}
                   </div>
-                  {lesson.cancelled && <span className="classroom-recording-state">已取消</span>}
-                </div>
-                <p className="classroom-muted">
-                  {[
-                    lesson.term,
-                    lesson.teaching_week && "第 " + lesson.teaching_week + " 教学周（" + patterns[lesson.week_pattern] + "）",
-                    lesson.teacher && "教师 " + lesson.teacher,
-                    lesson.location && "地点 " + lesson.location,
-                    lesson.chapter,
-                  ].filter(Boolean).join(" · ")}
-                </p>
-                {!lesson.cancelled && (
-                  <div className="classroom-actions">
-                    <button type="button" className="plain" disabled={!!busy} onClick={() => openEditor(lesson.id, lesson)}>修改课次</button>
-                    <button type="button" className="classroom-danger-link" disabled={!!busy} onClick={() => confirmCancel(lesson)}>取消本次课</button>
-                  </div>
-                )}
-                {editor !== lesson.id && <Status feedback={feedback[lesson.id] && !feedback[lesson.id].error ? feedback[lesson.id] : undefined} />}
-                {cancelTarget?.id !== lesson.id && <Status feedback={feedback["cancel-" + lesson.id]} />}
-                {audio.rows?.filter((r) => r.lesson_id === lesson.id).map((r) => (
-                  <RecordingCard
-                    key={r.id} recording={r} questions={questions.rows || []} busy={!!busy}
-                    feedback={feedback[r.id]}
-                    process={() => process(r)}
-                    mark={(i) => void run(r.id, async () => {
-                      await request("classroom/recordings/" + r.id + "/questions/" + i, { method: "PUT" });
-                      setQuestions((prev) => ({ ...prev, rows: [...(prev.rows || []), { recording_id: r.id, segment: i }] }));
-                      return "已标记为我的疑问";
-                    })}
-                  />
-                ))}
-              </section>
-            ))}
+                  <p className="classroom-muted">
+                    {[
+                      lesson.term,
+                      lesson.teaching_week && `第 ${lesson.teaching_week} 教学周（${patterns[lesson.week_pattern]}）`,
+                      lesson.teacher && `教师 ${lesson.teacher}`,
+                      lesson.location && `地点 ${lesson.location}`,
+                      lesson.chapter,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                  {!lesson.cancelled && (
+                    <div className="classroom-actions">
+                      <button type="button" className="plain" disabled={!!busy} onClick={() => openEditor(lesson.id, lesson)}>
+                        修改课次
+                      </button>
+                      <button type="button" className="classroom-danger-link" disabled={!!busy} onClick={() => confirmCancel(lesson)}>
+                        取消本次课
+                      </button>
+                    </div>
+                  )}
+                  {editor !== lesson.id && (
+                    <Status feedback={feedback[lesson.id] && !feedback[lesson.id].error ? feedback[lesson.id] : undefined} />
+                  )}
+                  {cancelTarget?.id !== lesson.id && <Status feedback={feedback["cancel-" + lesson.id]} />}
+                  {audio.rows
+                    ?.filter((r) => r.lesson_id === lesson.id)
+                    .map((r) => (
+                      <RecordingCard
+                        key={r.id}
+                        lesson={lesson}
+                        recording={r}
+                        questions={questions.rows || []}
+                        busy={!!busy}
+                        feedback={feedback[r.id]}
+                        process={() => process(r)}
+                        openStudy={openStudy}
+                        mark={(i) =>
+                          void run(r.id, async () => {
+                            await request(`classroom/recordings/${r.id}/questions/${i}`, { method: "PUT" });
+                            setQuestions((prev) => ({
+                              ...prev,
+                              rows: [...(prev.rows || []), { recording_id: r.id, segment: i }],
+                            }));
+                            return "已标记为我的疑问";
+                          })
+                        }
+                        unmark={(i) =>
+                          void run(r.id, async () => {
+                            await request(`classroom/recordings/${r.id}/questions/${i}`, { method: "DELETE" });
+                            setQuestions((prev) => ({
+                              ...prev,
+                              rows: (prev.rows || []).filter((q) => !(q.recording_id === r.id && q.segment === i)),
+                            }));
+                            return "已取消疑问标记";
+                          })
+                        }
+                      />
+                    ))}
+                </section>
+              );
+            })}
           </>
         )}
       </section>
+
       <dialog
         ref={cancelDialog}
         className="classroom-dialog"
@@ -616,7 +962,7 @@ export function Classroom({ request, assets, active = true }: {
           <>
             <h2 id="classroom-cancel-title">取消本次课？</h2>
             <p>{cancelTarget.course} · {lessonTime(cancelTarget)}</p>
-            <p className="classroom-muted">取消后，这节课的提醒将失效。</p>
+            <p className="classroom-muted">取消后，这节课的课堂录音提醒与主动建议将自动同步取消。</p>
             <Status feedback={feedback["cancel-" + cancelTarget.id]} />
             <div className="classroom-actions">
               <button type="button" className="plain" disabled={!!busy} onClick={() => setCancelTarget(null)}>保留课次</button>

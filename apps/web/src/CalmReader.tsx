@@ -1,0 +1,38 @@
+import {useEffect,useRef,useState} from 'react';
+import {type Api,jsonBody} from './CalmApp';
+import {type StudySource,StudyWorkspace} from './StudyWorkspace';
+import ChatMarkdown from './ChatMarkdown';
+import {CalmIcon} from './CalmIcon';
+export function CalmReader({request,source,sync,onClose,onAsk,onSaved,onChange,userKey=''}:{request:Api;source:StudySource;sync:number;onClose:()=>void;onAsk:(s:StudySource,text?:string)=>void;onSaved:()=>void;onChange:(s:StudySource)=>void;userKey?:string}){
+ const key='calm-draft:'+userKey+':'+(source.note_id==='new'?'new:'+(source.course_id||''):source.note_id||source.asset_id||'new');
+ const draft=useRef<any>(null);if(draft.current===null){try{draft.current=JSON.parse(sessionStorage.getItem(key)||'false')}catch{draft.current=false}}
+ const [note,setNote]=useState<any>(null),[title,setTitle]=useState(draft.current?.title||''),[content,setContent]=useState(draft.current?.content||''),[editing,setEditing]=useState(!!draft.current||source.note_id==='new');
+ const [page,setPage]=useState(source.page||1),[material,setMaterial]=useState<any>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[tools,setTools]=useState(false);
+ const scroll=useRef<HTMLDivElement>(null),saveTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+ const editingRef=useRef(editing);editingRef.current=editing;
+ const dirty=note?title!==note.title||content!==note.content:!!title||!!content;
+ async function load(){setError('');try{
+  if(source.note_id&&source.note_id!=='new'){const n=await request('workspace/notes/'+source.note_id);setNote(n);if(!editingRef.current){setTitle(n.title);setContent(n.content)}}
+  else if(source.asset_id)setMaterial(await request('workspace/materials/'+source.asset_id+'?page='+page));
+ }catch(e){setError((e as Error).message)}}
+ useEffect(()=>{void load()},[source.note_id,source.asset_id,page,sync]);
+ useEffect(()=>{if(editing&&dirty)sessionStorage.setItem(key,JSON.stringify({title,content}));},[title,content,editing]);
+ const selected={...source,...(note?.source||{}),note_id:note?.id||source.note_id,page,name:material?.name||source.name};
+ const readingTitle=note?.title||material?.name||source.name||'笔记';
+ function remember(){if(source.note_id==='new'||source.recording_id)return;void request('workspace/reading-state',jsonBody({source:selected,title:readingTitle,position:scroll.current?.scrollTop||0},'PUT')).catch(()=>{});}
+ useEffect(()=>{request('workspace/reading-state').then(r=>{if((r?.source?.note_id&&r.source.note_id===source.note_id)||(r?.source?.asset_id&&r.source.asset_id===source.asset_id)){if(scroll.current)scroll.current.scrollTop=r.position||0}}).catch(()=>{})},[note?.id]);
+ useEffect(()=>{const before=(e:BeforeUnloadEvent)=>{if(editing&&dirty){e.preventDefault();e.returnValue=''}};window.addEventListener('beforeunload',before);return()=>{window.removeEventListener('beforeunload',before);if(saveTimer.current)clearTimeout(saveTimer.current)}},[editing,dirty]);
+ function close(){if(editing&&dirty&&!confirm('这篇笔记有未保存内容，退出编辑并保留草稿？'))return;remember();onClose()}
+ async function save(){setBusy(true);setError('');try{const n=await request(source.note_id==='new'?'workspace/notes':'workspace/notes/'+source.note_id,jsonBody({...(!note?{id:crypto.randomUUID(),source:{course_id:source.course_id}}:{revision:note.revision}),title,content},!note?'POST':'PUT'));setNote(n);setEditing(false);sessionStorage.removeItem(key);onChange({...n.source,note_id:n.id});onSaved()}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
+ return <section className="calm-reader">
+  <header className="calm-head"><button className="calm-icon" aria-label="返回" onClick={close}><CalmIcon name="back"/></button><h1>{source.note_id?'笔记':'阅读资料'}</h1>{source.note_id?<button disabled={busy} onClick={()=>editing?void save():setEditing(true)}>{busy?'保存中…':editing?'保存':'编辑'}</button>:<button className="calm-icon" aria-label="更多阅读工具" onClick={()=>setTools(!tools)}><CalmIcon name="more"/></button>}</header>
+  {error&&<p role="alert" className="calm-error">{error} <button onClick={load}>重试</button></p>}
+  <div className="calm-reader-scroll" ref={scroll} onScroll={()=>{if(saveTimer.current)clearTimeout(saveTimer.current);saveTimer.current=setTimeout(remember,800)}}>
+   {source.recording_id||tools?<StudyWorkspace request={request} assets={[]} initial={selected} active onAskAssistant={t=>onAsk(selected,t)}/>:source.note_id?<div className="calm-note">
+    <small className="calm-muted">{note?.source?.course||source.course}</small>
+    {editing?<><label className="sr-only" htmlFor="note-title">笔记标题</label><input id="note-title" aria-label="笔记标题" className="calm-edit-title" value={title} onChange={e=>setTitle(e.target.value)} maxLength={200}/><label className="sr-only" htmlFor="note-content">笔记正文</label><textarea id="note-content" aria-label="笔记正文" className="calm-edit-content" value={content} onChange={e=>setContent(e.target.value)} maxLength={64000}/><button className="calm-link" onClick={()=>{if(dirty&&!confirm('放弃本次修改？'))return;setTitle(note?.title||'');setContent(note?.content||'');setEditing(false);sessionStorage.removeItem(key)}}>取消编辑</button></>:note?<><h2>{note.title}</h2><ChatMarkdown text={note.content} note/></>:<p className="calm-muted">正在读取笔记…</p>}
+   </div>:source.asset_id&&<div className="calm-material"><div className="calm-page-controls"><button disabled={page<=1} onClick={()=>{setPage(p=>p-1);onChange({...source,page:page-1})}}>上一页</button><span>第 {page} 页{material?.pages?' / '+material.pages:''}</span><button disabled={!material||page>=material.pages} onClick={()=>{setPage(p=>p+1);onChange({...source,page:page+1})}}>下一页</button></div>{/\.(pdf|pptx?)$/i.test(material?.name||source.name||'')?<iframe title="课件原页" src={'/api/workspace/materials/'+source.asset_id+'/pdf#page='+page}/>:material?<ChatMarkdown text={material.text} note/>:!error?<p className="calm-muted">正在读取资料…</p>:<a href={'/api/files/'+source.asset_id} download>下载文件</a>}</div>}
+  </div>
+  {!editing&&<footer className="calm-ask"><button onClick={()=>{remember();const text=getSelection()?.toString().trim();onAsk(selected,text?`请解释这里：${text.slice(0,2000)}`:undefined)}}>问助手 ↗</button></footer>}
+ </section>
+}
