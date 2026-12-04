@@ -22,4 +22,9 @@
 @media(max-width:1020px){.desktop-app .desktop-with-assistant .desktop-assistant{position:absolute;right:0;top:0;bottom:0;width:340px;z-index:5;box-shadow:-10px 0 35px #172d4d15}.desktop-app .desktop-document-tabs button{max-width:165px}.desktop-app .desktop-week th:first-child{width:30px}.desktop-app .desktop-rail{padding-left:10px;padding-right:10px}}
 .desktop-app .desktop-image-preview{margin:0 auto;max-width:1000px;text-align:center}.desktop-app .desktop-image-preview img{max-width:100%;height:auto}
 .desktop-app .desktop-overlay[hidden]{display:none}.desktop-app .desktop-rail-scroll{overflow-x:hidden}.desktop-app .desktop-recent button{min-width:0}
+/* Highlight the whole clickable material row, keeping its text button transparent. */
+.desktop-app .desktop-row:has(>button.desktop-row-main){border-radius:8px;transition:background-color .15s ease}
+.desktop-app .desktop-row:has(>button.desktop-row-main):is(:hover,:focus-within){background:#f6f8fb}
+.desktop-app .desktop-row:has(>button.desktop-row-main:active){background:#edf1f7}
+.desktop-app button.desktop-row-main:hover{filter:none}
 @media(max-height:650px){.desktop-app .desktop-rail{padding-top:15px;gap:12px}.desktop-app .desktop-nav button{padding-top:9px;padding-bottom:9px}.desktop-app .desktop-rail-footer>button{padding-top:8px;padding-bottom:8px}.desktop-app .desktop-user{padding-top:10px;padding-bottom:10px;min-height:53px}.desktop-app .desktop-rail-label:not(:first-child){margin-top:16px}}

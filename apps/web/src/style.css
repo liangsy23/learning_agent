@@ -86,7 +86,9 @@ button, .upload {
   cursor: pointer;
   transition: background .15s ease, transform .1s ease, border-color .15s ease;
 }
-button:hover:not(:disabled), .upload:hover { background: var(--forest-hover); }
+/* Keep the legacy green hover within the legacy shell and login screen. */
+:where(.app-layout, .login-screen) button:hover:not(:disabled),
+:where(.app-layout, .login-screen) .upload:hover { background: var(--forest-hover); }
 button:disabled { opacity: .52; cursor: not-allowed; }
 :focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
 
