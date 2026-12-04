@@ -1,4 +1,4 @@
-# The dedicated remote-managed tunnel routes learn.lsyuan.bond to http://web:8080.
+# Configure your own remote-managed tunnel hostname to route to http://web:8080.
 services:
   db:
     restart: unless-stopped
