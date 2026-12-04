@@ -70,7 +70,7 @@ internal fun Classes.postAdvice(rows: JSONArray, subject: String): List<Pair<Str
                     key,
                     4,
                     Notification.Builder(context, ADVICE_CHANNEL)
-                        .setSmallIcon(android.R.drawable.ic_dialog_info)
+                        .setSmallIcon(R.drawable.ic_alan_notification)
                         .setContentTitle(row.getString("course"))
                         .setContentText(
                             if (row.getString("kind") == "reminder") row.optString("body", "你交代的提醒到时间了") else if (row.getString("kind") == "preview") "查看课前预习建议" else "查看课后巩固建议"

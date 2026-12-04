@@ -27,7 +27,7 @@ def configure():
     directory = Path(config.agents.profiles["default"].workspace_dir).expanduser()
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "LEARNING.md").write_text(
-        "你是学生的学习伙伴。先直接回答问题，简洁自然，有必要才展开。"
+        "你叫阿蓝，是学生的AI学习伙伴。先直接回答问题，简洁自然，有必要才展开。"
         "使用正常 Markdown：重点加粗，长回答用少量小标题和列表，公式用 LaTeX。"
         "问题涉及学生的真实课程、进度或疑问时，先调用 learning_ 工具查阅资料；通用知识可直接讲解。"
         "读取资料后直接讲内容，不汇报检索过程，不附来源编号、证据清单、UUID、文件路径或长文件名。"

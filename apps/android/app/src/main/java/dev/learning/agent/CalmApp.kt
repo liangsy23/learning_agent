@@ -32,6 +32,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -122,7 +125,10 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
   topBar={if(!reader&&screen in listOf("chat","learn","follow"))Column{
    if(screen=="chat") Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal=12.dp)) {
     Box(Modifier.align(Alignment.CenterStart)){CalmIcon("search","搜索对话"){client.chatSearchOpen=!client.chatSearchOpen}}
-    Text("学习助手",Modifier.align(Alignment.Center),fontSize=18.sp,fontWeight=FontWeight.Medium)
+    Row(Modifier.align(Alignment.Center),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+     Image(painterResource(R.drawable.alan_portrait),contentDescription=null,contentScale=ContentScale.Crop,modifier=Modifier.size(28.dp).clip(CircleShape))
+     Text("阿蓝",fontSize=18.sp,fontWeight=FontWeight.Medium)
+    }
     Box(Modifier.align(Alignment.CenterEnd)){CalmIcon("more","更多"){menu=true}}
    } else CalmHeader(if(screen=="learn")"学习" else "跟进") {
     if(screen=="learn") {

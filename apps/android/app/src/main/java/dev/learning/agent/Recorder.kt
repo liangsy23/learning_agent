@@ -197,7 +197,7 @@ class Recorder : Service() {
                 4110,
                 Notification.Builder(this, "record")
                     .setContentTitle("课堂录音 · $course")
-                    .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                    .setSmallIcon(R.drawable.ic_alan_notification)
                     .setOngoing(true)
                     .setUsesChronometer(true)
                     .addAction(Notification.Action.Builder(null, "结束", stop).build())

@@ -1,3 +1,4 @@
+import { Brand } from "./Brand";
 import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
 import {Assistant,type ActiveContext} from './Assistant';
 import {type Api,jsonBody} from './CalmApp';
@@ -129,7 +130,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string};re
   return null;
  }
  return <div className="calm-app desktop-app">
-  <aside className="desktop-rail"><div className="desktop-brand"><CalmIcon name="book"/>学习助手</div><nav className="desktop-nav" aria-label="主导航">{nav('chat','对话','chat')}{nav('schedule','课程与课表','calendar')}{nav('library','资料库','folder')}{nav('tools','学习工具','sparkles')}</nav>
+  <aside className="desktop-rail"><div className="desktop-brand"><Brand/></div><nav className="desktop-nav" aria-label="主导航">{nav('chat','对话','chat')}{nav('schedule','课程与课表','calendar')}{nav('library','资料库','folder')}{nav('tools','学习工具','sparkles')}</nav>
    <div className="desktop-rail-scroll"><div className="desktop-rail-label">我的课程</div><select className="desktop-rail-term" aria-label="侧边栏学期" value={termId} onChange={e=>setTermId(e.target.value)}><option value="">全部学期</option>{data.terms.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select><nav className="desktop-course-nav" aria-label="我的课程">{currentCourses.map(c=><button key={c.id} aria-current={courseId===c.id&&['course','work','record'].includes(view)?'page':undefined} onClick={()=>chooseCourse(c)}><span className="desktop-course-dot"/>{c.name}</button>)}</nav>{!currentCourses.length&&!loading&&<p className="desktop-rail-empty">还没有课程</p>}<div className="desktop-rail-label">最近打开</div><div className="desktop-recent">{data.recent?.source&&<button onClick={()=>open(data.recent.source)}><CalmIcon name="file"/>{data.recent.title||'继续阅读'}</button>}{data.notes.filter(n=>n.id!==data.recent?.source?.note_id).slice(0,3).map(n=><button key={n.id} onClick={()=>openNote(n)}><CalmIcon name="book"/>{n.title}</button>)}</div></div>
    <div className="desktop-rail-footer"><button aria-current={view==='tasks'?'page':undefined} onClick={()=>navigate('tasks')}><CalmIcon name="check"/>任务与跟进</button><button onClick={()=>setMemory(true)}><CalmIcon name="settings"/>偏好与个人记忆</button><div className="desktop-user"><span>{user.name.slice(0,1).toUpperCase()}</span><strong>{user.name}</strong><button aria-label="账号设置" onClick={()=>setModal({type:'account'})}><CalmIcon name="more"/></button></div></div>
   </aside>

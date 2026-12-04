@@ -89,3 +89,12 @@
 - Android versionName 0.5.2、versionCode 7，沿用 dev.learning.agent.lan 包名与签名 SHA-256 028ee516259727831d78c1bcb314a6531e660761b070202e3eb94215eb119e1d。Web 0.6.1 和后端 0.6.0 不改动。
 - 已完成离线构建、0.5.1 覆盖升级及私有文件/隔离登录状态保留检查，模拟器验证单层标题、实际返回位置、课次/课程资料范围、资料菜单、课程删除确认、切周/历史、录音状态条与开始/结束；360 dp、130% 字体截图复查通过，无运行时崩溃。交互检查使用本地隔离接口，未提交真实课程删除或写入线上学习资料。模拟器原 peter 偏好文件按原始哈希恢复，新版仍可直接进入 peter 账号。截图及回执：.local/release-0.5.2/。
 - APK：工作区根目录 LearningAgent-LAN-0.5.2.apk，SHA-256 0b3577ef25c1c1d367bb13dcb8990f4e3a4735f2929641220fb6eccfb313bdbb。已上传 https://kimi.huangzhenghao.xyz/dl/LearningAgent-LAN-0.5.2.apk ，公网下载内容哈希一致，可覆盖旧版 LAN 包。用户真机显示待体验。
+
+## 阿蓝品牌 v1 · Web 0.6.2 / Android 0.5.3 · 2026-12-04 · GPT
+
+- 按用户确认名称“阿蓝”和选定读书形象接入品牌，原图保存于 docs/brand/alan-approved-v1.png，彩色图标和头像仅按平台规格缩放。
+- 更新 Android 安装名、自适应与主题图标、通知图标、登录页和聊天标题；更新 Web 页面标题、浏览器/主屏图标、manifest、登录、侧栏和聊天标题。对话身份配置同步为阿蓝。
+- Android versionCode 8，保留 dev.learning.agent.lan 包名与既有签名 SHA-256 028ee516259727831d78c1bcb314a6531e660761b070202e3eb94215eb119e1d；Web 0.6.2，后端仍为 0.6.0。
+- 已完成 Web/Android 构建、网页登录/桌面/手机宽度截图、浏览器与主屏图标/manifest 检查、Android 桌面图标/登录/聊天/设置截图。0.5.2 → 0.5.3 覆盖安装后 peter 账号会话字段一致，可直接进入；临时查看登录页后已按哈希恢复原偏好文件。截图及检查回执位于 .local/release-alan/。
+- 网页已发布至 https://learn.huangzhenghao.xyz，镜像 learning-agent-main-web:0.6.2；QwenPaw 身份配置镜像 learning-agent-main-qwenpaw:0.5.1。公网 peter 登录、头像加载和窄屏标题居中均通过，无页面异常。独立测试会话中真实模型回答名字为“阿蓝”，没有使用 peter 的对话会话。后端容器 ID 与启动时间保持一致；未运行数据库迁移。备份 /srv/learning-agent-main-state/backups/pre-alan-20261204-112443，包含原 Web/助手镜像记录、源码、部署覆盖文件及 QwenPaw 工作空间。
+- APK：工作区根目录 Alan-LAN-0.5.3.apk，SHA-256 1ca1dfd9b69b11e3cccecd19749426706812c597170191eae9965ebf5966a65e，下载 https://kimi.huangzhenghao.xyz/dl/Alan-LAN-0.5.3.apk 。公网下载哈希一致，可直接覆盖旧 LAN 版；真机显示待用户体验。

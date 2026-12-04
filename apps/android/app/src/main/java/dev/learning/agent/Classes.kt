@@ -247,7 +247,7 @@ class LessonAlarm : BroadcastReceiver() {
             id,
             1,
             Notification.Builder(context, "classes")
-                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setSmallIcon(R.drawable.ic_alan_notification)
                 .setContentTitle(item.getString("course"))
                 .setContentText("上课时间到了，点此确认是否录音")
                 .setContentIntent(confirm)

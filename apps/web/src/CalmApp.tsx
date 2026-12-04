@@ -1,3 +1,4 @@
+import { Brand } from "./Brand";
 import {useEffect,useRef,useState} from 'react';
 import {Assistant,type ActiveContext} from './Assistant';
 import {Classroom} from './Classroom';
@@ -45,7 +46,7 @@ export function CalmApp({user,request,leave}:{user:{id:string;name:string};reque
  const icon=(name:string,label:string,fn:()=>void)=><button type="button" className="calm-icon" aria-label={label} onClick={fn}><CalmIcon name={name}/></button>;
  const row=(title:string,sub:string,fn:()=>void,key:string)=><button className="calm-row" key={key} onClick={fn}><span className="calm-symbol"><CalmIcon name="book"/></span><span><strong>{title}</strong><small>{sub}</small></span><b aria-hidden="true">›</b></button>;
  return <div className={'calm-app'+(split&&source?' calm-split':'')}>
-  <aside className="calm-rail"><div className="calm-brand">学习助手</div><nav aria-label="主导航">{[['chat','chat','对话'],['learn','book','学习'],['follow','check','跟进']].map(([id,ic,title])=><button key={id} aria-current={tab===id?'page':undefined} onClick={()=>navigate(id)}><CalmIcon name={ic}/><span>{title}</span></button>)}</nav><button className="calm-account" onClick={()=>setMenu(!menu)}>{user.name} ···</button></aside>
+  <aside className="calm-rail"><div className="calm-brand"><Brand/></div><nav aria-label="主导航">{[['chat','chat','对话'],['learn','book','学习'],['follow','check','跟进']].map(([id,ic,title])=><button key={id} aria-current={tab===id?'page':undefined} onClick={()=>navigate(id)}><CalmIcon name={ic}/><span>{title}</span></button>)}</nav><button className="calm-account" onClick={()=>setMenu(!menu)}>{user.name} ···</button></aside>
   <main className="calm-main">
    <div className="calm-chat-pane" hidden={tab!=='chat'||!!source&&!split}>
     <Assistant active={tab==='chat'} compact={split} adviceCount={0} openStudy={open} viewAdvice={()=>navigate('follow')} activeContext={context} onClearContext={()=>setContext(null)} externalPrompt={prompt} onUploadFile={upload} uploadingFile={uploading} onOpenMemory={()=>setMemory(true)} onRecord={()=>setPanel('record')} onMenu={()=>setMenu(!menu)} onWorkspaceMutated={()=>{setSync(x=>x+1);void refresh()}} />

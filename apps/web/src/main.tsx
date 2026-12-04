@@ -1,3 +1,4 @@
+import { Brand } from "./Brand";
 import { CalmApp } from "./CalmApp";
 import { DesktopApp } from "./DesktopApp";
 import { CourseFiles, type FileScope } from "./CourseFiles";
@@ -452,7 +453,7 @@ function LegacySignedIn({ user, leave }: { user: User; leave: () => void }) {
         <div className="sidebar__top">
           <div className="app-brand">
             <span className="mark" aria-hidden="true">L</span>
-            {!autoCollapseRail && <span>学习助手</span>}
+            {!autoCollapseRail && <span>阿蓝</span>}
           </div>
           {screen !== "workspace" && (
             <button
@@ -724,10 +725,9 @@ function Workspace() {
     <main className="login-screen">
       <section className="login">
         <div className="app-brand">
-          <span className="mark" aria-hidden="true">L</span>
-          <span>学习助手</span>
+          <Brand/>
         </div>
-        <p className="login-subtitle muted">懂你课堂上下文的 Personal Learning Agent</p>
+        <p className="login-subtitle muted">你的个人学习伙伴</p>
         {connecting ? (
           <p role="status">正在连接…</p>
         ) : connectionError ? (
@@ -738,7 +738,7 @@ function Workspace() {
           </>
         ) : (
           <>
-            <h1>登录学习空间</h1>
+            <h1>登录阿蓝</h1>
             <form onSubmit={login}>
               <label>
                 账号

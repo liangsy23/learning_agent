@@ -1,3 +1,4 @@
+import { Brand } from "./Brand";
 import { CalmIcon } from "./CalmIcon";
 import ChatMarkdown from "./ChatMarkdown";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
@@ -105,7 +106,7 @@ async function call(path: string, signal: AbortSignal, init: RequestInit = {}) {
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     throw new Error(
-      typeof data.detail === "string" ? data.detail : "暂时无法连接学习助手",
+      typeof data.detail === "string" ? data.detail : "暂时无法连接阿蓝",
     );
   }
   return response;
@@ -586,7 +587,7 @@ export function Assistant({
   return (
     <section
       className={"assistant" + (dragging ? " assistant--dragging" : "")}
-      aria-label="学习助手对话"
+      aria-label="阿蓝对话"
       onDragOver={(e) => {
         if (onUploadFile) {
           e.preventDefault();
@@ -597,7 +598,7 @@ export function Assistant({
       onDrop={handleDrop}
     >
       <header className="assistant-head">
-        <h1>学习助手</h1><div className="assistant-tools">
+        <h1><Brand/></h1><div className="assistant-tools">
           <button className="calm-icon" type="button" aria-label="搜索对话" onClick={()=>setSearchOpen(v=>!v)}><CalmIcon name="search"/></button>
           <button className="calm-icon" type="button" aria-label="更多" onClick={onMenu}><CalmIcon name="more"/></button>
         </div>
@@ -655,7 +656,7 @@ export function Assistant({
           {busy && loaded && (
             <article className="chat-message chat-message--agent chat-message--streaming">
               <div className="chat-message__meta">
-                <strong>学习助手</strong>
+                <strong>阿蓝</strong>
               </div>
               {!partial&&<p className="reply-pending" role="status">正在思考…</p>}
               {partial && <ChatMarkdown text={partial} />}
@@ -702,7 +703,7 @@ export function Assistant({
             <textarea
               ref={textareaRef}
               rows={1}
-              aria-label="向学习助手提问"
+              aria-label="向阿蓝提问"
               maxLength={4000}
               placeholder="发消息…"
               value={draft}
