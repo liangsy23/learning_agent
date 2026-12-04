@@ -34,7 +34,7 @@ internal fun calmSearchColors() = TextFieldDefaults.colors(
 internal fun CalmLearning(
     client: Client, notes: List<JSONObject>, recent: JSONObject?, error: String,
     searching: Boolean, query: String, onQuery: (String) -> Unit, onSearch: (Boolean) -> Unit,
-    refresh: () -> Unit, read: (JSONObject) -> Unit, calendar: () -> Unit, manage: () -> Unit,
+    refresh: () -> Unit, read: (JSONObject) -> Unit, calendar: () -> Unit, manage: (FileAssignment) -> Unit,
 ) {
     var course by rememberSaveable { mutableStateOf("") }
     val courses = client.timetable.distinctBy { it.optString("term") + ":" + it.optString("course") }
@@ -134,7 +134,7 @@ internal fun CalmLearning(
                 item {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) { CalmLabel("课件与资料") }
-                        TextButton(onClick = manage) { Text("管理") }
+                        TextButton(onClick = { manage(FileAssignment(selected?.optionalText("course_id"))) }) { Text("管理") }
                     }
                 }
                 items(client.files.filter {

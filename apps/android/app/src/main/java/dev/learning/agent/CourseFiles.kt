@@ -2,17 +2,23 @@ package dev.learning.agent
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -49,6 +55,8 @@ internal fun CourseFiles(
     initial: FileAssignment,
     openWorkspace: (JSONObject) -> Unit,
     download: (Asset) -> Unit,
+    back: (() -> Unit)? = null,
+    status: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     val courses = courseChoices(client.timetable, client.files)
@@ -81,38 +89,36 @@ internal fun CourseFiles(
             .thenBy { entry -> entry.value.firstOrNull()?.course.orEmpty() },
     )
 
+    fun addFiles() {
+        when {
+            currentLesson != null -> pick(FileAssignment(currentCourse?.id, currentLesson))
+            filter == NO_COURSE || courses.isEmpty() -> pick(FileAssignment())
+            else -> chooseUpload = true
+        }
+    }
+    CalmSecondaryPage("课程资料", back, status, actions = {
+        CalmIcon("refresh", "刷新资料", client::loadFiles)
+        CalmIcon("plus", "添加资料", ::addFiles)
+    }) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
     ) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("课程资料", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = client::loadFiles, enabled = !client.filesBusy) { Text("刷新") }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                     CourseMenu(
-                        currentCourse?.label ?: if (filter == NO_COURSE) "未归类" else "全部课程",
+                        currentCourse?.name ?: if (filter == NO_COURSE) "未归类" else "全部课程",
                         courses,
                         listOf("全部课程" to null, "未归类" to NO_COURSE),
                     ) { filter = it }
                 }
-                Button(
-                    onClick = {
-                        when {
-                            currentLesson != null -> pick(FileAssignment(currentCourse?.id, currentLesson))
-                            filter == NO_COURSE || courses.isEmpty() -> pick(FileAssignment())
-                            else -> chooseUpload = true
-                        }
-                    },
-                    enabled = !client.timetableBusy || courses.isNotEmpty(),
-                ) { Text("添加资料") }
+                Text("${visible.size} 份资料", fontSize = 12.sp, color = CalmMuted)
             }
             if (currentLesson != null) {
                 client.timetable.find { it.optString("id") == currentLesson }?.let { row ->
-                    Text("添加资料到 ${lessonLabel(row)} 的课次", style = MaterialTheme.typography.bodySmall)
+                    Text("${lessonLabel(row)} · 添加的资料会关联此课次", fontSize = 12.sp, color = CalmMuted,
+                        modifier = Modifier.padding(top = 6.dp, bottom = 8.dp))
                 }
             }
             if (client.filesBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -149,38 +155,43 @@ internal fun CourseFiles(
             }
         }
         grouped.forEach { (courseId, files) ->
-            item(key = "file-group:$courseId") {
-                val label = courses.find { it.id == courseId }?.label ?: "未归类"
-                Text(label, Modifier.padding(top = 7.dp), style = MaterialTheme.typography.titleMedium)
+            if (filter == null) item(key = "file-group:$courseId") {
+                val label = courses.find { it.id == courseId }?.name ?: "未归类"
+                CalmLabel(label)
             }
             items(files.sortedBy { it.name }, key = { "asset:${it.id}" }) { file ->
                 val kind = file.name.substringAfterLast('.', "").lowercase()
-                OutlinedCard(Modifier.fillMaxWidth()) {
-                    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 9.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
-                            Text(kind.uppercase().take(5).ifBlank { "文件" }, Modifier.padding(7.dp), style = MaterialTheme.typography.labelSmall)
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            val date = client.timetable.find { it.optString("id") == file.lessonId }?.let(::lessonLabel)
-                            Text(listOfNotNull(formatSize(file.size), date).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                var more by remember { mutableStateOf(false) }
+                fun openFile() {
+                    if (kind in supportedPreview) {
+                        val source = JSONObject().put("asset_id", file.id).put("page", 1)
+                        file.courseId?.let { source.put("course_id", it) }
+                        file.lessonId?.let { source.put("lesson_id", it) }
+                        openWorkspace(source)
+                    } else download(file)
+                }
+                Row(Modifier.fillMaxWidth().clickable(onClick = ::openFile).padding(vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(color = Color(0xFFF3F5F9), shape = RoundedCornerShape(11.dp), modifier = Modifier.size(40.dp)) {
+                        Box(contentAlignment = Alignment.Center) { Text(kind.uppercase().take(4).ifBlank { "文件" }, fontSize = 10.sp, color = CalmMuted) }
                     }
-                    Row(Modifier.padding(horizontal = 5.dp)) {
-                        if (kind in supportedPreview) {
-                            TextButton(onClick = {
-                                val source = JSONObject().put("asset_id", file.id).put("page", 1)
-                                file.lessonId?.let { source.put("lesson_id", it) }
-                                openWorkspace(source)
-                            }) { Text("打开") }
+                    Column(Modifier.weight(1f)) {
+                        Text(file.name, fontSize = 16.sp, lineHeight = 23.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val date = client.timetable.find { it.optString("id") == file.lessonId }?.let(::lessonLabel)
+                        Text(listOfNotNull(formatSize(file.size), date).joinToString(" · "), fontSize = 12.sp, color = CalmMuted, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    Box {
+                        IconButton(onClick = { more = true }, modifier = Modifier.semantics { contentDescription = "管理资料 ${file.name}" }) { CalmGlyph("more") }
+                        DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                            DropdownMenuItem(text = { Text("保存到手机") }, enabled = !client.filesBusy, onClick = { more = false; download(file) })
+                            DropdownMenuItem(text = { Text("更改归属") }, enabled = !client.filesBusy, onClick = { more = false; assigning = file.id })
                         }
-                        TextButton(onClick = { download(file) }, enabled = !client.filesBusy) { Text("保存") }
-                        TextButton(onClick = { assigning = file.id }, enabled = !client.filesBusy) { Text("归类") }
                     }
                 }
+                CalmDivider()
             }
         }
+    }
     }
 
     if (chooseUpload) AssignmentDialog("添加资料", "选择文件", FileAssignment(currentCourse?.id), courses, client.timetable,
@@ -206,10 +217,14 @@ private fun CourseMenu(
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
-            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        TextButton(onClick = { open = true }, shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.textButtonColors(containerColor = Color(0xFFF5F6F8), contentColor = MaterialTheme.colorScheme.onSurface),
+            contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.widthIn(max = 260.dp)) {
+            Text(label, modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.width(6.dp))
+            CalmGlyph("chevron-down", Modifier.size(14.dp))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 360.dp)) {
             (extra + choices.map { it.label to it.id }).forEach { (title, id) ->
                 DropdownMenuItem(text = { Text(title) }, onClick = { open = false; onSelect(id) })
             }

@@ -13,6 +13,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.time.DayOfWeek
@@ -35,10 +39,13 @@ internal fun WeekSchedule(
     recordings: List<LocalRecording>,
     openSettings: () -> Unit,
     openRecordings: () -> Unit,
+    back: (() -> Unit)? = null,
+    status: @Composable () -> Unit = {},
     openFiles: (FileAssignment) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var options by remember { mutableStateOf(false) }
     var importOpen by remember { mutableStateOf(false) }
     var manageOpen by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<JSONObject?>(null) }
@@ -46,7 +53,7 @@ internal fun WeekSchedule(
     var deleting by remember { mutableStateOf(false) }
     if (importOpen) SchoolImport(client) { importOpen = false }
     if (manageOpen) AlertDialog(onDismissRequest = { if (!deleting) manageOpen = false }, title = { Text("管理课程") },
-        text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { Text(deleteStatus); client.timetable.distinctBy { it.optString("course_id") }.forEach { row ->
+        text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { if (deleteStatus.isNotBlank()) Text(deleteStatus); client.timetable.distinctBy { it.optString("course_id") }.forEach { row ->
             TextButton(onClick = { deleteTarget = row }, enabled = !deleting) { Text("删除 · ${row.optString("course")}") }
         } } }, confirmButton = { TextButton(onClick = { manageOpen = false }) { Text("关闭") } })
     deleteTarget?.let { row -> AlertDialog(onDismissRequest = { if (!deleting) deleteTarget = null }, title = { Text("删除《${row.optString("course")}》？") },
@@ -85,112 +92,85 @@ internal fun WeekSchedule(
         it.state == RecordingUploadState.UNASSIGNED || it.state == RecordingUploadState.FAILED
     }
 
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    historyCourse?.name ?: "我的课表",
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                TextButton(onClick = client::syncClasses, enabled = !client.timetableBusy) { Text("刷新课表") }
-            }
-            Row {
-                TextButton(onClick = { importOpen = true }) { Text("从学校导入") }
-                TextButton(onClick = { manageOpen = true }) { Text("管理课程") }
-            }
-            if (client.timetableBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (client.timetableNotice.isNotBlank()) Text(client.timetableNotice, color = MaterialTheme.colorScheme.error)
-            if (Build.VERSION.SDK_INT >= 33 &&
-                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            ) {
-                TextButton(onClick = openSettings) { Text("设置课堂提醒") }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (historyCourse == null) {
-                    Box(Modifier.weight(1f)) {
-                        TextButton(onClick = { historyMenu = true }, enabled = courses.isNotEmpty()) { Text("课程历史") }
-                        DropdownMenu(expanded = historyMenu, onDismissRequest = { historyMenu = false }) {
-                            courses.forEach { course ->
-                                DropdownMenuItem(text = { Text(course.label) }, onClick = {
-                                    history = course.id
-                                    historyMenu = false
-                                })
-                            }
-                        }
-                    }
-                } else {
-                    TextButton(onClick = { history = null; offset = 0 }, modifier = Modifier.weight(1f)) {
-                        Text("返回本周")
-                    }
-                }
-                TextButton(onClick = openRecordings) { Text(if (pending > 0) "录音待处理 · $pending" else "录音详情") }
-            }
-            if (historyCourse == null) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { offset-- }) { Text("上一周") }
-                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (offset == 0) "本周" else "${week.format(shortDayLabel)}起", style = MaterialTheme.typography.titleSmall)
-                        Text("${week.format(shortDayLabel)} – ${week.plusDays(6).format(shortDayLabel)}", style = MaterialTheme.typography.bodySmall)
-                    }
-                    TextButton(onClick = { offset++ }) { Text("下一周") }
-                }
-            }
-            if (historyCourse == null && offset == 0 && next != null) {
-                val current = next.optLong("starts") <= now.epochSecond
-                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.medium) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
-                        Text(if (current) "正在上课" else "下一节", style = MaterialTheme.typography.labelMedium)
-                        Text("${next.optString("course")} · ${next.startAt(zone).format(dayLabel)} ${next.startAt(zone).format(timeLabel)}")
-                    }
-                }
+    if (historyMenu) AlertDialog(
+        onDismissRequest = { historyMenu = false }, title = { Text("课程历史") },
+        text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+            courses.forEach { course -> TextButton(onClick = { history = course.id; historyMenu = false }, modifier = Modifier.fillMaxWidth()) {
+                Text(course.label, modifier = Modifier.fillMaxWidth())
+            } }
+        } }, confirmButton = { TextButton(onClick = { historyMenu = false }) { Text("关闭") } },
+    )
+    CalmSecondaryPage(if (historyCourse == null) "本周课表" else "课程历史", back, status, actions = {
+        Box {
+            CalmIcon("more", "课表选项") { options = true }
+            DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
+                DropdownMenuItem(text = { Text("从学校导入") }, onClick = { options = false; importOpen = true })
+                DropdownMenuItem(text = { Text("管理课程") }, onClick = { options = false; manageOpen = true })
+                DropdownMenuItem(text = { Text("课程历史") }, enabled = courses.isNotEmpty(), onClick = { options = false; historyMenu = true })
+                DropdownMenuItem(text = { Text(if (pending > 0) "录音待处理 · $pending" else "录音详情") }, onClick = { options = false; openRecordings() })
+                DropdownMenuItem(text = { Text("刷新课表") }, enabled = !client.timetableBusy, onClick = { options = false; client.syncClasses() })
             }
         }
-        if (days.isEmpty() && client.timetableLoaded && !client.timetableBusy) {
+    }) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
+        ) {
             item {
-                Text(
-                    if (rows.isEmpty()) "还没有课次，可以在 Web 端添加或导入课表。" else "这段时间没有课次。",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 16.dp),
-                )
-            }
-        }
-        days.forEach { (day, lessons) ->
-            item(key = "day:$day") {
-                Text(if (day == today) "今天 · ${day.format(dayLabel)}" else day.format(dayLabel), style = MaterialTheme.typography.titleMedium)
-            }
-            items(lessons, key = { it.getString("id") }) { lesson ->
-                val courseId = lesson.optionalText("course_id")
-                val start = lesson.startAt(zone).format(timeLabel)
-                val end = Instant.ofEpochSecond(lesson.optLong("ends")).atZone(zone).format(timeLabel)
-                val cancelled = lesson.optBoolean("cancelled")
-                val label = buildList {
-                    if (cancelled) add("已取消")
-                    lesson.optionalText("teacher")?.let { add("教师 $it") }
-                    lesson.optionalText("location")?.let { add("地点 $it") }
-                    val teachingWeek = lesson.optInt("teaching_week")
-                    if (teachingWeek > 0) {
-                        val recurrence = when (lesson.optString("week_pattern")) {
-                            "odd" -> "单周"
-                            "even" -> "双周"
-                            else -> "每周"
+                if (historyCourse == null) Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CalmIcon("back", "上一周") { offset-- }
+                    TextButton(onClick = { offset = 0 }, modifier = Modifier.weight(1f), colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (offset == 0) "本周" else "${week.format(shortDayLabel)}起", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                            Text("${week.format(shortDayLabel)} – ${week.plusDays(6).format(shortDayLabel)}", fontSize = 12.sp, color = CalmMuted)
                         }
-                        add("第 $teachingWeek 教学周（$recurrence）")
                     }
-                }.joinToString(" · ")
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                        Text("$start – $end", style = MaterialTheme.typography.labelMedium)
-                        Text(lesson.optString("course"), style = MaterialTheme.typography.titleMedium)
-                        if (label.isNotEmpty()) Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (courseId != null) TextButton(onClick = { openFiles(FileAssignment(courseId, lesson.getString("id"))) }) { Text("课次资料") }
+                    CalmIcon("forward", "下一周") { offset++ }
+                } else Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(historyCourse.name, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { history = null; offset = 0 }) { Text("返回本周") }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                if (client.timetableBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (client.timetableNotice.isNotBlank()) Text(client.timetableNotice, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    TextButton(onClick = openSettings) { Text("开启上课提醒", fontSize = 13.sp) }
+                }
+                if (historyCourse == null && offset == 0 && next != null) {
+                    Surface(color = Color(0xFFF3F6FC), shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(if (next.optLong("starts") <= now.epochSecond) "正在上课" else "下一节", color = CalmBlue, fontSize = 12.sp)
+                            Text(next.optString("course"), fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                            Text("${next.startAt(zone).format(dayLabel)} ${next.startAt(zone).format(timeLabel)}" +
+                                (next.optionalText("location")?.let { " · $it" } ?: ""), fontSize = 12.sp, color = CalmMuted)
+                        }
+                    }
+                }
+            }
+            if (days.isEmpty() && client.timetableLoaded && !client.timetableBusy) item {
+                Text(if (rows.isEmpty()) "还没有课次，可以从右上角导入课表。" else "这段时间没有课次。", color = CalmMuted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 28.dp))
+            }
+            days.forEach { (day, lessons) ->
+                item(key = "day:$day") { CalmLabel(if (day == today) "今天 · ${day.format(dayLabel)}" else day.format(dayLabel)) }
+                items(lessons, key = { it.getString("id") }) { lesson ->
+                    val courseId = lesson.optionalText("course_id")
+                    val cancelled = lesson.optBoolean("cancelled")
+                    val details = listOfNotNull(lesson.optionalText("location"), lesson.optionalText("teacher")).joinToString(" · ")
+                    Surface(onClick = { if (courseId != null) openFiles(FileAssignment(courseId, lesson.getString("id"))) }, color = Color.Transparent, enabled = courseId != null) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Column(Modifier.width(48.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(lesson.startAt(zone).format(timeLabel), fontSize = 14.sp)
+                                Text(Instant.ofEpochSecond(lesson.optLong("ends")).atZone(zone).format(timeLabel), fontSize = 12.sp, color = CalmMuted)
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(lesson.optString("course"), fontSize = 17.sp, lineHeight = 24.sp, color = if (cancelled) CalmMuted else MaterialTheme.colorScheme.onSurface)
+                                if (details.isNotBlank()) Text(details, fontSize = 12.sp, color = CalmMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                if (cancelled) Text("已取消", fontSize = 12.sp, color = CalmMuted)
+                            }
+                            if (courseId != null) CalmGlyph("forward", Modifier.size(16.dp))
+                        }
+                    }
+                    CalmDivider()
+                }
             }
         }
     }

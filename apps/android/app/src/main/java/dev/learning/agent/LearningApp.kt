@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -35,6 +36,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import java.text.DateFormat
 import java.util.Date
 import org.json.JSONObject
@@ -528,7 +531,7 @@ internal fun formatSize(bytes: Long): String = when {
 }
 
 @Composable
-internal fun SettingsPage(client: Client, back: () -> Unit, canLogout: Boolean) {
+internal fun SettingsPage(client: Client, back: () -> Unit, canLogout: Boolean, status: @Composable () -> Unit = {}) {
     val context = LocalContext.current
     var hasNotifications by remember {
         mutableStateOf(
@@ -548,30 +551,44 @@ internal fun SettingsPage(client: Client, back: () -> Unit, canLogout: Boolean) 
         hasNotifications = granted
         if (granted) client.retryRecordings()
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("设置", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = back) { Text("返回") }
+    var showOrigin by remember { mutableStateOf(false) }
+    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
+    CalmSecondaryPage("设置", back, status) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 16.dp, bottom = 28.dp)) {
+            Surface(color = Color(0xFFF5F6F8), shape = RoundedCornerShape(18.dp)) {
+                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Surface(color = Color.White, shape = CircleShape, modifier = Modifier.size(46.dp)) {
+                        Box(contentAlignment = Alignment.Center) { Text(client.account.take(1).uppercase(), fontSize = 20.sp, color = CalmBlue) }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(client.account, fontSize = 19.sp, fontWeight = FontWeight.Medium)
+                        Text("当前账号", fontSize = 12.sp, color = CalmMuted)
+                    }
+                }
+            }
+            CalmLabel("课堂提醒")
+            CalmSettingRow("通知提醒", if (hasNotifications) "已开启" else "未开启") {
+                if (!hasNotifications && Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else alarmSettings.launch(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+            }
+            CalmSettingRow("准时提醒", if (hasExactAlarms) "已开启" else "未开启") {
+                if (Build.VERSION.SDK_INT >= 31) alarmSettings.launch(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + context.packageName)))
+            }
+            Text("用于提醒你开始课堂录音。", fontSize = 12.sp, color = CalmMuted, modifier = Modifier.padding(top = 10.dp))
+            CalmLabel("应用")
+            CalmSettingRow("服务连接", Uri.parse(client.origin).host ?: client.origin) { showOrigin = !showOrigin }
+            if (showOrigin) Text(client.origin, fontSize = 12.sp, color = CalmMuted, modifier = Modifier.padding(vertical = 12.dp))
+            Row(Modifier.fillMaxWidth().padding(vertical = 17.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("版本", fontSize = 16.sp, modifier = Modifier.weight(1f))
+                Text(version, fontSize = 13.sp, color = CalmMuted)
+            }
+            CalmDivider()
+            if (client.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (client.notice.isNotBlank()) Text(client.notice, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
+            TextButton(onClick = client::logout, enabled = !client.busy && canLogout,
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                modifier = Modifier.fillMaxWidth().padding(top = 28.dp).heightIn(min = 48.dp)) { Text("退出登录") }
+            if (!canLogout) Text("停止录音后可退出账号。", fontSize = 12.sp, color = CalmMuted, modifier = Modifier.padding(top = 4.dp))
         }
-        Text(client.account, style = MaterialTheme.typography.titleMedium)
-        Text(client.origin, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        HorizontalDivider()
-        Text("课堂提醒与权限", style = MaterialTheme.typography.titleMedium)
-        if (!hasNotifications && Build.VERSION.SDK_INT >= 33) {
-            Text("允许通知后，可准时收到上课录音提醒与主动巩固建议。")
-            TextButton(onClick = { notifications.launch(Manifest.permission.POST_NOTIFICATIONS) }) { Text("允许通知") }
-            TextButton(onClick = {
-                alarmSettings.launch(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-            }) { Text("打开系统通知设置") }
-        }
-        if (!hasExactAlarms && Build.VERSION.SDK_INT >= 31) TextButton(onClick = {
-            alarmSettings.launch(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + context.packageName)))
-        }) { Text("允许准时提醒") }
-        if (hasNotifications && hasExactAlarms) Text("通知和准时提醒已允许")
-        HorizontalDivider()
-        if (client.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (client.notice.isNotBlank()) Text(client.notice)
-        OutlinedButton(onClick = client::logout, enabled = !client.busy && canLogout) { Text("退出") }
-        if (!canLogout) Text("停止录音后可退出账号。", style = MaterialTheme.typography.bodySmall)
     }
 }
