@@ -114,8 +114,8 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
  fun refresh(){client.loadFiles();client.syncClasses();scope.launch{try{notes=(client.workspace("notes") as JSONArray).objects();recent=client.apiCall("workspace/reading-state") as? JSONObject;error=""}catch(e:CancellationException){throw e}catch(e:Exception){error="部分资料暂时未能加载，请重试。"}}}
  LaunchedEffect(Unit) { refresh();if(!client.chatLoaded)client.loadChat() }
  LaunchedEffect(screen) { if(screen=="learn")refresh();if(screen=="chat"&&!client.chatLoaded)client.loadChat() }
- LaunchedEffect(openAdvice) { if(openAdvice){screen="follow";onAdviceOpened()} }
- BackHandler(!reader&&screen!="chat") { if(screen in listOf("calendar","files","settings"))back() else screen="chat" }
+ LaunchedEffect(openAdvice) { if(openAdvice){navigate("advice");onAdviceOpened()} }
+ BackHandler(!reader&&screen!="chat") { if(screen in listOf("calendar","files","settings","advice"))back() else screen="chat" }
  val recordingStatus: @Composable ()->Unit = {
   if(capture.phase!=CapturePhase.IDLE) Row(Modifier.fillMaxWidth().background(Color(0xFFFCF0EE)).clickable{record=true}.padding(horizontal=20.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){Text(when(capture.phase){CapturePhase.STARTING->"正在启动录音";CapturePhase.STOPPING->"正在保存录音";else->"● 正在录音"},color=Color(0xFFA2443F),fontSize=13.sp);Spacer(Modifier.weight(1f));Text("查看",fontSize=13.sp,color=CalmBlue)}
   if(recordNotice.isNotBlank())Text(recordNotice,fontSize=13.sp,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(horizontal=20.dp))
@@ -150,6 +150,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
    "calendar"->pages.SaveableStateProvider("calendar"){WeekSchedule(client,recordings,{navigate("settings")},{recordDetails=true},openFiles=::files,back=::back,status=recordingStatus)}
    "files"->pages.SaveableStateProvider("files:${assignment.courseId}:${assignment.lessonId}"){CourseFiles(client,assignment,::read,download={client.selected=it;download.launch(it.name)},back=::back,status=recordingStatus)}
    "follow"->CalmFollowups(client)
+   "advice"->CalmAdvice(client,::back,recordingStatus,::read){text->client.chatDraft=text;home("chat")}
    "settings"->SettingsPage(client,::back,capture.phase==CapturePhase.IDLE,recordingStatus)
   }
  }}
@@ -157,6 +158,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
   if(screen=="learn")TextButton(onClick={menu=false;navigate("calendar")}){Text("导入与管理课表")}
   TextButton(onClick={menu=false;record=true}){Text("课堂录音")}
   TextButton(onClick={menu=false;files(FileAssignment())}){Text("管理课程资料")}
+  TextButton(onClick={menu=false;navigate("advice")}){Text("课堂建议")}
   TextButton(onClick={menu=false;memory=true}){Text("关于你")}
   TextButton(onClick={menu=false;reminderSettings=true;client.loadAdvice()}){Text("提醒偏好")}
   TextButton(onClick={menu=false;navigate("settings")}){Text("设置")}

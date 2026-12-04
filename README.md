@@ -1,6 +1,6 @@
 # 阿蓝 · Learning Agent
 
-当前 Web 版本为 0.6.2，后端为 0.6.0，Android 为 0.5.3，开发与服务器部署以本目录为准。产品名为阿蓝，品牌素材见 [品牌说明](docs/brand/README.md)。线上入口为 https://learn.huangzhenghao.xyz，发布记录见 [preject_log.md](preject_log.md)。电脑端功能及边界见 [桌面工作空间](docs/desktop-workspace.md)。
+当前 Web 版本为 0.6.2，后端为 0.6.0，Android 为 0.5.4，开发与服务器部署以本目录为准。产品名为阿蓝，品牌素材见 [品牌说明](docs/brand/README.md)。线上入口为 https://learn.huangzhenghao.xyz，发布记录见 [preject_log.md](preject_log.md)。电脑端功能及边界见 [桌面工作空间](docs/desktop-workspace.md)。
 
 Android 和 Web 通过 Learning Backend 共用账号与文件。Backend 负责身份、授权、服务绑定和持久化。QwenPaw 负责执行 Agent 任务，DeepTutor 提供独立工作空间。本阶段可用笔记本创建和回读来验证 DeepTutor 连接。
 
@@ -59,10 +59,10 @@ Codex 临时演示的启动、备份和恢复步骤见[演示源站恢复说明]
 cd apps/android
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n dev.learning.agent/.MainActivity
+adb shell am start -n dev.learning.agent.lan/dev.learning.agent.MainActivity
 ```
 
-Android 模拟器默认 Backend 地址是 `http://10.0.2.2:8010`。模拟器没有虚拟网络路由或使用 USB 真机时，可运行 `adb reverse tcp:8010 tcp:8010` 并在登录页填写 `http://127.0.0.1:8010`。同一账号可以查看 Web 上传的文件，点击文件可用系统文件选择器保存副本。Android 使用 Android Keystore 保护本机保存的登录令牌，重新打开 App 时自动恢复会话。主动退出会在服务端撤销令牌。升级前的会话需要重新登录一次。明文 HTTP 仅在 debug 构建开启。
+Android 默认连接 `https://learn.huangzhenghao.xyz`，正常使用不需要 USB 或本地 Docker。连接本机开发后端时，模拟器可填写 `http://10.0.2.2:8010`；模拟器没有虚拟网络路由或使用 USB 真机时，可运行 `adb reverse tcp:8010 tcp:8010` 并填写 `http://127.0.0.1:8010`。同一账号可以查看 Web 上传的文件，点击文件可用系统文件选择器保存副本。Android 使用 Android Keystore 保护本机保存的登录令牌，重新打开 App 时自动恢复会话。主动退出会在服务端撤销令牌。覆盖升级沿用同一包名和签名，不主动清除登录与本机录音。明文 HTTP 仅在 debug 构建开启。
 
 ### 手动配置 Android 局域网连接
 

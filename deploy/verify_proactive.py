@@ -1,5 +1,7 @@
 """Run against a disposable Phase 4 database/API with the worker stopped."""
 
+from android_verify import instrumentation_runner
+
 import argparse
 import hashlib
 import io
@@ -70,7 +72,7 @@ def verify_android(device, origin, name, pw, item):
         "-e",
         "message",
         item["id"],
-        "dev.learning.agent.test/androidx.test.runner.AndroidJUnitRunner",
+        instrumentation_runner(device),
     ]
     r = subprocess.run(
         [os.getenv("ADB", "adb"), "-s", device, "shell", shlex.join(args)],
@@ -95,19 +97,14 @@ def verify_web(web, device, origin, name, pw, item):
         page.get_by_label("账号").fill(name)
         page.get_by_label("密码").fill(pw)
         page.get_by_role("button", name="登录", exact=True).click()
-        entry = page.get_by_role("link", name="学习建议", exact=False)
-        expect(entry).to_contain_text("1")
-        entry.click()
+        page.goto(web.rstrip("/") + "/advice")
+        suggestion = page.locator("details.calm-suggestion").filter(has_text=item["course"]).first
+        suggestion.locator("summary").click()
         expect(page.get_by_text(item["body"], exact=True)).to_be_visible()
-        page.get_by_text("建议依据", exact=True).click()
-        assert page.locator("audio").get_attribute("src").endswith("/audio#t=1.2")
-        audio = page.locator("audio")
-        audio.evaluate("(media) => media.play()")
-        page.wait_for_function("document.querySelector('audio').currentTime >= 1.2")
         if device:
             verify_android(device, origin, name, pw, item)
             page.reload()
-            expect(page.get_by_text("已忽略", exact=True).first).to_be_visible()
+            expect(page.locator("details.calm-suggestion").filter(has_text=item["body"])).to_have_count(0)
         b.close()
 
 

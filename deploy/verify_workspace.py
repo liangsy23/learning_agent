@@ -1,10 +1,13 @@
 """Phase 5 integration check. Use a disposable migrated DB, API and two isolated DeepTutor origins."""
 
+from android_verify import instrumentation_runner
+
 import argparse
 import hashlib
 import io
 import json
 import os
+import re
 import secrets
 import shlex
 import subprocess
@@ -163,7 +166,7 @@ def mobile(device, origin, name, password, mode="create"):
         "-e",
         "password",
         password,
-        "dev.learning.agent.test/androidx.test.runner.AndroidJUnitRunner",
+        instrumentation_runner(device),
     ]
     result = subprocess.run(
         [os.getenv("ADB", "adb"), "-s", device, "shell", shlex.join(args)],
@@ -180,25 +183,27 @@ def browser(origin, name, password):
     from playwright.sync_api import expect, sync_playwright
 
     with sync_playwright() as p:
-        b = p.chromium.launch(
-            executable_path=os.getenv("CHROMIUM_PATH", "/usr/bin/chromium"),
-            args=["--no-sandbox"],
-        )
+        b = p.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH", "/usr/bin/chromium"), args=["--no-sandbox"])
         page = b.new_page()
         page.goto(origin)
         page.get_by_label("账号").fill(name)
         page.get_by_label("密码").fill(password)
         page.get_by_role("button", name="登录", exact=True).click()
-        page.get_by_role("link", name="工作空间", exact=True).click()
-        page.get_by_role("button", name="手机课堂笔记").click()
+        expect(page.locator(".desktop-brand")).to_contain_text("阿蓝")
+        notes = page.request.get(origin.rstrip("/") + "/api/workspace/notes").json()
+        note = next(n for n in notes if n["title"] == "手机课堂笔记")
+        page.goto(origin.rstrip("/") + "/workspace?note=" + note["id"])
+        page.get_by_role("button", name="编辑", exact=True).click()
         expect(page.get_by_label("笔记正文")).to_have_value("手机记录的课堂原句")
         page.get_by_label("笔记正文").fill("网页续写：核对推导")
-        page.get_by_role("button", name="保存笔记").click()
-        expect(page.get_by_text("笔记已保存", exact=True)).to_be_visible()
-        expect(
-            page.get_by_text("Force on slide two", exact=False).first
-        ).to_be_visible()
-        page.get_by_role("button", name="知识图谱", exact=True).click()
+        page.get_by_role("button", name="保存", exact=True).click()
+        expect(page.locator(".desktop-paper")).to_contain_text("网页续写：核对推导")
+        source = note["source"]
+        page.goto(origin.rstrip("/") + "/workspace?asset=" + source["asset_id"] + "&page=2")
+        expect(page.get_by_title("课件原页")).to_have_attribute("src", re.compile(r"#page=2$"))
+        page.get_by_role("button", name="学习工具", exact=True).click()
+        page.locator(".desktop-tool-list button").filter(has_text="图谱").click()
+        page.get_by_role("button", name="开始梳理", exact=True).click()
         expect(page.locator(".concept-map")).to_contain_text("改变", timeout=60000)
         b.close()
 

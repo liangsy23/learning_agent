@@ -98,3 +98,14 @@
 - 已完成 Web/Android 构建、网页登录/桌面/手机宽度截图、浏览器与主屏图标/manifest 检查、Android 桌面图标/登录/聊天/设置截图。0.5.2 → 0.5.3 覆盖安装后 peter 账号会话字段一致，可直接进入；临时查看登录页后已按哈希恢复原偏好文件。截图及检查回执位于 .local/release-alan/。
 - 网页已发布至 https://learn.huangzhenghao.xyz，镜像 learning-agent-main-web:0.6.2；QwenPaw 身份配置镜像 learning-agent-main-qwenpaw:0.5.1。公网 peter 登录、头像加载和窄屏标题居中均通过，无页面异常。独立测试会话中真实模型回答名字为“阿蓝”，没有使用 peter 的对话会话。后端容器 ID 与启动时间保持一致；未运行数据库迁移。备份 /srv/learning-agent-main-state/backups/pre-alan-20261204-112443，包含原 Web/助手镜像记录、源码、部署覆盖文件及 QwenPaw 工作空间。
 - APK：工作区根目录 Alan-LAN-0.5.3.apk，SHA-256 1ca1dfd9b69b11e3cccecd19749426706812c597170191eae9965ebf5966a65e，下载 https://kimi.huangzhenghao.xyz/dl/Alan-LAN-0.5.3.apk 。公网下载哈希一致，可直接覆盖旧 LAN 版；真机显示待用户体验。
+
+## main 合并准备 · Android 0.5.4 · 2026-12-04 · GPT
+
+- 统一团队部署说明中的实际包名 dev.learning.agent.lan，Android 部署验收从设备发现真实 instrumentation runner，保留代码 namespace 与包名的区别。
+- 将 Android 对话、课表、资料、笔记和建议测试改为当前导航；更新 Web 部署验收，按当前任务页、显式编辑、正文对话及学习工具流程验证。个人账号不会被测试主动清除。
+- 补回 Android 更多菜单的课堂建议次级页及通知跳转，支持查看、学习、接续聊天与忽略操作；补充聊天输入框无障碍名称。Android 0.5.4 / versionCode 9 沿用旧包名与签名。
+- 仪器测试复现聊天历史恢复时的 Compose 嵌套测量异常：自动定位改用 requestScrollToItem，让下一次布局应用位置。补齐 README 实际 Activity 启动命令和默认线上地址，正常使用不要求 USB 或本地 Docker。
+- 验证：Web 生产构建、Android 主包及测试包离线构建通过；独立 PostgreSQL 数据库完成 0008/0009 迁移和后端 35 项回归；Android 10 项仪器测试全部通过，覆盖聊天历史及发送/清空草稿、课表/资料导航、笔记创建、建议通知去重及打开/忽略、600 课次提醒调度和真实模拟器录音上传。接口使用本地隔离测试服务，不写入线上个人资料。
+- 模拟器原 peter 偏好文件按备份 SHA-256 恢复，0.5.4 覆盖升级后可直接进入 peter 设置；麦克风/通知/准时提醒权限恢复。测试容器、独立数据库卷及本机模拟器/接口均已关闭。回执和日志保存在被 Git 忽略的 .local/main-merge/。
+- 验证边界：更新的三个 Python 部署验收脚本完成语法与当前页面定位核对，runner 发现逻辑已在设备实际运行；本次未完整重跑它们连接真实 QwenPaw/DeepTutor 的跨端全链路，也未在用户真机安装。Web 0.6.2、后端 0.6.0 沿用当前线上部署，本次不重启生产服务。
+- APK：工作区根目录 Alan-LAN-0.5.4.apk，SHA-256 05633d3067e3e4f006df3bb2023c31a111988773421ba2b4cb84e7dca780b6c6，证书 SHA-256 028ee516259727831d78c1bcb314a6531e660761b070202e3eb94215eb119e1d，可覆盖旧 LAN 版。下载 https://kimi.huangzhenghao.xyz/dl/Alan-LAN-0.5.4.apk ，公网下载哈希一致。

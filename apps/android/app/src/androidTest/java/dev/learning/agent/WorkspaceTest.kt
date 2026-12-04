@@ -9,50 +9,18 @@ import org.junit.Test
 
 class WorkspaceTest {
     @get:Rule val screen = createAndroidComposeRule<MainActivity>()
-
-    @Test
-    fun createNoteFromAdvice() {
-        val args = InstrumentationRegistry.getArguments()
-        fun fill(label: String, value: String) {
-            screen.onNode(hasText(label) and hasSetTextAction()).performTextReplacement(value)
-        }
-        fun click(label: String) {
-            screen.onNodeWithText(label).performSemanticsAction(SemanticsActions.OnClick)
-        }
-        fun waitText(label: String) {
-            screen.waitUntil(30000) {
-                screen.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
-            }
-        }
-        fill("服务地址", args.getString("origin")!!)
-        fill("账号", args.getString("account")!!)
-        fill("密码", args.getString("password")!!)
-        click("登录")
-        screen.waitUntil(30000) {
-            screen.onAllNodesWithContentDescription("更多").fetchSemanticsNodes().isNotEmpty()
-        }
-        screen.onNodeWithContentDescription("更多").performSemanticsAction(SemanticsActions.OnClick)
+    @Test fun createAndReadSharedNote() {
+        val args = InstrumentationRegistry.getArguments(); val ui = CurrentUi(screen); ui.login(args)
         if (args.getString("mode") == "read") {
-            click("学习工作空间")
-            click("笔记")
-            waitText("手机课堂笔记")
-            click("手机课堂笔记")
-            waitText("网页续写：核对推导")
+            ui.click("学习"); ui.icon("搜索课程与资料")
+            screen.onNode(hasSetTextAction()).performTextReplacement("手机课堂笔记")
+            ui.click("手机课堂笔记"); ui.waitText("网页续写：核对推导")
             return
         }
-        click("学习建议")
-        waitText("在工作空间学习")
-        click("在工作空间学习")
-        waitText("下一页")
-        click("查看原页")
-        screen.waitUntil(120000) {
-            screen.onAllNodesWithContentDescription("第 2 页原图").fetchSemanticsNodes().isNotEmpty()
-        }
-        click("笔记")
-        waitText("保存笔记")
-        fill("笔记标题", "手机课堂笔记")
-        fill("笔记正文", "手机记录的课堂原句")
-        click("保存笔记")
-        waitText("笔记已保存")
+        ui.icon("更多"); ui.click("课堂建议"); ui.click("开始学习")
+        ui.waitText("看课件"); ui.click("记笔记")
+        screen.onNode(hasText("笔记标题") and hasSetTextAction()).performTextReplacement("手机课堂笔记")
+        screen.onNode(hasText("笔记正文") and hasSetTextAction()).performTextReplacement("手机记录的课堂原句")
+        ui.click("保存笔记"); ui.waitText("笔记已保存")
     }
 }

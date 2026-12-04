@@ -55,7 +55,9 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit) {
     }
 
     LaunchedEffect(client.messages.size, client.partial, client.chatBusy) {
-        if (following && list.layoutInfo.totalItemsCount > 0) list.scrollToItem(0)
+        // Streaming updates can arrive during Scaffold's measure pass. Defer the
+        // position change to the next layout instead of forcing a nested measure.
+        if (following && list.layoutInfo.totalItemsCount > 0) list.requestScrollToItem(0)
     }
 
     fun send() {
@@ -63,7 +65,7 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit) {
         keyboard?.hide()
         focus.clearFocus()
         query = ""
-        scope.launch { list.scrollToItem(0) }
+        list.requestScrollToItem(0)
         client.ask()
     }
 
@@ -131,7 +133,8 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit) {
                     textStyle = LocalTextStyle.current.copy(fontSize = 17.sp, lineHeight = 27.sp),
                     maxLines = 4, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { send() }),
-                    modifier = Modifier.weight(1f).padding(start = 15.dp, end = 4.dp, top = 11.dp, bottom = 11.dp),
+                    modifier = Modifier.weight(1f).padding(start = 15.dp, end = 4.dp, top = 11.dp, bottom = 11.dp)
+                        .semantics { contentDescription = "向阿蓝提问" },
                     decorationBox = { inner ->
                         if (client.chatDraft.isEmpty()) Text("发消息…", color = Color(0xFF969CA5), fontSize = 17.sp)
                         inner()
