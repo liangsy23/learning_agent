@@ -2,6 +2,16 @@
 
 当前 Web 版本为 0.6.2，后端为 0.6.0，Android 为 0.5.4，开发与服务器部署以本目录为准。产品名为阿蓝，品牌素材见 [品牌说明](docs/brand/README.md)。线上入口为 https://learn.huangzhenghao.xyz，发布记录见 [preject_log.md](preject_log.md)。电脑端功能及边界见 [桌面工作空间](docs/desktop-workspace.md)。
 
+## 线上体验与自行部署
+
+`https://learn.huangzhenghao.xyz` 是维护者已发布的线上体验环境，可使用该环境的账号登录 Web 或 APK。应用登录不提供服务器部署权限，队友本地修改或构建的后端代码不会更新这台服务器。
+
+开发联调需要在自己的电脑或自有服务器上部署 Web、Backend、数据库及所需的 QwenPaw、DeepTutor 和课堂处理服务，配置自己的账号与密钥。浏览器打开自己部署的 Web 地址，APK 在登录页「服务地址」改填自己的地址；现有 APK 可以直接切换，无需仅为改地址重新打包。同一部署内双端共用数据，不同部署的账号、聊天、课表、笔记和文件各自独立，切换地址不会迁移数据。本地电脑即可用于开发，不必先租公网服务器。
+
+部署、地址选择和验收步骤见[队友部署、连接与验收](docs/team-handoff.md)。
+
+## 当前能力
+
 Android 和 Web 通过 Learning Backend 共用账号与文件。Backend 负责身份、授权、服务绑定和持久化。QwenPaw 负责执行 Agent 任务，DeepTutor 提供独立工作空间。本阶段可用笔记本创建和回读来验证 DeepTutor 连接。
 
 Android 支持课表通知、手动录音及上传。匹配到唯一在上课的课次时，录音停止后自动上传。临时录音先保存在本机，关联课次后上传。Web 支持 CSV 课表导入、单双周排课、课堂播放和分析。教师、上课地点和教学周可同步到 Android。[Phase 2 启动与验收记录](docs/phase2-classroom.md)
@@ -16,7 +26,7 @@ Web 和 Android 提供「学习助手」入口，支持流式回复和接续同�
 
 安装 Git 和 Docker Desktop 后，克隆 `main`，在仓库根目录运行 `start-dev.cmd`。按提示创建本机账号，打开脚本打印的 Web 地址，默认为 `http://127.0.0.1:8080`。
 
-首次部署、已有环境升级、API 密钥、Android 真机和整体验收请按[队友本地部署与验收](docs/team-handoff.md)操作。
+首次部署、已有环境升级、API 密钥、Android 真机和整体验收请按[队友部署、连接与验收](docs/team-handoff.md)操作。
 
 ## 手动启动 Backend 和 Web
 
@@ -35,19 +45,24 @@ docker compose exec backend python -m learning.admin create-user alice
 
 PostgreSQL 16 保存用户、会话摘要、文件元数据和外部服务绑定，文件内容写入独立的 Docker 卷。Backend 启动时运行 Alembic 迁移。命名卷在 `docker compose stop` 和 `docker compose down` 后保留。备份时需同时保留数据库和文件卷。日志可用 `docker compose logs backend` 查看，客户端可用响应头 `X-Request-ID` 对应请求。
 
-## 将 Web 部署到 learn.huangzhenghao.xyz
+## 部署自己的公网环境
 
-公网部署使用专属的 Cloudflare Tunnel，将 HTTPS 请求转发到项目内的 Nginx。运行 Compose 的主机需要持久化磁盘，并能向 Cloudflare 的 Tunnel 端点建立出站连接（TCP 或 UDP 7844）。数据库、Backend 和 Web 均通过容器网络通信。
+队友使用自己的服务器、域名、数据库、上传存储和服务配置。`learn.huangzhenghao.xyz` 已由维护者使用，体验该站点不需要、也不应重新配置它的 DNS 或隧道。
 
-1. 在域名所属 Cloudflare 账户中检查 `learn.huangzhenghao.xyz` 的 DNS 和现有绑定。确认主机名空闲后，为本项目创建独立的远程管理隧道。只配置该主机名，目标服务为 `http://web:8080`，末条回退规则为 `http_status:404`。
+以下沿用仓库提供的 Cloudflare Tunnel 方案，将自己域名的 HTTPS 请求转发到项目内的 Nginx。也可使用自己的 HTTPS 反向代理；客户端需要访问同一入口下的 Web `/` 和 Backend `/api/`。Web 默认向浏览器当前站点发送 API 请求，随自己的 Web 部署连接对应后端。
+
+使用 Tunnel 时，运行 Compose 的主机需要持久化磁盘，并能向 Cloudflare 的 Tunnel 端点建立出站连接（TCP 或 UDP 7844）。数据库、Backend 和 Web 均通过容器网络通信。
+
+1. 在自己域名所属的 Cloudflare 账户中，选择自己有权管理、未被其他服务占用的主机名，为这套部署创建独立的远程管理隧道。配置自己的主机名，目标服务为 `http://web:8080`，末条回退规则为 `http_status:404`。
 2. 从密钥管理器向部署进程提供此隧道专用的 `LEARNING_TUNNEL_TOKEN`，并按上文准备数据库密码。Cloudflare 管理 API Token 只供配置 DNS 和隧道时使用。首次部署使用新项目卷；更新时沿用相同的 Compose 项目名和卷。
-3. 在主机运行以下命令。连接器变为 Healthy 后，为 `learn.huangzhenghao.xyz` 新建启用代理的 CNAME，目标为该专属隧道的 `<UUID>.cfargotunnel.com`。若主机名已有记录或其他项目的绑定，先确认归属。
+3. 在自己的主机运行以下命令。连接器变为 Healthy 后，为自己选定的主机名新建启用代理的 CNAME，目标为该专属隧道的 `<UUID>.cfargotunnel.com`。
 
    ```sh
    docker compose -p learning-agent-public -f compose.yaml -f deploy/cloudflare.compose.yaml up -d --build
    ```
 
-4. 公网检查应覆盖 HTTP 到 HTTPS 的跳转、证书有效性、首页及未登录访问 `/api/me` 返回 401。通过 Backend 管理命令创建验证账号，设置 `WEB_ORIGIN=https://learn.huangzhenghao.xyz`，按[浏览器验证说明](docs/phase1-validation.md)执行登录、文件上传、下载和退出。
+4. 在自己的 HTTPS 入口配置 HTTP 到 HTTPS 跳转。`apps/web/nginx.conf` 中现有的域名匹配跳转专用于维护者站点；自部署时按自己的域名调整该规则，或由自己的外层入口负责跳转。
+5. 公网检查应覆盖 HTTPS 跳转、证书有效性、首页及未登录访问 `/api/me` 返回 401。通过自己的 Backend 创建验证账号，将验证脚本的 `WEB_ORIGIN` 设为自己的 HTTPS 地址，按[浏览器验证说明](docs/phase1-validation.md)执行登录、文件上传、下载和退出。APK 登录页填写同一个 HTTPS 根地址，不附加 `/api`，使用这套环境的账号登录。测试脚本的 `WEB_ORIGIN` 不会修改 APK 的默认地址。
 
 Codex 临时演示的启动、备份和恢复步骤见[演示源站恢复说明](docs/demo-recovery.md)。
 
@@ -62,7 +77,11 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -n dev.learning.agent.lan/dev.learning.agent.MainActivity
 ```
 
-Android 默认连接 `https://learn.huangzhenghao.xyz`，正常使用不需要 USB 或本地 Docker。连接本机开发后端时，模拟器可填写 `http://10.0.2.2:8010`；模拟器没有虚拟网络路由或使用 USB 真机时，可运行 `adb reverse tcp:8010 tcp:8010` 并填写 `http://127.0.0.1:8010`。同一账号可以查看 Web 上传的文件，点击文件可用系统文件选择器保存副本。Android 使用 Android Keystore 保护本机保存的登录令牌，重新打开 App 时自动恢复会话。主动退出会在服务端撤销令牌。覆盖升级沿用同一包名和签名，不主动清除登录与本机录音。明文 HTTP 仅在 debug 构建开启。
+Android 初始「服务地址」为 `https://learn.huangzhenghao.xyz`，登录页可直接修改。体验线上版本保留默认值；自部署开发填自己的公网 HTTPS 根地址或启动脚本打印的 LAN 地址，使用对应环境的账号。登录后记住地址与会话；换服务器时先在「更多 → 设置」退出登录，再修改地址。不需要仅为更换地址重新打包 APK。
+
+公网及局域网日常使用不要求 USB；连接远程服务不要求在手机旁运行本地 Docker。连接本机开发后端时，模拟器可填写 `http://10.0.2.2:8010`；USB 真机可运行 `adb reverse tcp:8010 tcp:8010` 并填写 `http://127.0.0.1:8010`，这种转发方式需要保持 USB/ADB 连接。手机的 `127.0.0.1` 指手机本身，不能直接代表电脑。各场景地址见[队友部署指南](docs/team-handoff.md#3-安装-android-并连接)。
+
+同一部署中的同一账号可以查看 Web 上传的文件，点击文件可用系统文件选择器保存副本。Android 使用 Android Keystore 保护本机保存的登录令牌，重新打开 App 时自动恢复会话。主动退出会在服务端撤销令牌。覆盖升级沿用同一包名和签名，不主动清除登录与本机录音。明文 HTTP 仅在 debug 构建开启。
 
 ### 手动配置 Android 局域网连接
 
