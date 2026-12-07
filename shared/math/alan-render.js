@@ -12,9 +12,27 @@ function alanInline(parent,text) {
   }
   parent.append(document.createTextNode(text.slice(offset)));
 }
-function alanRender(text,inline) {
+let alanGeneration=0,alanMeasurementQueued=false,alanResizeObserver;
+function alanMeasure(){const root=document.getElementById('formula');return Math.ceil(Math.max(root.scrollHeight,root.getBoundingClientRect().height)+18);}
+function alanScheduleMeasurement(){
+  if(alanMeasurementQueued)return;
+  alanMeasurementQueued=true;
+  Promise.resolve(document.fonts?.ready).then(()=>requestAnimationFrame(()=>{
+    alanMeasurementQueued=false;
+    const root=document.getElementById('formula');
+    const multiline=root.getBoundingClientRect().height>parseFloat(getComputedStyle(root).lineHeight)+1;
+    if(window.AlanMath)window.AlanMath.measured(alanGeneration,alanMeasure(),multiline);
+  }));
+}
+function alanRender(text,inline,generation=0) {
+  alanGeneration=generation;
   const root=document.getElementById('formula');root.replaceChildren();
   if(inline)alanInline(root,text);
   else katex.render(text,root,{displayMode:true,throwOnError:false,trust:false});
-  return Math.ceil(root.scrollHeight+16);
+  // scrollHeight rounds to integer CSS pixels. Include fractional glyph/line
+  // bounds and a small rounding allowance when converting CSS pixels to dp.
+  if(!alanResizeObserver&&window.ResizeObserver){alanResizeObserver=new ResizeObserver(alanScheduleMeasurement);alanResizeObserver.observe(root);}
+  alanScheduleMeasurement();
+  return alanMeasure();
 }
+window.addEventListener('resize',alanScheduleMeasurement);

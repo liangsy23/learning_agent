@@ -1,1 +1,1 @@
-{"id":"foundation-probe","name":"Learning Backend tools","version":"0.7.0-dev.3","type":"tool","entry":{"backend":"plugin.py"},"sdk":{"version":"1.2.0","capabilities":["tools","skills"]}}
+{"id":"foundation-probe","name":"Learning Backend tools","version":"0.7.0-dev.4","type":"tool","entry":{"backend":"plugin.py"},"sdk":{"version":"1.2.0","capabilities":["tools","skills"]}}

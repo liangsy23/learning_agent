@@ -20,6 +20,7 @@ services:
       FILE_ROOT: /files
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       DEEPTUTOR_BRIDGE_KEY: ${DEEPTUTOR_BRIDGE_KEY:-}
+      LEARNING_SHARED_MEMORY: ${LEARNING_SHARED_MEMORY:-false}
     depends_on:
       db: {condition: service_healthy}
     volumes: [files:/files]
@@ -63,6 +64,7 @@ services:
       DATABASE_URL: postgresql+psycopg://learning:${POSTGRES_PASSWORD}@db/learning
       FILE_ROOT: /files
       DEEPTUTOR_BRIDGE_KEY: ${DEEPTUTOR_BRIDGE_KEY:-}
+      LEARNING_SHARED_MEMORY: ${LEARNING_SHARED_MEMORY:-false}
     volumes: [files:/files]
     networks: [data, clients, integrations]
   web:

@@ -94,6 +94,7 @@ J03 只创建独立命名的验收文件，按字节回读每步结果。J05 会
 | check-alan-report-reading.py | 长对话明确要求阅读全文，核对实际读取事件/哈希、末尾内容、只读约束及原报告不变 |
 | check-alan-schedule-history.py | ALAN_SCHEDULE_RECEIPT 指定成功J05回执；真实重启、历史恢复、结果去重，暂改本次验收文件后旧成果不变并还原文件 |
 | check-alan-memory.py | 手动个人档案在两个引擎的新会话共享；显式清空、旧副本不复活、归属隔离；最后还原原档案 |
+| check-alan-recall.py | 原生ReMe自动提炼/实际检索与阿蓝独立讨论对照；真实单位错误、后来更正参数、新会话跨引擎接续及原始讨论归属 |
 | check-alan-mcp.py | 官方只读filesystem服务，独立原版/阿蓝实例与材料；真实读取、重读更正、跨引擎续算 |
 | check-alan-skills.py | 四项已注册的学习Skill，在原生/阿蓝独立会话真实生成；选择题先隐藏答案，作答/反馈/持久化；不等于所有上游Skill |
 | run-reading-baseline.mjs / check-alan-reading.py | 独立三页PDF实际第2页→只读→预览→确认保存→跨引擎核对；原版Co-Writer也实际预览和确认，不由脚本代写模型结果 |
@@ -133,3 +134,9 @@ node acceptance/upstream-parity/mcp/node_modules/@modelcontextprotocol/server-fi
 阅读脚本需要`DT_ORIGIN`指向独立原生QA，`PARITY_NODE`可指定已有Node入口。它生成明确标记的三页PDF，校验真实解析的第2页，加入其他页干扰、随机记号和缺失日期；没有用文件名或截图猜正文。原生调用同时传递段落引用、打开文档和viewport，不把阅读片段附加成功当作原生阅读器已打开。原版基线明确清空未选择的知识库，避免继承其他测试的默认选择。
 
 Android `#readSavedLearningResult`只读指定`noteId`、唯一`noteTitle`、`expectedText`及`screenshotName`；`#switchScreensWhileFormulasRender`在准备好的真实公式对话与学习页之间切换5轮，再确认公式完成排版。它们用于新增的成果读回和视图释放竞态，不替代签名覆盖升级与整轮发布验收。
+
+### 0.7 历史接续
+
+`check-alan-recall.py` 需要 `QP_ORIGIN` 指向独立原版QA、`QP_APP_ORIGIN`指向账号专用阿蓝QwenPaw QA，均限本机回环地址。先按[Embedding说明](../../integrations/embedding/README.md)配置原生ReMe及可选共享记忆开关。脚本创建明确标记的实验讨论，实际批改后才更正参数；原版实际运行`auto_memory`、等待搜索命中，再在新会话调用原生`memory_search`。阿蓝使用自己的原始对话和索引副本，不能拿原版结果当答案。
+
+数字相同不代表语义通过。必须核对实验身份、当时有效参数、原作答、批改与后续更正的顺序；不能把后来参数变更算成当时多错了一步，也不能把历史错误批改当正确结论。原始回执保留失败尝试，内容与截图单独评审。Android `#readSelectedRecallResult`用于实际已选对话的只读成果检查，接受`expectedText`和`expectedOriginalAnswer`，不代替模型语义验收。

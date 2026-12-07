@@ -5,6 +5,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.JavascriptInterface
+import androidx.core.view.doOnNextLayout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.*
@@ -19,6 +21,20 @@ import org.json.JSONObject
 private class MathWebView(context: android.content.Context) : WebView(context) {
     var rendererLoaded = false
     var released = false
+    var generation = 0L
+    var lastMeasurement: Pair<Long, Int>? = null
+    var measured: ((Long, Double, Boolean) -> Unit)? = null
+    var widthChanged: (() -> Unit)? = null
+    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){
+        super.onSizeChanged(w,h,oldw,oldh)
+        if(w!=oldw && rendererLoaded && !released)widthChanged?.invoke()
+    }
+}
+
+private class MathLayoutBridge(private val view:MathWebView){
+    @JavascriptInterface fun measured(generation:Long,height:Double,multiline:Boolean){
+        view.post{if(!view.released && generation==view.generation)view.measured?.invoke(generation,height,multiline)}
+    }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -30,17 +46,10 @@ internal fun FormulaView(tex: String, inline: Boolean = false, modifier: Modifie
     var height by remember { mutableIntStateOf(if (inline) 28 else 76) }
     val render: (MathWebView) -> Unit = { view ->
         val target = content to inlineMode
-        view.evaluateJavascript("alanRender(${JSONObject.quote(target.first)},${target.second})") { value ->
-            // Navigation can release this view while JavaScript is still
-            // measuring. A late callback must neither touch the destroyed
-            // WebView nor update a newer formula's Compose state.
-            if (view.released || view.tag != target) return@evaluateJavascript
-            value.toDoubleOrNull()?.toInt()?.let { measured ->
-                height = measured.coerceIn(if (target.second) 24 else 48, 1200)
-                view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
-                    override fun onComplete(requestId: Long) { if (!view.released && view.tag == target) painted = true }
-                })
-            }
+        if(!view.released){
+            painted=false
+            view.generation++
+            view.evaluateJavascript("alanRender(${JSONObject.quote(target.first)},${target.second},${view.generation})",null)
         }
     }
     AndroidView(modifier = modifier.fillMaxWidth().height(height.dp).semantics { contentDescription = tex; stateDescription = if (painted) "公式已排版" else "公式正在排版" }, factory = { context ->
@@ -50,6 +59,7 @@ internal fun FormulaView(tex: String, inline: Boolean = false, modifier: Modifie
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.blockNetworkLoads = true
+            addJavascriptInterface(MathLayoutBridge(this),"AlanMath")
             if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
@@ -71,6 +81,34 @@ internal fun FormulaView(tex: String, inline: Boolean = false, modifier: Modifie
             }
         }
     }, update = { view ->
+        val target=tex to inline
+        view.widthChanged={if(!view.released)render(view)}
+        view.measured={generation,measurement,multiline->
+            if(!view.released && view.tag==target && measurement.isFinite()){
+                val wanted=measurement.toInt().coerceIn(if(inline)24 else 48,1200)
+                // Wrapped inline paragraphs lose accelerated tiles in the
+                // Compose scroll canvas. Single lines and display equations
+                // keep their normal rendering and text scale.
+                val layer=if(inline && multiline)android.view.View.LAYER_TYPE_SOFTWARE else android.view.View.LAYER_TYPE_NONE
+                val layerChanged=view.layerType!=layer
+                if(layerChanged)view.setLayerType(layer,null)
+                if(view.lastMeasurement!=(generation to wanted) || layerChanged){
+                    view.lastMeasurement=generation to wanted
+                    val changed=height!=wanted
+                    painted=false
+                    height=wanted
+                    val ready={
+                        if(!view.released && view.tag==target && view.generation==generation){
+                            view.invalidate()
+                            view.postVisualStateCallback(generation,object:WebView.VisualStateCallback(){
+                                override fun onComplete(requestId:Long){if(!view.released && view.tag==target && view.generation==generation)painted=true}
+                            })
+                        }
+                    }
+                    if(changed)view.doOnNextLayout{ready()} else view.postOnAnimation{ready()}
+                }
+            }
+        }
         if (view.tag != (tex to inline)) {
             painted = false
             view.tag = tex to inline
@@ -80,6 +118,9 @@ internal fun FormulaView(tex: String, inline: Boolean = false, modifier: Modifie
     }, onRelease = {
         it.released = true
         it.rendererLoaded = false
+        it.measured=null
+        it.widthChanged=null
+        it.removeJavascriptInterface("AlanMath")
         it.stopLoading()
         it.destroy()
     })

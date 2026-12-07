@@ -10,6 +10,13 @@ import java.io.File
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import org.json.JSONArray
+import org.json.JSONTokener
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Rule
 import org.junit.Test
 
@@ -36,6 +43,17 @@ class AgentConversationAcceptanceTest {
         screen.waitUntil(60_000){screen.onAllNodes(hasStateDescription("公式已排版") and hasContentDescription("2.0",substring=true)).fetchSemanticsNodes().isNotEmpty()}
         screen.onAllNodesWithContentDescription("停止生成").assertCountEquals(0)
         capture("alan-agent-android-mcp.png")
+    }
+    @Test fun readSelectedRecallResult(){
+        val args=InstrumentationRegistry.getArguments()
+        val ui=CurrentUi(screen);ui.login(args);ui.chat()
+        val expected=requireNotNull(args.getString("expectedText"))
+        val original=requireNotNull(args.getString("expectedOriginalAnswer"))
+        screen.waitUntil(60_000){screen.onAllNodes(hasStateDescription("公式已排版") and hasContentDescription(expected,substring=true)).fetchSemanticsNodes().isNotEmpty()}
+        screen.waitUntil(30_000){screen.onAllNodes(hasStateDescription("公式已排版") and hasContentDescription(original,substring=true)).fetchSemanticsNodes().isNotEmpty()}
+        screen.onAllNodesWithContentDescription("停止生成").assertCountEquals(0)
+        captureMathLayout()
+        capture("alan-agent-android-recall.png")
     }
     @Test fun openSavedNativeVisualization() {
         val ui = CurrentUi(screen);ui.login(InstrumentationRegistry.getArguments());ui.chat()
@@ -160,6 +178,27 @@ class AgentConversationAcceptanceTest {
         val inst=InstrumentationRegistry.getInstrumentation()
         val bitmap=checkNotNull(inst.uiAutomation.takeScreenshot())
         File(inst.targetContext.cacheDir,name).outputStream().use{check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))};bitmap.recycle()
+    }
+    private fun captureMathLayout(){
+        val inst=InstrumentationRegistry.getInstrumentation();val views=mutableListOf<WebView>()
+        val tree=StringBuilder()
+        fun visit(view:View){tree.append(view.javaClass.name).append(" ").append(view.width).append("x").append(view.height).append("\n");if(view is WebView)views.add(view);if(view is ViewGroup)for(i in 0 until view.childCount)visit(view.getChildAt(i))}
+        inst.runOnMainSync{visit(screen.activity.window.decorView)}
+        File(inst.targetContext.cacheDir,"alan-math-native-tree.txt").writeText(tree.toString())
+        val results=JSONArray();val latch=CountDownLatch(views.size)
+        inst.runOnMainSync{for(view in views)view.evaluateJavascript("JSON.stringify({text:document.getElementById('formula').textContent.slice(0,100),width:innerWidth,height:innerHeight,contentHeight:document.getElementById('formula').scrollHeight,contentWidth:document.getElementById('formula').scrollWidth,clientWidth:document.getElementById('formula').clientWidth,rootFont:getComputedStyle(document.getElementById('formula')).fontSize,mathFont:document.querySelector('.katex')&&getComputedStyle(document.querySelector('.katex')).fontSize,mathHeight:document.querySelector('.katex')&&document.querySelector('.katex').getBoundingClientRect().height,dpr:devicePixelRatio})"){value->
+            val item=JSONObject(JSONTokener(value).nextValue() as String)
+            item.put("nativeWidth",view.width);item.put("nativeHeight",view.height);item.put("density",view.resources.displayMetrics.density)
+            item.put("scrollX",view.scrollX);item.put("scrollY",view.scrollY);item.put("webContentHeight",view.contentHeight);item.put("webScale",view.scale.toDouble());item.put("url",view.url)
+            results.put(item);latch.countDown()
+        }}
+        check(latch.await(10,TimeUnit.SECONDS)){"Formula layout inspection timed out"}
+        File(inst.targetContext.cacheDir,"alan-math-layout.json").writeText(results.toString(2))
+        check(results.length()>0){"No actual formula views inspected"}
+        for(i in 0 until results.length()){
+            val item=results.getJSONObject(i)
+            check(item.getDouble("height")+1>=item.getDouble("contentHeight")+16){"Formula paragraph exceeds its native viewport"}
+        }
     }
     private fun completeAndCapture(name: String) {
         screen.waitUntil(90_000) {
