@@ -2,6 +2,8 @@
 
 当前 Web 版本为 0.6.2，后端为 0.6.0，Android 为 0.5.4，开发与服务器部署以本目录为准。产品名为阿蓝，品牌素材见 [品牌说明](docs/brand/README.md)。线上入口为 https://learn.huangzhenghao.xyz，发布记录见 [preject_log.md](preject_log.md)。电脑端功能及边界见 [桌面工作空间](docs/desktop-workspace.md)。
 
+DeepTutor / QwenPaw 原生核心能力整合正在开发：见 [实施与对照验收计划](docs/upstream-integration-acceptance-plan.md)、[能力矩阵与实际进度](docs/upstream-capability-matrix.md) 和 [可复用验收工具](acceptance/upstream-parity/README.md)。目前完成首批真实基线，不能将其理解为全部原生功能已经发布。
+
 ## 线上体验与自行部署
 
 `https://learn.huangzhenghao.xyz` 是维护者已发布的线上体验环境，可使用该环境的账号登录 Web 或 APK。应用登录不提供服务器部署权限，队友本地修改或构建的后端代码不会更新这台服务器。
