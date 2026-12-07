@@ -33,7 +33,7 @@ from .db import Asset, Binding, Session, User
 from .learning_tools import router as tools_router
 from .learning_tools import runtime_owner
 
-app = FastAPI(title="Learning Backend", version="0.7.0-dev.4")
+app = FastAPI(title="Learning Backend", version="0.7.0-dev.5")
 app.include_router(classroom_router)
 app.include_router(catalog_router)
 app.include_router(assistant_router)

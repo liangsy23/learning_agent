@@ -23,6 +23,29 @@ import org.junit.Test
 /** Real isolated backend, with a real native learning attempt prepared on Web. */
 class AgentConversationAcceptanceTest {
     @get:Rule val screen = createAndroidComposeRule<MainActivity>()
+    @Test fun answerPendingNativeQuestion() {
+        val args=InstrumentationRegistry.getArguments()
+        val ui=CurrentUi(screen);ui.login(args);ui.chat()
+        val values=JSONArray(requireNotNull(args.getString("answerValues")))
+        if(args.getString("readbackOnly")!="true"){
+        try{screen.waitUntil(60_000){screen.onAllNodes(hasSetTextAction() and hasText("也可以直接写…")).fetchSemanticsNodes().size==values.length()}}
+        catch(error:Exception){
+            capture("alan-clarification-android-live-failure.png")
+            File(screen.activity.cacheDir,"alan-clarification-tree.txt").writeText(screen.onRoot(useUnmergedTree=true).printToString())
+            throw error
+        }
+        capture("alan-clarification-android-before.png")
+        for(index in 0 until values.length()){
+            screen.onAllNodes(hasSetTextAction() and hasText("也可以直接写…")).onFirst().performScrollTo().performTextReplacement(values.getString(index))
+        }
+        screen.onNode(hasText("继续") and hasClickAction()).performScrollTo().performClick()
+        }
+        val expected=requireNotNull(args.getString("expectedText"))
+        screen.waitUntil(120_000){screen.onAllNodes(hasStateDescription("公式已排版") and hasContentDescription(expected,substring=true)).fetchSemanticsNodes().isNotEmpty()}
+        screen.waitUntil(30_000){screen.onAllNodesWithContentDescription("停止生成").fetchSemanticsNodes().isEmpty()}
+        capture("alan-clarification-android-after.png")
+        screen.onAllNodes(hasSetTextAction() and hasText("也可以直接写…")).assertCountEquals(0)
+    }
     @Test fun continueWebMasteryFromAndroid() {
         val ui = CurrentUi(screen); ui.login(InstrumentationRegistry.getArguments()); ui.chat()
         screen.waitUntil(60_000) { screen.onAllNodesWithContentDescription("对话记录").fetchSemanticsNodes().isNotEmpty() }

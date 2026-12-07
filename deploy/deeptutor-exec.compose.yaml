@@ -1,0 +1,39 @@
+# Optional native DeepTutor execution. First start DeepTutor and create
+# data/user/workspaces inside dt-home; see acceptance/upstream-parity/README.md.
+services:
+  deeptutor:
+    environment:
+      DEEPTUTOR_SANDBOX_RUNNER_URL: http://deeptutor-runner:8900
+    networks: [integrations, deeptutor-exec]
+    depends_on:
+      deeptutor-runner: {condition: service_healthy}
+  deeptutor-runner:
+    build:
+      context: ${UPSTREAM_DIR:-/workspace/integration-upstream}/DeepTutor
+      dockerfile: Dockerfile.runner
+    image: ${DEEPTUTOR_RUNNER_IMAGE:-learning-foundation-deeptutor-runner:local}
+    user: "${DEEPTUTOR_RUNNER_UID:-10001}:${DEEPTUTOR_RUNNER_GID:-10001}"
+    environment:
+      RUNNER_PORT: "8900"
+      PYTHONDONTWRITEBYTECODE: "1"
+      DEEPTUTOR_RUNNER_ALLOWED_WORKDIRS: /runtime/data/user/workspaces
+    volumes:
+      - type: volume
+        source: dt-home
+        target: /runtime/data/user/workspaces
+        volume:
+          subpath: data/user/workspaces
+    read_only: true
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 1g
+    networks: [deeptutor-exec]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8900/health', timeout=3)"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+networks:
+  deeptutor-exec: {internal: true}

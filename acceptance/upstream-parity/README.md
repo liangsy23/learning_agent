@@ -140,3 +140,15 @@ Android `#readSavedLearningResult`只读指定`noteId`、唯一`noteTitle`、`ex
 `check-alan-recall.py` 需要 `QP_ORIGIN` 指向独立原版QA、`QP_APP_ORIGIN`指向账号专用阿蓝QwenPaw QA，均限本机回环地址。先按[Embedding说明](../../integrations/embedding/README.md)配置原生ReMe及可选共享记忆开关。脚本创建明确标记的实验讨论，实际批改后才更正参数；原版实际运行`auto_memory`、等待搜索命中，再在新会话调用原生`memory_search`。阿蓝使用自己的原始对话和索引副本，不能拿原版结果当答案。
 
 数字相同不代表语义通过。必须核对实验身份、当时有效参数、原作答、批改与后续更正的顺序；不能把后来参数变更算成当时多错了一步，也不能把历史错误批改当正确结论。原始回执保留失败尝试，内容与截图单独评审。Android `#readSelectedRecallResult`用于实际已选对话的只读成果检查，接受`expectedText`和`expectedOriginalAnswer`，不代替模型语义验收。
+
+### 0.8 研究与澄清
+
+`check-research-quality.mjs`需要`ALAN_PARITY_CREDENTIALS`，可选`DT_NATIVE_ORIGIN`、`QP_NATIVE_ORIGIN`，均限制本机隔离实例。两边使用同一题设，各自生成实际提纲并确认范围；单一原生块也可以覆盖两项方向。两边分别生成报告，再用原版QP/阿蓝QP实际写卡。原版QP请求仅保留原生文件/计算工具，避免已安装的学习插件在没有阿蓝绑定时误调用其专用工具。阿蓝全文读取和文件按SHA核对，原报告保持不变。执行通过后仍要审阅全部推导，不能按数字命中自动判研究质量通过。
+
+原生DeepTutor 1.7.4研究块排除web_fetch。阿蓝入口仅扩充原生工具/引用白名单，并直接保留12000字符内的实际计算和读取返回，避免短正文被有损摘要或600字符回退吞掉。较长返回仍走原生摘要；这不提供科学正确性保证。原版基线不加载此适配。搜索需实际发请求验证；配置显示已填密钥不证明可用。Search与Fetch返回的搜索摘要、可读正文、失败及限长状态分别记录。
+
+可选[原生计算部署覆盖](../../deploy/deeptutor-exec.compose.yaml)与根compose、`deploy/upstreams.compose.yaml`一起使用。它采用固定上游的官方`Dockerfile.runner`，不开放宿主端口，只共享当前账号实例的工作区子目录，与主服务以独立内部网络连接。启用前先以当前DeepTutor服务用户在既有`dt-home`内创建`/runtime/data/user/workspaces`（`Path(...).mkdir(parents=True, exist_ok=True)`）；不要换空卷遮住现有资料。runner的UID/GID默认10001，与本项目DeepTutor镜像一致，可通过`DEEPTUTOR_RUNNER_UID/GID`适配既有部署。此配置使用volume subpath，需要支持该特性的Docker Compose；完成目录/权限准备后再启动runner和DeepTutor。
+
+本机QA为节约重复安装，复用缓存DT镜像直接运行同一个原生stdlib runner server，只有Python及该缓存镜像已有依赖经过本轮执行验证；这不等于官方完整runner镜像已经构建。发布前另做正式构建和权限检查。禁止用`DEEPTUTOR_SANDBOX_ALLOW_SUBPROCESS=1`代替生产执行服务来凑验收。
+
+原生ask_user可以只发送结构化tool_result而暂停，不一定另发wait_for_input；两种协议都应保留问题id并呈现等待状态。Android `#answerPendingNativeQuestion`使用`answerValues`（按原问题顺序的JSON数组）、`expectedText`；`readbackOnly=true`只读已完成结果，不能据此声称重新执行了填写。原始填写记录与后续读回截图共同评审。

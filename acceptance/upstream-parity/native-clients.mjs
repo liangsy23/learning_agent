@@ -2,10 +2,10 @@
 import {deepTutorAnswer} from './evaluate.mjs';
 export class QwenPawClient {
   constructor(origin, agent = 'default') { this.origin = origin; this.agent = agent; }
-  async turn({session, user, text, onEvent = () => {}, timeoutMs = 180000}) {
+  async turn({session, user, text, onEvent = () => {}, timeoutMs = 180000, options = {}}) {
     const response = await fetch(this.origin + '/api/console/chat', {
       method: 'POST', headers: {'Content-Type': 'application/json', 'X-Agent-Id': this.agent},
-      body: JSON.stringify({session_id: session, user_id: user, channel: 'console', input: [
+      body: JSON.stringify({...options, session_id: session, user_id: user, channel: 'console', input: [
         {type: 'message', role: 'user', content: [{type: 'text', text}]},
       ]}), signal: AbortSignal.timeout(timeoutMs),
     });
@@ -61,7 +61,7 @@ export class DeepTutorClient {
     if(session)await this.waitIdle(session,onEvent);
     return new Promise((resolve, reject) => {
       const socket = new WebSocket(this.origin.replace(/^http/, 'ws') + '/ws');
-      let answer = '', sessionId = session, turnId = '', terminal = false, executionError = false, retryTimer;
+      let answer = '', sessionId = session, turnId = '', terminal = false, executionError = false, retryTimer, waitingKey = '';
       const products=[];
       const admittedBy=Date.now()+15000;
       const command={
@@ -100,9 +100,16 @@ export class DeepTutorClient {
           for(const key of ['mastery_question','mastery_grade'])if(metadata[key])products.push({[key]:metadata[key]});
           if(metadata.outline_preview===true)products.push({research_outline:{topic:metadata.topic,sub_topics:metadata.sub_topics,research_config:metadata.research_config}});
           if(metadata.schema_version==='deeptutor.visualization/v1')products.push({visualization:Object.fromEntries(['schema_version','render_type','renderer','payload','presentation','interaction','fallback'].filter(k=>k in metadata).map(k=>[k,metadata[k]]))});
-          if(event.type==='wait_for_input'&&onWait)Promise.resolve(onWait(event)).then(reply=>{
-            if(reply&&!terminal)socket.send(JSON.stringify({type:'submit_user_reply',protocol_version:'2.0',turn_id:turnId,command_id:crypto.randomUUID(),...reply}));
-          }).catch(error=>finish(error));
+          if(onWait&&(event.type==='wait_for_input'||(event.type==='tool_result'&&metadata.ask_user?.questions?.length))){
+            const questions=metadata.ask_user?.questions||metadata.questions||[];
+            const key=JSON.stringify(questions);
+            if(key!==waitingKey){
+              waitingKey=key;
+              Promise.resolve(onWait({...event,metadata:{...event.metadata,ask_user:{...metadata.ask_user,questions}}})).then(reply=>{
+                if(reply&&!terminal)socket.send(JSON.stringify({type:'submit_user_reply',protocol_version:'2.0',turn_id:turnId,command_id:crypto.randomUUID(),...reply}));
+              }).catch(error=>finish(error));
+            }
+          }
           answer=deepTutorAnswer(answer,event);
           if (event.type === 'done') {
             if (executionError || event.metadata?.status!=='completed') return finish(new Error('DeepTutor execution failed'));

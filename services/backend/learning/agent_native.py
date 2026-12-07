@@ -35,6 +35,29 @@ def message_metadata(message):
     return nested if isinstance(nested, dict) else outer
 
 
+def tutor_tool_failed(metadata):
+    """Use native structured failure receipts, never infer success from prose."""
+    values = [metadata, metadata.get("tool_metadata")]
+    return any(isinstance(value, dict) and (
+        value.get("success") is False or bool(value.get("error")) or
+        value.get("call_state") in ("error", "failed")
+    ) for value in values)
+
+
+def tutor_waiting(metadata):
+    # Native 1.7.4 ask_user pauses on its structured tool_result. It does not
+    # necessarily emit a separate wait_for_input event.
+    inner = metadata.get("tool_metadata") or metadata
+    ask = inner.get("ask_user") if isinstance(inner, dict) else None
+    questions = ask.get("questions") if isinstance(ask, dict) else None
+    if not isinstance(questions, list) or not questions or not all(
+        isinstance(q, dict) and isinstance(q.get("id"), str) and
+        isinstance(q.get("prompt"), str) for q in questions
+    ):
+        return None
+    return {"text": ask.get("intro") or "\n".join(q["prompt"] for q in questions), "questions": questions}
+
+
 def public_products(events):
     """Preserve native learner cards without copying private engine state."""
     products = {}
@@ -371,6 +394,7 @@ class DeepTutor:
             rejection_deadline = asyncio.get_running_loop().time() + 20
             answer = run.get("answer", "") if recover else ""
             admitted = (self.ref.get("session_id"), run.get("native_turn")) if recover else None
+            failed_calls = set()
             async for raw in socket:
                 event = json.loads(raw)
                 if event.get("type") == "protocol_error":
@@ -400,7 +424,20 @@ class DeepTutor:
                     kind, data = "tool", {"name": metadata.get("tool_name") or metadata.get("tool") or event.get("content", ""), "state": "running"}
                 elif event.get("type") == "tool_result":
                     metadata = event.get("metadata") or {}
-                    kind, data = "tool", {"name": metadata.get("tool_name") or metadata.get("tool", ""), "state": "done", "metadata": metadata}
+                    call = metadata.get("call_id") or metadata.get("tool_call_id") or metadata.get("trace_id")
+                    failed = tutor_tool_failed(metadata) or (call is not None and call in failed_calls)
+                    waiting = tutor_waiting(metadata) if not failed else None
+                    if waiting:
+                        kind, data = "waiting", waiting
+                    else:
+                        kind, data = "tool", {"name": metadata.get("tool_name") or metadata.get("tool", ""), "state": "failed" if failed else "done", "metadata": metadata}
+                elif event.get("type") == "progress" and (event.get("metadata") or {}).get("trace_kind") == "call_status":
+                    metadata = event["metadata"]
+                    if (metadata.get("tool_name") or metadata.get("tool")) and tutor_tool_failed(metadata):
+                        call = metadata.get("call_id") or metadata.get("tool_call_id") or metadata.get("trace_id")
+                        if call is not None:
+                            failed_calls.add(call)
+                        kind, data = "tool", {"name": metadata.get("tool_name") or metadata.get("tool", ""), "state": "failed", "metadata": metadata}
                 elif event.get("type") == "progress" and public_products([event]):
                     kind, data = "product", event["metadata"]
                 elif event.get("type") == "wait_for_input":

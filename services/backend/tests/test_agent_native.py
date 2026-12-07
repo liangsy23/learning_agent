@@ -161,3 +161,51 @@ def test_native_reader_binds_document_and_viewport_then_explicitly_clears_them(m
     assert sent[1]['reading_workspace_id'] is None and sent[1]['reading_references']==[]
     tools=[e['data']for e in events if e['kind']=='tool']
     assert [(t['name'],t['state'])for t in tools]==[('read_material','running'),('read_material','done')]
+
+
+def test_native_failed_tool_receipts_do_not_become_success_or_fail_the_whole_turn(monkeypatch):
+    import asyncio, json
+    from contextlib import asynccontextmanager
+    from learning import agent_native
+
+    class Socket:
+        async def send(self, text): pass
+        async def close(self): pass
+        def __aiter__(self): return self.events()
+        async def events(self):
+            # Native search uses tool_metadata.error; fetch publishes a separate
+            # call_status error before a result with only its URL. Calls may run
+            # concurrently, so another call with the same tool must stay valid.
+            for event in [
+                {'type': 'tool_result', 'metadata': {'tool_name': 'web_search', 'tool_metadata': {'error': 'Search failed: HTTP 422'}}},
+                {'type': 'progress', 'metadata': {'tool_name': 'web_fetch', 'call_id': 'failed-fetch', 'trace_kind': 'call_status', 'call_state': 'error'}},
+                {'type': 'tool_result', 'metadata': {'tool_name': 'web_fetch', 'call_id': 'good-fetch', 'tool_metadata': {'char_count': 3547}}},
+                {'type': 'tool_result', 'metadata': {'tool_name': 'web_fetch', 'call_id': 'failed-fetch', 'tool_metadata': {'url': 'https://example.test/missing'}}},
+                {'type': 'tool_result', 'seq': 1178, 'metadata': {'tool_name': 'ask_user', 'tool_metadata': {'ask_user': {'intro': None, 'questions': [{'id': 'frequency', 'prompt': '最低频率是多少？'}]}}}},
+                {'type': 'content', 'content': '已核对可读原文；另一来源无法读取。'},
+                {'type': 'done', 'metadata': {'status': 'completed'}},
+            ]: yield json.dumps(event)
+
+    @asynccontextmanager
+    async def connection(*args, **kwargs): yield Socket()
+    monkeypatch.setattr(agent_native, 'connect', connection)
+    async def exercise():
+        adapter = agent_native.DeepTutor({'origin': 'http://native'})
+        try:
+            return [e async for e in adapter.stream({'id': 'submission', 'capability': 'chat', 'payload': {}}, '核查', False)]
+        finally: await adapter.close()
+    events = asyncio.run(exercise())
+    assert [e['data']['state'] for e in events if e['kind'] == 'tool'] == ['failed', 'failed', 'done', 'failed']
+    waiting = next(e for e in events if e['kind'] == 'waiting')
+    assert waiting['seq'] == 1178 and waiting['data']['questions'][0]['id'] == 'frequency'
+    assert waiting['data']['text'] == '最低频率是多少？'
+    assert events[-1]['data']['state'] == 'completed'
+    assert events[-1]['data']['answer'] == '已核对可读原文；另一来源无法读取。'
+
+
+def test_native_tool_failure_uses_structure_not_words_in_valid_source():
+    from learning.agent_native import tutor_tool_failed
+    assert tutor_tool_failed({'success': False})
+    assert tutor_tool_failed({'tool_metadata': {'success': False}})
+    assert not tutor_tool_failed({'tool_metadata': {'error': False, 'title': 'How to measure error'}})
+    assert not tutor_tool_failed({'title': 'HTTP error handling', 'success': True})
