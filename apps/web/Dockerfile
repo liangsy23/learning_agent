@@ -7,6 +7,9 @@ RUN --mount=type=secret,id=build_ca \
 COPY index.html tsconfig.json vite.config.js ./
 COPY public public
 COPY src src
+COPY scripts scripts
+COPY --from=alan_shared /report /shared/report
+ENV ALAN_SHARED_ROOT=/shared
 RUN npm run build
 FROM nginx:stable-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf

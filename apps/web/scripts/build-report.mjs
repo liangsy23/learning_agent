@@ -1,0 +1,16 @@
+import {build} from 'esbuild';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+const web=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),shared=process.env.ALAN_SHARED_ROOT||path.resolve(web,'../../shared');
+const output=path.join(web,'public/report');await fs.mkdir(output,{recursive:true});
+await build({entryPoints:[path.join(shared,'report/render.mjs')],nodePaths:[path.join(web,'node_modules')],outfile:path.join(output,'bundle.js'),bundle:true,minify:true,format:'iife',target:'es2022',logLevel:'warning'});
+await fs.copyFile(path.join(shared,'report/template.html'),path.join(output,'index.html'));
+await fs.mkdir(path.join(output,'math'),{recursive:true});
+await fs.copyFile(path.join(web,'node_modules/katex/dist/katex.min.css'),path.join(output,'math/katex.min.css'));
+await fs.cp(path.join(web,'node_modules/katex/dist/fonts'),path.join(output,'math/fonts'),{recursive:true});
+await fs.copyFile(path.join(web,'node_modules/mermaid/LICENSE'),path.join(output,'MERMAID-LICENSE'));
+await fs.copyFile(path.join(web,'node_modules/dompurify/LICENSE'),path.join(output,'DOMPURIFY-LICENSE'));
+await fs.copyFile(path.join(web,'node_modules/marked/LICENSE.md'),path.join(output,'MARKED-LICENSE.md'));
+await fs.copyFile(path.join(web,'node_modules/katex/LICENSE'),path.join(output,'math/LICENSE'));
+console.log('Shared report viewer built with local math and diagram resources.');

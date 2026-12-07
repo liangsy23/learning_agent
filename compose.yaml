@@ -19,6 +19,7 @@ services:
       DATABASE_URL: postgresql+psycopg://learning:${POSTGRES_PASSWORD}@db/learning
       FILE_ROOT: /files
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      DEEPTUTOR_BRIDGE_KEY: ${DEEPTUTOR_BRIDGE_KEY:-}
     depends_on:
       db: {condition: service_healthy}
     volumes: [files:/files]
@@ -52,8 +53,23 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://learning:${POSTGRES_PASSWORD}@db/learning
     networks: [data, integrations]
+  agent-worker:
+    build: ./services/backend
+    command: ["python", "-m", "learning.agent_worker"]
+    restart: unless-stopped
+    depends_on:
+      backend: {condition: service_healthy}
+    environment:
+      DATABASE_URL: postgresql+psycopg://learning:${POSTGRES_PASSWORD}@db/learning
+      FILE_ROOT: /files
+      DEEPTUTOR_BRIDGE_KEY: ${DEEPTUTOR_BRIDGE_KEY:-}
+    volumes: [files:/files]
+    networks: [data, clients, integrations]
   web:
-    build: ./apps/web
+    build:
+      context: ./apps/web
+      additional_contexts:
+        alan_shared: ./shared
     depends_on:
       backend: {condition: service_healthy}
     ports: ["${BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-8080}:8080"]

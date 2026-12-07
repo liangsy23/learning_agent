@@ -4,8 +4,11 @@ services:
     build:
       context: ${UPSTREAM_DIR:-/workspace/integration-upstream}/DeepTutor
       dockerfile: ${DEPLOY_DIR:?absolute path to deploy}/deeptutor.Dockerfile
+      additional_contexts:
+        alan_deeptutor: ./integrations/deeptutor
     environment:
       DEEPTUTOR_HOME: /runtime
+      DEEPTUTOR_BRIDGE_KEY: ${DEEPTUTOR_BRIDGE_KEY:-}
     volumes: [dt-home:/runtime]
     networks: [integrations]
   qwenpaw:
@@ -18,6 +21,7 @@ services:
       LEARNING_SUBJECT: ${LEARNING_SUBJECT:?create an account first}
       TOOL_TICKET: ${TOOL_TICKET:?set TOOL_TICKET}
       LEARNING_BACKEND: http://backend:8010
+      LEARNING_NATIVE_TOOLS: ${LEARNING_NATIVE_TOOLS:-true}
       QWENPAW_WORKING_DIR: /runtime/work
       QWENPAW_SECRET_DIR: /runtime/secret
       QWENPAW_BACKUP_DIR: /runtime/backups

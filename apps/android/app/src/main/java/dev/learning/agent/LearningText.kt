@@ -139,7 +139,8 @@ internal fun LearningText(text: String, modifier: Modifier = Modifier) {
                 TextBlockKind.HEADING ->
                     Text(inlineText(block.content), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 TextBlockKind.LIST ->
-                    Text(inlineText(block.content), modifier = Modifier.padding(start = 5.dp), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 28.sp))
+                    if (inline.containsMatchIn(block.content) && (block.content.contains('$') || block.content.contains("\\("))) FormulaView(block.content, inline = true, modifier = Modifier.padding(start = 5.dp))
+                    else Text(inlineText(block.content), modifier = Modifier.padding(start = 5.dp), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 28.sp))
                 TextBlockKind.FORMULA -> FormulaView(block.content)
                 TextBlockKind.TABLE -> LearningTable(block.content, ::inlineText)
                 TextBlockKind.CODE -> Surface(
@@ -155,7 +156,8 @@ internal fun LearningText(text: String, modifier: Modifier = Modifier) {
                     )
                 }
                 TextBlockKind.PARAGRAPH ->
-                    Text(inlineText(block.content), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 28.sp))
+                    if (inline.containsMatchIn(block.content) && (block.content.contains('$') || block.content.contains("\\("))) FormulaView(block.content, inline = true)
+                    else Text(inlineText(block.content), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 28.sp))
             }
         }
     }

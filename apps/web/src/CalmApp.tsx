@@ -76,7 +76,7 @@ export function CalmApp({user,request,leave}:{user:{id:string;name:string};reque
     </div>}
     </div>
    </section>}
-   {tab==='follow'&&!source&&<CalmFollowups request={request} onMenu={()=>setMenu(!menu)} onAsk={text=>{navigate('chat');setPrompt({seq:++navSeq.current,text})}}/>}
+   {tab==='follow'&&!source&&<CalmFollowups request={request} onMenu={()=>setMenu(!menu)} onAsk={(text,conversationId)=>{navigate('chat');setPrompt({seq:++navSeq.current,text,conversationId})}}/>}
    {source&&<div className="calm-reader-pane"><CalmReader key={source.note_id||source.asset_id||source.recording_id} request={request} source={source} userKey={user.id} sync={sync} onChange={s=>setSource(s)} onClose={()=>{setSource(null);setSplit(false);void refresh()}} onAsk={ask} onSaved={refresh}/></div>}
   </main>
   <nav className="calm-mobile-nav" aria-label="主导航" hidden={!!source&&!split}>{[['chat','chat','对话'],['learn','book','学习'],['follow','check','跟进']].map(([id,ic,title])=><button key={id} aria-current={tab===id?'page':undefined} onClick={()=>navigate(id)}><CalmIcon name={ic}/><span>{title}</span></button>)}</nav>

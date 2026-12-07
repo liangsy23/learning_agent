@@ -13,3 +13,4 @@ dist/
 .kotlin/
 build/
 local.properties
+apps/web/public/report/

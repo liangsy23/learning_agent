@@ -1,0 +1,153 @@
+import {useCallback, useEffect, useRef, useState} from 'react';
+
+export type Question = {id:string; prompt:string; header?:string; multi_select?:boolean; options?:{label:string; description?:string}[]};
+export type MasteryCard = {question_id:string; prompt:string; question_type?:string; objective?:{name?:string}; options?:{label:string; body:string}[]; questions?:MasteryCard[]};
+export type MasteryGrade = {question_id:string; is_correct:boolean|null; final?:boolean; needs_clarification?:boolean; feedback?:string; explanation?:string; correct_label?:string; correct_body?:string; learner_answer?:string};
+export type ResearchOutline = {topic:string;sub_topics:{title:string;overview?:string}[];research_config?:Record<string,unknown>};
+export type Visualization = {schema_version:string;render_type:string;payload:{format:string;data:unknown};presentation?:{title?:string;description?:string;alt_text?:string}};
+export type Product = {mastery_question?:MasteryCard; mastery_grade?:MasteryGrade; mastery_closed?:{question_id:string}; research_outline?:ResearchOutline;visualization?:Visualization;research_report?:{partial?:boolean;failed_block_titles?:string[]}; [key:string]:unknown};
+export type AgentMessage = {id:string; role:string; text:string; run_id?:string; data:{products?:Product[]; kind?:string;title?:string;state?:string; context?:{knowledge_ids?:string[];knowledge_titles?:string[]}; files?:{id:string;name:string;size:number}[]; completed_skip?:{question_id:string}; receipts?:any[]}};
+export type AgentRun = {id:string; conversation_id:string; engine:string; capability:string; state:string; answer:string; waiting?:{text:string; questions:Question[]}|null; error:string};
+export type Conversation = {id:string; title:string; updated:number; messages:AgentMessage[]; active_run:AgentRun|null};
+export type TurnOptions = {engine?:string; capability?:string; config?:Record<string,unknown>; source?:Record<string,unknown>; note_id?:string;knowledge_ids?:string[];research_from?:string; mastery_answer?:{question_id:string; text:string; answers?:Record<string,string>}; mastery_skip?:{question_id:string}};
+export const terminal = (state:string) => ['completed','failed','cancelled','interrupted'].includes(state);
+
+export class AgentError extends Error { constructor(message:string, readonly status=0) {super(message);} }
+export async function agentCall<T>(path:string, init:RequestInit={}, signal?:AbortSignal):Promise<T> {
+  const response=await fetch('/api/agent/'+path,{...init,signal,headers:{'Content-Type':'application/json','X-Learning-Client':'1',...init.headers}});
+  if(!response.ok){const data=await response.json().catch(()=>({}));throw new AgentError(typeof data.detail==='string'?data.detail:'暂时无法处理，请稍后重试',response.status);}
+  return response.json();
+}
+const post=(body:unknown)=>({method:'POST',body:JSON.stringify(body)});
+const errorText=(error:unknown)=>error instanceof AgentError?error.message:'连接中断，执行记录会保留';
+
+/** The reader can detach; only the explicit cancel command stops native work. */
+export function useAgentConversation(active:boolean) {
+  const [conversation,setConversation]=useState<Conversation|null>(null);
+  const [run,setRun]=useState<AgentRun|null>(null);
+  const [partial,setPartial]=useState('');
+  const [error,setError]=useState('');
+  const [connecting,setConnecting]=useState(false);
+  const [submitting,setSubmitting]=useState(false);
+  const [retryable,setRetryable]=useState(false);
+  const [phase,setPhase]=useState('');
+  const selected=useRef<string|null>(null), alive=useRef(true), epoch=useRef(0),running=useRef<AgentRun|null>(null);
+  running.current=run;
+  const pending=useRef<{conversation:string; body:Record<string,unknown>}|null>(null);
+  const lastCommand=useRef<{run:string; kind:string; body:Record<string,unknown>}|null>(null);
+
+  const apply=useCallback((value:Conversation)=>{setConversation(value);setRun(value.active_run);setPartial(old=>value.active_run?.id===running.current?.id&&old?old:value.active_run?.answer||'');},[]);
+  const reload=useCallback(async()=>{
+    const token=epoch.current;
+    try{
+      const value=selected.current?await agentCall<Conversation>('conversations/'+selected.current):await agentCall<Conversation>('current',post({}));
+      if(!alive.current||token!==epoch.current)return;
+      selected.current=value.id; apply(value);setConnecting(false);
+    }catch(e){if(alive.current&&token===epoch.current){setError(errorText(e));setConnecting(false);}}
+  },[apply]);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;epoch.current++;};},[]);
+  useEffect(()=>{
+    if(!active)return;
+    void reload();
+    const timer=window.setInterval(()=>{if(document.visibilityState==='visible'&&!running.current)void reload();},10000);
+    const refresh=()=>{if(document.visibilityState==='visible')void reload();};
+    document.addEventListener('visibilitychange',refresh);
+    return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};
+  },[active,reload]);
+
+  useEffect(()=>{
+    if(!active||!run||terminal(run.state))return;
+    const controller=new AbortController(), key=run.id;
+    let cursor=0, failures=0;
+    const watch=async()=>{
+      while(!controller.signal.aborted){
+        let reader:ReadableStreamDefaultReader<string>|undefined;
+        try{
+          const response=await fetch(`/api/agent/runs/${key}/events?follow=true&after=${cursor}`,{signal:controller.signal,headers:{'X-Learning-Client':'1'}});
+          if(!response.ok)throw new AgentError('无法读取任务进度',response.status);
+          reader=response.body?.pipeThrough(new TextDecoderStream()).getReader();
+          if(!reader)throw new Error('浏览器无法读取回复流');
+          let buffer='',ended=false;
+          while(!controller.signal.aborted){
+            const chunk=await reader.read();if(chunk.done)break;buffer+=chunk.value;
+            let newline;
+            while((newline=buffer.indexOf('\n'))>=0){
+              const line=buffer.slice(0,newline);buffer=buffer.slice(newline+1);if(!line.trim())continue;
+              const event=JSON.parse(line), data=event.data||{};
+              if(event.id)cursor=Math.max(cursor,event.id);
+              failures=0;setConnecting(false);
+              if(event.event==='answer')setPartial(data.text||'');
+              if(event.event==='status')setPhase(data.phase||'');
+              if(event.event==='waiting'){
+                setRun(previous=>previous?.id===key?{...previous,state:'waiting_input',waiting:data}:previous);
+                setPartial('');void reload();
+              }
+              if(event.event==='command_ack'&&data.accepted&&data.kind==='reply')setRun(previous=>previous?.id===key?{...previous,state:'running',waiting:null}:previous);
+              if(event.event==='snapshot'){
+                setRun(data);
+                if(terminal(data.state)){if(data.error)setError(data.error);ended=true;}
+              }
+              if(event.event==='terminal'){if(data.error)setError(data.error);ended=true;}
+            }
+          }
+          if(ended){await reload();return;}
+          throw new Error('回复流中断');
+        }catch(e){
+          if(controller.signal.aborted)return;
+          if(e instanceof AgentError&&[401,403,404].includes(e.status)){setError(errorText(e));return;}
+          setConnecting(true);failures++;
+          // Re-read a durable snapshot before attaching to the cursor again.
+          try{const current=await agentCall<AgentRun>('runs/'+key,{},controller.signal);setRun(current);
+            if(terminal(current.state)){if(current.error)setError(current.error);await reload();return;}
+          }catch{ /* The existing task stays intact while the connection recovers. */ }
+          await new Promise<void>(resolve=>{const timer=window.setTimeout(resolve,Math.min(3000,failures*500));controller.signal.addEventListener('abort',()=>{clearTimeout(timer);resolve();},{once:true});});
+        }finally{await reader?.cancel().catch(()=>{});reader?.releaseLock();}
+      }
+    };
+    void watch();return()=>controller.abort();
+  },[active,run?.id,reload]);
+
+  const submit=async(request:{conversation:string; body:Record<string,unknown>})=>{
+    setSubmitting(true);setRetryable(false);setError('');lastCommand.current=null;
+    try{
+      const value=await agentCall<AgentRun>(`conversations/${request.conversation}/turns`,post(request.body));
+      if(!alive.current||selected.current!==request.conversation)return;
+      pending.current=null;setRun(value);setPartial(value.answer);await reload();
+    }catch(e){
+      if(!alive.current)return;
+      if(e instanceof AgentError&&e.status){pending.current=null;setRetryable(false);await reload();}
+      else setRetryable(true);
+      setError(errorText(e));throw e;
+    }finally{if(alive.current)setSubmitting(false);}
+  };
+  const send=async(text:string,options:TurnOptions={})=>{
+    if(!conversation||submitting||pending.current||run&&!terminal(run.state))return false;
+    const id=crypto.randomUUID();
+    const request={conversation:conversation.id,body:{id,text,engine:'qwenpaw',capability:'chat',...options}};
+    pending.current=request;
+    setConversation(value=>value?{...value,messages:[...value.messages,{id,role:'user',text,data:{}}]}:value);
+    await submit(request);return true;
+  };
+  const command=async(kind:'reply'|'cancel',text='',answers:{questionId:string;text:string}[]=[])=>{
+    if(!run)return;
+    const data={text,answers};
+    const old=lastCommand.current;
+    const body=old?.run===run.id&&old.kind===kind&&old.body.text===text&&JSON.stringify(old.body.answers)===JSON.stringify(answers)?old.body:{id:crypto.randomUUID(),...data};
+    lastCommand.current={run:run.id,kind,body};
+    setError('');setSubmitting(true);
+    try{await agentCall('runs/'+run.id+'/'+kind,post(body));lastCommand.current=null;await reload();}
+    catch(e){setError(errorText(e));throw e;}
+    finally{setSubmitting(false);}
+  };
+  const choose=async(id?:string)=>{
+    if(submitting||pending.current)return;
+    const token=++epoch.current;setError('');
+    try{
+      if(!id){const value=await agentCall<Conversation>('conversations',post({id:crypto.randomUUID()}));id=value.id;}
+      const value=await agentCall<Conversation>('current',post({id}));
+      if(alive.current&&token===epoch.current){selected.current=value.id;apply(value);}
+    }catch(e){if(alive.current)setError(errorText(e));}
+  };
+  return {conversation,run,partial,error,setError,connecting,submitting,retryable,phase,reload,send,command,choose,
+    retry:async()=>{if(pending.current)await submit(pending.current);else await reload();}};
+}

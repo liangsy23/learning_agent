@@ -1,6 +1,6 @@
 # 原生能力与阿蓝对照验收
 
-工具版本 0.1 · GPT · 2026-12-07。设计与状态见 [整合计划](../../docs/upstream-integration-acceptance-plan.md)、[能力矩阵](../../docs/upstream-capability-matrix.md)。这些工具直接请求真实上游，不使用预编答案或模拟模型。旧 `integration-research/lab` 的受控供应商实验仍可用于协议检查，但不计入真实效果等价验收。
+工具版本 0.4 · GPT · 2026-12-07。设计与状态见 [整合计划](../../docs/upstream-integration-acceptance-plan.md)、[能力矩阵](../../docs/upstream-capability-matrix.md)。这些工具直接请求真实上游，不使用预编答案或模拟模型。旧 `integration-research/lab` 的受控供应商实验仍可用于协议检查，但不计入真实效果等价验收。
 
 ## 运行条件
 
@@ -74,3 +74,38 @@ J03 只创建独立命名的验收文件，按字节回读每步结果。J05 会
 `ContinuousAcceptanceTest#continueWebExperimentWithoutSaving` 只在明确准备好的 peter 或独立验收账号中使用：先在 Web 完成 J01-S0 四轮，再由 APK 续问，期待 3.6 V。测试保护设备上的其他账号，不清除其登录。真实场景会向该账号新增测试消息，不会自动删除整段历史。
 
 `#readSavedCrossDeviceResult` 是后续只读回看，不重复发问。测试等待停止按钮消失、加号恢复、草稿为空后截图到目标 App 私有 cache；复制截图时使用所测包名。当前它仅覆盖明确准备的上下文，不能代替通用会话切换测试。
+
+## 0.7 开发分支的真实集成工具
+
+以下从当前仓库根目录运行，使用自己准备的隔离QA账号。`ALAN_PARITY_CREDENTIALS` 指向本机JSON：`origin` 为回环QA地址，`accounts` 为两个 `{name,password}` 账号（第一项为实际验收用户，第二项仅作隔离检查）；文件放在 `.local`，不要提交。
+
+| 脚本 | 实际范围 |
+| --- | --- |
+| run-alan-chain.py | 六轮原生QP/DT/solve跨引擎，更正条件、断读后继续 |
+| check-native-ownership.py | 原版会话导入归属，客户端不能任填身份和来源URL |
+| run-mastery-baseline.mjs | 原版实际简答诊断、故意答错和真实判题 |
+| check-alan-files.py | 实际write/edit成功回执、不可变成果快照、下载和账户隔离 |
+| check-alan-knowledge.py | 真文件上传、索引、未知标签、跨引擎检索、缺失事实、删源后拒绝旧索引 |
+| run-knowledge-baseline.mjs | DT_KNOWLEDGE_ID 指定原版独立ready索引，以同一材料作连续问答；PARITY_FIXTURE_TOKEN 指定私有随机标签 |
+| check-alan-recovery.py | 实际命令启动后停止、延迟副作用、阿蓝worker重启、同run恢复与只写一次 |
+| check-native-shell-cancel.py | 原生真实子进程回收对照；仅在一次性容器内分别用原版和 --patch 运行 |
+| check-native-cancel-replay.py | 专用镜像内验证同一取消调用不重新执行，另一会话独立 |
+| check-alan-report-continuation.py | ALAN_RESEARCH_REPORT 指向已完成真实报告回执，切到QP全文续读→先不保存→确认生成操作卡→原报告不变 |
+| check-alan-report-reading.py | 长对话明确要求阅读全文，核对实际读取事件/哈希、末尾内容、只读约束及原报告不变 |
+| check-alan-schedule-history.py | ALAN_SCHEDULE_RECEIPT 指定成功J05回执；真实重启、历史恢复、结果去重，暂改本次验收文件后旧成果不变并还原文件 |
+
+恢复工具另外需要 `QP_ORIGIN`、`ALAN_QA_WORKER_CONTAINER`（必须为 alan-parity-app-…agent-worker-1）、可选 `ALAN_QA_NATIVE_CONTAINER` 和 `PARITY_DOCKER`。它会重启指定的独立worker，不能指向生产或其他项目。原生内置的JSON/SSE协议会保留实际结果，原始reasoning留在私有回执，不应作为团队文档提交。
+
+本轮真实索引使用的[本地Embedding配置](../../integrations/embedding/README.md)有单独说明。开发机服务不等于服务器已经有Embedding。正式部署须配置同一个DEEPTUTOR_BRIDGE_KEY到自己的backend/worker和DT桥。两端报告阅读器的Markdown/KaTeX/Mermaid在本机构建，不依赖远端CDN；Web运行 npm ci / npm run build，Android构建前安装Web依赖，Gradle会准备阅读资源。Node不在PATH时可用ALAN_NODE指定已有Node入口，不需重复安装。
+
+实际增量结果及未通过范围见[评审记录](review-integration-2026-12-07.md)。首批基线章节保留历史边界，不能用其旧状态替代当前能力矩阵，也不能把子场景数量加起来宣称整轮验收完成。
+
+### 0.5 增量说明
+
+用户补充 API 后，也实际对照了火山方舟 2048 维文本索引。独立 API 适配、BGE 旧索引共存和服务器部署边界见[Embedding 说明](../../integrations/embedding/README.md)。`PARITY_KNOWLEDGE_FIXTURE` 可指定同一份合成材料副本，`PARITY_FIXTURE_TOKEN` 指定其中事先冻结的随机标签；基线和阿蓝分别建立新索引，不互读答案。
+
+调度历史专项还需 `QP_ORIGIN`、`ALAN_QA_NATIVE_CONTAINER`、`PARITY_DOCKER`；只允许明确命名的 `acceptance/alan-scheduled-*.txt` 验收文件，使用真实 ETag 暂改/还原。可用 `ALAN_PARITY_OUTPUT` 指定忽略目录中的回执位置。不得对生产或用户原文件运行此项压力检查。
+
+后端完整回归可在准备好的自有 QA 容器内运行 `ALAN_ISOLATED_TEST_DB=1 python tests/run_isolated.py`。需要测试依赖 pytest；脚本建立独立 PostgreSQL schema、临时 FILE_ROOT 和独立 HTTP 进程，不启动模型 worker，完成后只清理自己创建的 schema。不要反复使用含真实待处理录音的应用数据库跑旧测试。
+
+Android `AgentConversationAcceptanceTest#readSavedNoteAndPreserveConflictingDraft` 使用明确的 `noteId` / `noteTitle` 验收副本：读回网页成果、制造另一端修改、冲突保留、对照及另存副本；不会清除其他账号。原始截图仍需独立查看，接口或仪器测试通过不能替代视觉通过。

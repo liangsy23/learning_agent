@@ -63,6 +63,7 @@ private const val maxFileSize = 64L * 1024 * 1024
 
 private class SessionRejected : IOException("登录已失效，请重新登录")
 private class SendRejected(message: String) : IOException(message)
+internal class ApiRequestRejected(message: String, val status: Int) : IOException(message)
 
 class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel(app) {
     private val classes = Classes(app)
@@ -154,9 +155,9 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                 val data = response.body?.string().orEmpty()
                 if (response.code == 401) throw SessionRejected()
                 if (!response.isSuccessful)
-                    throw IOException(
+                    throw ApiRequestRejected(
                         runCatching { JSONObject(data).getString("detail") }
-                            .getOrDefault("请求失败（HTTP ${response.code}）")
+                            .getOrDefault("请求失败（HTTP ${response.code}）"), response.code
                     )
                 if (data.isBlank()) null else org.json.JSONTokener(data).nextValue()
             }
@@ -170,15 +171,21 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                 val data = response.body?.string().orEmpty()
                 if (response.code == 401 && req.header("Authorization") != null) throw SessionRejected()
                 if (!response.isSuccessful)
-                    throw IOException(
+                    throw ApiRequestRejected(
                         runCatching { JSONObject(data).optString("detail") }
                             .getOrNull()
                             ?.takeIf { it.isNotBlank() }
-                            ?: "请求失败（HTTP ${response.code}）"
+                            ?: "请求失败（HTTP ${response.code}）", response.code
                     )
                 if (data.isBlank()) null else org.json.JSONTokener(data).nextValue()
             }
         }
+
+    internal suspend fun agentGet(path: String, parameters: Map<String, String> = emptyMap()): JSONArray = withContext(Dispatchers.IO) {
+        val req = request("agent/$path")
+        val url = req.url.newBuilder().apply { parameters.filterValues(String::isNotBlank).forEach { (key, value) -> addQueryParameter(key, value) } }.build()
+        execute(req.newBuilder().url(url).build()) { JSONArray(it.string()) }
+    }
 
     fun saveReadingPosition(source: JSONObject, title: String, position: Int) = viewModelScope.launch {
         try { apiCall("workspace/reading-state", "PUT", JSONObject().put("source", source).put("title", title).put("position", position)) }
@@ -434,30 +441,206 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         }
     }
 
-    fun stopChat() {
-        chatCall?.cancel()
-        chatJob?.cancel()
-        chatJob = null
-        if (partial.isNotBlank()) {
-            messages = messages + ChatMessage("assistant", partial + "\n（已手动停止）")
+    private var chatLoadJob: Job? = null
+    private var watchingRun: String? = null
+    private var pendingTurn: JSONObject? = null
+    private var pendingCommand: JSONObject? = null
+    private var commandKind = ""
+    private var commandRun = ""
+    private var chatEpoch = 0
+    var conversationId by mutableStateOf("")
+        private set
+    var activeAgentRun by mutableStateOf<JSONObject?>(null)
+        private set
+    var chatMode by mutableStateOf("chat")
+    var chatHistoryOpen by mutableStateOf(false)
+    var chatKnowledgeOpen by mutableStateOf(false)
+    var knowledgeIds by mutableStateOf(emptyList<String>())
+    var knowledgeTitles by mutableStateOf(emptyList<String>())
+    val chatWaiting: Boolean get() = activeAgentRun?.optString("state") == "waiting_input"
+    val chatSubmitting: Boolean get() = agentSubmitting
+    private var agentSubmitting by mutableStateOf(false)
+    private fun terminalAgent(state: String) = state in listOf("completed", "failed", "cancelled", "interrupted")
+
+    private fun applyConversation(value: JSONObject) {
+        if(conversationId!=value.getString("id")||!chatLoaded){
+            val context=value.getJSONArray("messages").objects().lastOrNull{it.optString("role")=="user"}?.optJSONObject("data")?.optJSONObject("context")
+            knowledgeIds=context?.optJSONArray("knowledge_ids")?.let{a->List(a.length()){a.optString(it)}}.orEmpty()
+            knowledgeTitles=context?.optJSONArray("knowledge_titles")?.let{a->List(a.length()){a.optString(it)}}.orEmpty()
         }
-        partial = ""
-        liveToolLabel = ""
-        chatBusy = false
+        conversationId = value.getString("id")
+        messages = value.getJSONArray("messages").objects().map(ChatMessage::from)
+        activeAgentRun = value.optJSONObject("active_run")
+        partial = activeAgentRun?.optString("answer").orEmpty()
+        chatLoaded = true
+        chatRunning = false
+        chatBusy = agentSubmitting || (activeAgentRun != null && !chatWaiting)
     }
 
-    fun loadChat() = runChat {
-        val req = request("assistant/history")
-        val history =
-            withContext(Dispatchers.IO) {
-                execute(req) { JSONObject(it.string()) }
-            }
-        val rows = history.getJSONArray("messages")
-        messages = List(rows.length()) { ChatMessage.from(rows.getJSONObject(it)) }
-        chatLoaded = true
-        chatRunning = history.optBoolean("running")
-        chatNeedsRefresh = false
-        if (chatRunning) chatNotice = "助手正在回答，请稍后刷新对话"
+    private suspend fun syncAgentConversation() {
+        val epoch = chatEpoch
+        val value = if (conversationId.isBlank()) apiCall("agent/current", "POST", JSONObject())
+            else apiCall("agent/conversations/$conversationId")
+        if (epoch != chatEpoch || !signedIn) return
+        applyConversation(value as JSONObject)
+        activeAgentRun?.let { watchAgentRun(it.getString("id")) }
+    }
+
+    fun loadChat() {
+        if (!signedIn || chatLoadJob?.isActive == true) return
+        pendingCommand?.let { agentCommand(commandKind, it.optString("text"), it.optJSONArray("answers") ?: JSONArray()); return }
+        chatLoadJob = viewModelScope.launch {
+            try {
+                chatNotice = ""
+                if (pendingTurn != null) submitAgentTurn() else syncAgentConversation()
+            } catch (e: CancellationException) { throw e }
+            catch (e: SessionRejected) { clearSession(); notice = e.message.orEmpty() }
+            catch (e: Exception) { chatNotice = e.localizedMessage ?: "连接中断，任务记录会保留" }
+        }
+    }
+
+    private fun watchAgentRun(id: String) {
+        if (watchingRun == id && chatJob?.isActive == true) return
+        chatCall?.cancel(); chatJob?.cancel(); watchingRun = id
+        val epoch = chatEpoch
+        chatJob = viewModelScope.launch {
+            var cursor = 0L
+            try {
+                while (signedIn && epoch == chatEpoch) {
+                    try {
+                        val url = request("agent/runs/$id/events").url.newBuilder()
+                            .addQueryParameter("follow", "true").addQueryParameter("after", cursor.toString()).build()
+                        val req = request("agent/runs/$id/events").newBuilder().url(url).build()
+                        val transport = http.newBuilder().readTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build()
+                        var ended = false
+                        withContext(Dispatchers.IO) {
+                            transport.newCall(req).also { chatCall = it }.execute().use { response ->
+                                if (response.code == 401) throw SessionRejected()
+                                if (!response.isSuccessful) throw IOException("无法读取任务进度（HTTP ${response.code}）")
+                                val source = requireNotNull(response.body).source()
+                                while (true) {
+                                    val line = source.readUtf8Line() ?: break
+                                    if (line.isBlank()) continue
+                                    val event = JSONObject(line)
+                                    cursor = maxOf(cursor, event.optLong("id", 0))
+                                    val data = event.optJSONObject("data") ?: JSONObject()
+                                    withContext(Dispatchers.Main) {
+                                        if (epoch != chatEpoch) return@withContext
+                                        when (event.optString("event")) {
+                                            "answer" -> partial = data.optString("text")
+                                            "waiting" -> {
+                                                activeAgentRun = JSONObject(activeAgentRun?.toString() ?: "{}").put("id", id).put("state", "waiting_input").put("waiting", data)
+                                                chatBusy = false; partial = ""
+                                            }
+                                            "command_ack" -> if (data.optBoolean("accepted") && data.optString("kind") == "reply") {
+                                                activeAgentRun = JSONObject(activeAgentRun?.toString() ?: "{}").put("state", "running").put("waiting", JSONObject.NULL)
+                                                chatBusy = true
+                                            }
+                                            "snapshot" -> {
+                                                activeAgentRun = data
+                                                chatBusy = !terminalAgent(data.optString("state")) && data.optString("state") != "waiting_input"
+                                                if (terminalAgent(data.optString("state"))) { ended = true; chatNotice = data.optString("error") }
+                                            }
+                                            "terminal" -> { ended = true; chatNotice = data.optString("error") }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (ended) { syncAgentConversation(); return@launch }
+                        throw IOException("回复流中断")
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: SessionRejected) { throw e }
+                    catch (_: Exception) {
+                        if (epoch != chatEpoch) return@launch
+                        chatNotice = "正在重新连接，任务记录会保留。"
+                        val snapshot = runCatching { apiCall("agent/runs/$id") as JSONObject }.getOrNull()
+                        if (snapshot != null && terminalAgent(snapshot.optString("state"))) {
+                            syncAgentConversation(); chatNotice = snapshot.optString("error"); return@launch
+                        }
+                        kotlinx.coroutines.delay(1000)
+                    }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: SessionRejected) { clearSession(); notice = e.message.orEmpty() }
+            finally { if (watchingRun == id) { watchingRun = null; chatCall = null } }
+        }
+    }
+
+    suspend fun chooseConversation(id: String? = null) {
+        check(!agentSubmitting && pendingTurn == null) { "请等待当前消息提交完成" }
+        val chosen = id ?: (apiCall("agent/conversations", "POST", JSONObject().put("id", UUID.randomUUID().toString())) as JSONObject).getString("id")
+        val result = apiCall("agent/current", "POST", JSONObject().put("id", chosen)) as JSONObject
+        chatEpoch++; chatCall?.cancel(); chatJob?.cancel(); watchingRun = null
+        chatNotice = ""; chatDraft = ""; chatMode = "chat"; applyConversation(result)
+        activeAgentRun?.let { watchAgentRun(it.getString("id")) }
+    }
+
+    private suspend fun submitAgentTurn() {
+        val payload = pendingTurn ?: return
+        agentSubmitting = true; chatBusy = true; chatNotice = ""
+        try {
+            val result = apiCall("agent/conversations/$conversationId/turns", "POST", payload) as JSONObject
+            pendingTurn = null; chatNeedsRefresh = false; activeAgentRun = result
+            syncAgentConversation()
+        } catch (e: Exception) {
+            // The same causal ID is retained for a deliberate retry. We never
+            // fabricate a completed response or issue a new execution identity.
+            if (e is ApiRequestRejected) {
+                pendingTurn = null; chatNeedsRefresh = false; chatDraft = payload.optString("text")
+                syncAgentConversation()
+            } else chatNeedsRefresh = true
+            throw e
+        } finally {
+            agentSubmitting = false; chatBusy = activeAgentRun != null && !chatWaiting
+        }
+    }
+
+    fun ask(extra: JSONObject? = null) {
+        if (!signedIn || !chatLoaded || chatBusy || agentSubmitting || chatNeedsRefresh) return
+        val text = chatDraft.trim(); if (text.isEmpty()) return
+        chatDraft = ""
+        if (chatWaiting && extra == null) { replyAgent(text); return }
+        val payload = JSONObject().put("id", UUID.randomUUID().toString()).put("text", text)
+            .put("engine", if (chatMode == "chat") "qwenpaw" else "deeptutor").put("capability", chatMode)
+            .put("knowledge_ids", JSONArray(knowledgeIds))
+        chatContext?.let { context ->
+            val source = JSONObject()
+            for (name in listOf("asset_id", "recording_id", "course_id", "page", "segment"))
+                if (context.has(name) && !context.isNull(name)) source.put(name, context.get(name))
+            if (source.length() > 0) payload.put("source", source)
+            context.optString("note_id").takeIf { it.isNotBlank() }?.let { payload.put("note_id", it) }
+        }
+        extra?.keys()?.forEach { name -> payload.put(name, extra.get(name)) }
+        pendingTurn = payload
+        messages = messages + ChatMessage("user", text)
+        chatLoadJob = viewModelScope.launch {
+            try { submitAgentTurn() }
+            catch (e: CancellationException) { throw e }
+            catch (e: SessionRejected) { clearSession(); notice = e.message.orEmpty() }
+            catch (e: Exception) { chatNotice = e.localizedMessage ?: "提交结果待核对，请点击重试" }
+        }
+    }
+
+    fun replyAgent(text: String, answers: JSONArray = JSONArray()) = agentCommand("reply", text, answers)
+    fun stopChat() = agentCommand("cancel")
+    private fun agentCommand(kind: String, text: String = "", answers: JSONArray = JSONArray()) {
+        val id = activeAgentRun?.optString("id")?.takeIf { it.isNotBlank() } ?: return
+        if (agentSubmitting) return
+        val prior = pendingCommand
+        val body = if (prior != null && commandRun == id && commandKind == kind && prior.optString("text") == text && prior.optJSONArray("answers")?.toString() == answers.toString()) prior
+            else JSONObject().put("id", UUID.randomUUID().toString()).put("text", text).put("answers", answers)
+        pendingCommand = body; commandKind = kind; commandRun = id
+        agentSubmitting = true
+        viewModelScope.launch {
+            try {
+                apiCall("agent/runs/$id/$kind", "POST", body); pendingCommand = null
+                chatNotice = ""; syncAgentConversation()
+            } catch (e: CancellationException) { throw e }
+            catch (e: SessionRejected) { clearSession(); notice = e.message.orEmpty() }
+            catch (e: Exception) { chatNotice = e.localizedMessage ?: "操作结果待核对，请重试" }
+            finally { agentSubmitting = false; chatBusy = activeAgentRun != null && !chatWaiting }
+        }
     }
 
     private fun runPreference(action: suspend () -> Unit) {
@@ -500,69 +683,6 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         }
         preference = text
         onSaved()
-    }
-
-    fun ask() = runChat {
-        val draftAtSend = chatDraft
-        val text = draftAtSend.trim()
-        if (text.isEmpty() || !chatLoaded || chatRunning || chatNeedsRefresh) return@runChat
-        val body =
-            JSONObject()
-                .put("text", text)
-                .apply { chatContext?.let { put("context", JSONObject(it.toString())) } }
-                .toString()
-                .toRequestBody("application/json".toMediaType())
-        val stream =
-            http.newBuilder().readTimeout(180, java.util.concurrent.TimeUnit.SECONDS).build()
-        val query = request("assistant/chat", body)
-        var awaitingReply = false
-        try {
-            withContext(Dispatchers.IO) {
-                stream.newCall(query).also { chatCall = it }.execute().use { r ->
-                    if (r.code == 401) throw SessionRejected()
-                    if (r.code == 409) {
-                        withContext(Dispatchers.Main) { chatRunning = true }
-                        throw IOException("当前会话正在回答，请稍后刷新")
-                    }
-                    if (!r.isSuccessful) throw SendRejected("发送失败（HTTP ${r.code}）")
-                    awaitingReply = true
-                    withContext(Dispatchers.Main) {
-                        messages = messages + ChatMessage("user", text)
-                        if (chatDraft == draftAtSend) chatDraft = ""
-                    }
-                    val source = requireNotNull(r.body).source()
-                    while (true) {
-                        val line = source.readUtf8Line() ?: throw IOException("回复中断，请刷新对话")
-                        val event = JSONObject(line)
-                        when (event.getString("event")) {
-                            "tool" ->
-                                withContext(Dispatchers.Main) {
-                                    liveToolLabel = event.optString("label")
-                                }
-                            "replace" -> withContext(Dispatchers.Main) { partial = event.getString("text") }
-                            "delta" ->
-                                withContext(Dispatchers.Main) { partial += event.getString("text") }
-                            "done" -> {
-                                val answer = ChatMessage.from(event.getJSONObject("message"))
-                                withContext(Dispatchers.Main) {
-                                    messages = messages + answer
-                                    if (chatDraft == draftAtSend) chatDraft = ""
-                                    liveToolLabel = ""
-                                }
-                                break
-                            }
-                            "error" -> throw IOException(event.getString("text"))
-                        }
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            if (e !is CancellationException && partial.isNotBlank()) withContext(Dispatchers.Main) { messages = messages + ChatMessage("assistant", partial + "\n\n（回复中断）") }
-            if (awaitingReply || (e !is CancellationException && e !is SessionRejected && !chatRunning && e !is SendRejected)) {
-                chatNeedsRefresh = true
-            }
-            throw e
-        }
     }
 
     fun playCitation(ref: Citation, onFailure: () -> Unit = { notice = "录音播放失败" }): android.media.MediaPlayer? {
@@ -677,6 +797,10 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     }
 
     private fun clearSession() {
+        chatEpoch++; chatLoadJob?.cancel(); pendingTurn = null; pendingCommand = null
+        conversationId = ""; activeAgentRun = null; watchingRun = null; agentSubmitting = false
+        chatBusy = false; chatMode = "chat"; chatHistoryOpen = false
+        chatKnowledgeOpen=false;knowledgeIds=emptyList();knowledgeTitles=emptyList()
         chatJob?.cancel()
         chatCall?.cancel()
         preferenceJob?.cancel()

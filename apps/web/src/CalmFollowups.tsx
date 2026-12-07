@@ -2,7 +2,8 @@ import {useEffect,useState} from 'react';
 import {type Api,jsonBody} from './CalmApp';
 import {CalmIcon} from './CalmIcon';
 import ChatMarkdown from './ChatMarkdown';
-export function CalmFollowups({request,onMenu,onAsk,settingsOnly=false}:{request:Api;onMenu:()=>void;onAsk:(s:string)=>void;settingsOnly?:boolean}){
+import {AgentTasks} from './AgentTasks';
+export function CalmFollowups({request,onMenu,onAsk,settingsOnly=false}:{request:Api;onMenu:()=>void;onAsk:(s:string,conversation?:string)=>void;settingsOnly?:boolean}){
  const [goals,setGoals]=useState<any[]>([]),[inbox,setInbox]=useState<any[]>([]),[error,setError]=useState(''),[selected,setSelected]=useState<any>(null),[form,setForm]=useState(false),[title,setTitle]=useState(''),[at,setAt]=useState(''),[prefs,setPrefs]=useState<any>(null),[busy,setBusy]=useState(false);
  async function load(){try{const [g,i,p]=await Promise.all([request('advice/goals'),request('advice/inbox'),request('advice/settings')]);setGoals(g);setInbox(i);setPrefs(p);setError('')}catch(e){setError((e as Error).message)}}
  useEffect(()=>{void load();const t=setInterval(load,30000);return()=>clearInterval(t)},[]);
@@ -11,7 +12,8 @@ export function CalmFollowups({request,onMenu,onAsk,settingsOnly=false}:{request
  const body=<><header className="calm-head"><h1>{settingsOnly?'提醒设置':'跟进'}</h1><button className="calm-icon" aria-label={settingsOnly?'关闭提醒设置':'交代一件事'} onClick={()=>{if(settingsOnly)onMenu();else {setSelected(null);setTitle('');setAt('');setForm(true)}}}><CalmIcon name={settingsOnly?'back':'plus'}/></button>{!settingsOnly&&<button className="calm-icon" aria-label="更多" onClick={onMenu}><CalmIcon name="more"/></button>}</header><div className="calm-scroll"><div className="calm-content">
  {error&&<p role="alert">{error}<button onClick={load}>重试</button></p>}
  {settingsOnly?prefs&&<form onSubmit={e=>{e.preventDefault();void action('advice/settings',prefs,'PUT')}}><label><input type="checkbox" checked={prefs.android} onChange={e=>setPrefs({...prefs,android:e.target.checked})}/> 手机通知</label><label>免打扰开始<input type="number" min="0" max="23" value={prefs.quiet_from} onChange={e=>setPrefs({...prefs,quiet_from:Number(e.target.value)})}/></label><label>免打扰结束<input type="number" min="0" max="23" value={prefs.quiet_to} onChange={e=>setPrefs({...prefs,quiet_to:Number(e.target.value)})}/></label><label>每日建议上限<input type="number" min="1" max="10" value={prefs.daily_limit} onChange={e=>setPrefs({...prefs,daily_limit:Number(e.target.value)})}/></label><button className="calm-primary" disabled={busy}>保存设置</button></form>:<>
- <h2 className="calm-page-title">交代过的事</h2>
+ <AgentTasks onOpen={id=>onAsk('',id)}/>
+ <h2 className="calm-page-title">提醒与事项</h2>
  {goals.map(g=><button className="calm-task" key={g.id} onClick={()=>setSelected(g)}><strong><i className={g.paused?'paused':''}/>{g.title}</strong><small>{g.completed?'已完成':g.paused?'已暂停，不再提醒':g.remind_at?(g.android_ack?'手机提醒已发出 · ':'')+new Date(g.remind_at*1000).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'已记录 · 未设置提醒时间'}</small></button>)}
  {!goals.length&&<p className="calm-empty">有需要记住的事，可以直接交代给我。</p>}
  <button className="calm-link" onClick={()=>{setSelected(null);setTitle('');setAt('');setForm(true)}}>交代一件事 →</button>

@@ -12,20 +12,33 @@ val mathAssets = tasks.register<Sync>("prepareMathAssets") {
     into(layout.buildDirectory.dir("generated/mathAssets/math"))
 }
 tasks.configureEach { if (name.startsWith("merge") && name.endsWith("Assets")) dependsOn(mathAssets) }
+val reportViewer = tasks.register<Exec>("prepareReportViewer") {
+    workingDir("../../web")
+    commandLine(providers.environmentVariable("ALAN_NODE").getOrElse("node"), "scripts/build-report.mjs")
+    inputs.files(fileTree("../../../shared/report"), file("../../web/package-lock.json"), file("../../web/scripts/build-report.mjs"))
+    outputs.dir("../../web/public/report")
+}
+val reportAssets = tasks.register<Sync>("prepareReportAssets") {
+    dependsOn(reportViewer)
+    from("../../web/public/report")
+    into(layout.buildDirectory.dir("generated/reportAssets/report"))
+}
+tasks.configureEach { if (name.startsWith("merge") && name.endsWith("Assets")) dependsOn(reportAssets) }
 
 android {
     namespace = "dev.learning.agent"
     compileSdk = 35
     defaultConfig {
-        applicationId = "dev.learning.agent.lan"
+        applicationId = providers.gradleProperty("alanApplicationId").getOrElse("dev.learning.agent.lan")
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.5.4"
+        versionCode = 10
+        versionName = "0.6.0-dev.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     sourceSets.getByName("main").assets.srcDir("../../../shared")
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/mathAssets"))
+    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/reportAssets"))
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

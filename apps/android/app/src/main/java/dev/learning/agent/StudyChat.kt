@@ -50,15 +50,21 @@ data class ChatMessage(
     val citations: List<Citation> = emptyList(),
     val steps: List<String> = emptyList(),
     val receipts: List<CoEditItem> = emptyList(),
+    val id: String = UUID.randomUUID().toString(),
+    val runId: String = "",
+    val data: JSONObject = JSONObject(),
 ) {
     companion object {
         fun from(row: JSONObject): ChatMessage {
             val refs = row.optJSONArray("sources")
             val stepArr = row.optJSONArray("steps")
-            val recArr = row.optJSONArray("receipts")
+            val recArr = row.optJSONArray("receipts") ?: row.optJSONObject("data")?.optJSONArray("receipts")
             return ChatMessage(
                 role = row.getString("role"),
                 text = row.getString("text"),
+                id = row.optString("id", UUID.randomUUID().toString()),
+                runId = row.optString("run_id"),
+                data = row.optJSONObject("data") ?: JSONObject(),
                 citations = if (refs == null) emptyList() else List(refs.length()) { i ->
                     val ref = refs.getJSONObject(i)
                     Citation(

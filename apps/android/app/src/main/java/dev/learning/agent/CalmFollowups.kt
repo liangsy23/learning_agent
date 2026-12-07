@@ -22,14 +22,15 @@ import java.util.Calendar
 import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun CalmFollowups(client:Client) {
+@Composable internal fun CalmFollowups(client:Client,open:(String)->Unit) {
  val scope=rememberCoroutineScope();val context=LocalContext.current
  var goals by remember{mutableStateOf(emptyList<JSONObject>())};var error by remember{mutableStateOf("")};var selected by remember{mutableStateOf<JSONObject?>(null)};var form by remember{mutableStateOf(false)};var title by remember{mutableStateOf("")};var due by remember{mutableLongStateOf(0)};var busy by remember{mutableStateOf(false)}
  suspend fun refresh(){goals=(client.apiCall("advice/goals") as JSONArray).objects();ReminderAlarms(context).replace(goals)}
  fun run(action:suspend()->Unit){if(busy)return;busy=true;scope.launch{try{action();refresh();selected=null;form=false;error=""}catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:"保存失败，请重试"}finally{busy=false}}}
  LaunchedEffect(Unit){try{refresh()}catch(e:CancellationException){throw e}catch(e:Exception){error="跟进暂时无法读取，请重试。"}}
  LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(horizontal=24.dp,vertical=10.dp)) {
-  item{Text("交代过的事",fontSize=23.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(vertical=16.dp));if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,fontSize=13.sp)}
+  item{AgentScheduledTasks(client,open)}
+  item{Text("提醒与事项",fontSize=18.sp,fontWeight=FontWeight.Medium,modifier=Modifier.padding(top=28.dp,bottom=16.dp));if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error,fontSize=13.sp)}
   items(goals){g->Column(Modifier.fillMaxWidth().clickable{selected=g}.padding(vertical=20.dp)){Text(g.optString("title"),fontSize=17.sp,fontWeight=FontWeight.Medium);Text(when{g.optBoolean("completed")->"已完成";g.optBoolean("paused")->"已暂停，不再提醒";g.optLong("remind_at")>0->DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(g.optLong("remind_at")*1000))+" 提醒";else->"已记录 · 未设置提醒时间"},fontSize=14.sp,color=CalmMuted,modifier=Modifier.padding(top=9.dp))};HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)}
   if(goals.isEmpty())item{Text("有需要记住的事，可以直接交代给我。",fontSize=15.sp,color=CalmMuted,modifier=Modifier.padding(vertical=30.dp))}
   item{TextButton(onClick={title="";due=0;form=true;selected=null}){Text("交代一件事 →")};Text("提醒会遵守你的免打扰设置。",fontSize=13.sp,color=CalmMuted,modifier=Modifier.padding(top=28.dp))}

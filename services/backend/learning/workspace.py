@@ -76,11 +76,11 @@ def slide_pdf(origin, asset):
     return response.content
 
 
-def mapped_material(db, owner, key):
+def mapped_material(db, owner, key, *, native_origin=None):
     asset = asset_for(db, owner, key)
     if Path(asset.name).suffix.lower() not in (".pdf", ".ppt", ".pptx", ".txt", ".md"):
         raise HTTPException(415, "在线阅读支持 PDF、PPT、PPTX、TXT 和 Markdown")
-    origin = binding(db, owner).deeptutor
+    origin = native_origin or binding(db, owner).deeptutor
     # Serialize the first import for this immutable asset. DeepTutor also deduplicates by content.
     db.execute(select(Asset.id).where(Asset.id == asset.id).with_for_update())
     row = (

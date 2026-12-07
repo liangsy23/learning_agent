@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit) {
+internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, openFile: (org.json.JSONObject) -> Unit, saveFile: (Asset) -> Unit) {
     val list = rememberLazyListState()
     var query by rememberSaveable { mutableStateOf("") }
     var add by remember { mutableStateOf(false) }
@@ -91,8 +91,29 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit) {
                     else Text("正在思考…", fontSize = 14.sp, color = CalmMuted,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
                 }
-                items(visibleMessages) { message ->
-                    CalmBubble(message.text, message.role == "user") { selected = it }
+                if (client.chatWaiting && query.isBlank()) item {
+                    Surface(color = Color(0xFFF6F6F7), shape = RoundedCornerShape(22.dp)) {
+                        Box(Modifier.padding(17.dp)) { AgentClarification(client) }
+                    }
+                }
+                items(visibleMessages, key = { it.id }) { message ->
+                    if (!(client.chatWaiting && message.data.optString("kind") == "question" && message.runId == client.activeAgentRun?.optString("id")))
+                    CalmBubble(if (message.data.optJSONArray("products")?.objects()?.any { it.has("visualization")||it.has("research_report") } == true) "" else message.text, message.role == "user", extra = {
+                        message.data.optJSONArray("products")?.objects()?.forEach { product ->
+                            product.optJSONObject("mastery_question")?.let { card -> AgentMasteryCard(client, card) }
+                            product.optJSONObject("research_outline")?.let { outline -> AgentResearchOutline(client, message, outline) }
+                            product.optJSONObject("visualization")?.let { value -> AgentVisualization(value) }
+                            product.optJSONObject("research_report")?.let { AgentReport(client,message) }
+                            if (product.optJSONObject("research_report")?.optBoolean("partial") == true) Text("部分研究未完成，可补充资料后继续。", color = CalmMuted)
+                        }
+                        if(message.data.optString("kind")=="scheduled_result")Text(message.data.optString("title","安排的工作")+" · "+when(message.data.optString("state")){"success"->"运行结果";"error"->"运行未成功";"cancelled"->"已停止";else->"运行结果"},fontSize=12.sp,color=CalmMuted)
+                        message.data.optJSONArray("files")?.objects()?.forEach { file ->
+                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                TextButton(onClick={openFile(org.json.JSONObject().put("asset_id",file.getString("id")).put("name",file.getString("name")))},modifier=Modifier.weight(1f)){Text(file.getString("name"))}
+                                TextButton(onClick={saveFile(Asset(file.getString("id"),file.getString("name"),file.getLong("size")))}){Text("保存")}
+                            }
+                        }
+                    }) { selected = it }
                 }
             }
             androidx.compose.animation.AnimatedVisibility(
@@ -119,6 +140,14 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit) {
                 CalmIcon("close", "移除当前关联上下文") { client.chatContext = null }
             }
         }
+        if (client.chatMode != "chat") Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(agentModes[client.chatMode].orEmpty(), Modifier.weight(1f), color = CalmMuted)
+            CalmIcon("close", "返回普通对话") { client.chatMode = "chat" }
+        }
+        if(client.knowledgeIds.isNotEmpty())Row(Modifier.padding(horizontal=24.dp),verticalAlignment=Alignment.CenterVertically){
+            TextButton(onClick={client.chatKnowledgeOpen=true},modifier=Modifier.weight(1f)){Text(client.knowledgeTitles.firstOrNull()?:"学习资料",fontSize=12.sp,maxLines=1)}
+            CalmIcon("close","移除学习资料"){client.knowledgeIds=emptyList();client.knowledgeTitles=emptyList()}
+        }
         // A raised, borderless surface works on every supported Android version.
         // Blur is deliberately not applied to the input or the message text.
         Surface(
@@ -129,7 +158,7 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit) {
             Row(Modifier.padding(horizontal = 4.dp, vertical = 5.dp), verticalAlignment = Alignment.Bottom) {
                 BasicTextField(
                     value = client.chatDraft,
-                    onValueChange = { if (it.length <= 4000) client.chatDraft = it },
+                    onValueChange = { if (it.length <= 16000) client.chatDraft = it },
                     textStyle = LocalTextStyle.current.copy(fontSize = 17.sp, lineHeight = 27.sp),
                     maxLines = 4, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { send() }),
@@ -178,9 +207,14 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit) {
             Text("添加", style = MaterialTheme.typography.titleLarge)
             TextButton(onClick = { add = false; record() }) { Text("课堂录音") }
             TextButton(onClick = { add = false; upload() }) { Text("上传学习资料") }
+            TextButton(onClick = { add = false; client.chatKnowledgeOpen = true }) { Text("选择学习资料") }
+            agentModes.forEach { (id, label) -> TextButton(onClick = { client.chatMode = id; add = false }) { Text(label) } }
+            if (client.chatWaiting) TextButton(onClick = { add = false; client.stopChat() }) { Text("结束本次学习") }
             Spacer(Modifier.height(20.dp))
         }
     }
+    if (client.chatHistoryOpen) AgentHistorySheet(client)
+    if (client.chatKnowledgeOpen) AgentKnowledgeSheet(client)
     if (selected != null) ModalBottomSheet(onDismissRequest = { selected = null }, containerColor = Color.White) {
         Column(Modifier.padding(24.dp)) {
             TextButton(onClick = { clipboard.setText(AnnotatedString(selected!!)); selected = null }) { Text("复制") }
@@ -191,7 +225,7 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit) {
 }
 
 @Composable
-private fun CalmBubble(text: String, mine: Boolean, onLongPress: (String) -> Unit) {
+private fun CalmBubble(text: String, mine: Boolean, extra: (@Composable () -> Unit)? = null, onLongPress: (String) -> Unit) {
     val clipboard = LocalClipboardManager.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val bubbleWidth = if (mine) Modifier.widthIn(max = maxWidth * .87f) else Modifier.fillMaxWidth()
@@ -205,8 +239,9 @@ private fun CalmBubble(text: String, mine: Boolean, onLongPress: (String) -> Uni
                     }) },
             ) {
                 SelectionContainer {
-                    Box(Modifier.padding(horizontal = 17.dp, vertical = 15.dp)) {
-                        if (mine) Text(text, fontSize = 17.sp, lineHeight = 28.sp) else LearningText(text)
+                    Column(Modifier.padding(horizontal = 17.dp, vertical = 15.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (text.isNotBlank()) { if (mine) Text(text, fontSize = 17.sp, lineHeight = 28.sp) else LearningText(text) }
+                        extra?.invoke()
                     }
                 }
             }

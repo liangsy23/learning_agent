@@ -20,6 +20,12 @@ from .reading_state import tools as reminder_tools
 from .catalog import router as catalog_router
 from .advice_api import router as advice_router
 from .assistant_api import router as assistant_router
+from .agent_api import router as agent_router
+from .agent_imports import router as agent_imports_router
+from .agent_current import router as agent_current_router
+from .agent_products import router as agent_products_router
+from .agent_schedules import router as agent_schedules_router
+from .agent_knowledge import router as agent_knowledge_router
 from .auth import Db, Principal, credential, digest, hasher
 from .classroom import owned, router as classroom_router
 from .classroom_schema import courses, lessons, terms
@@ -27,10 +33,16 @@ from .db import Asset, Binding, Session, User
 from .learning_tools import router as tools_router
 from .learning_tools import runtime_owner
 
-app = FastAPI(title="Learning Backend", version="0.6.0")
+app = FastAPI(title="Learning Backend", version="0.7.0-dev.1")
 app.include_router(classroom_router)
 app.include_router(catalog_router)
 app.include_router(assistant_router)
+app.include_router(agent_router)
+app.include_router(agent_imports_router)
+app.include_router(agent_current_router)
+app.include_router(agent_products_router)
+app.include_router(agent_schedules_router)
+app.include_router(agent_knowledge_router)
 app.include_router(advice_router)
 app.include_router(tools_router)
 app.include_router(workspace.router)

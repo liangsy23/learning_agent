@@ -9,21 +9,43 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import org.json.JSONObject
 
+private class MathWebView(context: android.content.Context) : WebView(context) {
+    var rendererLoaded = false
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-internal fun FormulaView(tex: String) {
-    var height by remember(tex) { mutableIntStateOf(76) }
-    AndroidView(modifier = Modifier.fillMaxWidth().height(height.dp), factory = { context ->
-        WebView(context).apply {
+internal fun FormulaView(tex: String, inline: Boolean = false, modifier: Modifier = Modifier) {
+    val content by rememberUpdatedState(tex)
+    val inlineMode by rememberUpdatedState(inline)
+    var painted by remember { mutableStateOf(false) }
+    var height by remember { mutableIntStateOf(if (inline) 28 else 76) }
+    val render: (WebView) -> Unit = { view ->
+        val target = content to inlineMode
+        view.evaluateJavascript("alanRender(${JSONObject.quote(target.first)},${target.second})") { value ->
+            value.toDoubleOrNull()?.toInt()?.let { measured ->
+                height = measured.coerceIn(if (target.second) 24 else 48, 1200)
+                view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
+                    override fun onComplete(requestId: Long) { if (view.tag == target) painted = true }
+                })
+            }
+        }
+    }
+    AndroidView(modifier = modifier.fillMaxWidth().height(height.dp).semantics { contentDescription = tex; stateDescription = if (painted) "公式已排版" else "公式正在排版" }, factory = { context ->
+        MathWebView(context).apply {
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
             settings.javaScriptEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.blockNetworkLoads = true
+            if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) WebView.setWebContentsDebuggingEnabled(true)
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
                     val name = request.url.path.orEmpty().removePrefix("/math/")
@@ -34,17 +56,18 @@ internal fun FormulaView(tex: String) {
                     return WebResourceResponse(mime, "UTF-8", stream)
                 }
                 override fun onPageFinished(view: WebView, url: String) {
-                    view.evaluateJavascript("katex.render(${JSONObject.quote(tex)},document.getElementById('formula'),{displayMode:true,throwOnError:false,trust:false});Math.ceil(document.body.scrollHeight)") { value ->
-                        value.toDoubleOrNull()?.toInt()?.let { height = it.coerceIn(48, 400) }
-                    }
+                    (view as MathWebView).rendererLoaded = true
+                    render(view)
                 }
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
             }
         }
     }, update = { view ->
-        if (view.tag != tex) {
-            view.tag = tex
-            view.loadDataWithBaseURL("https://appassets.androidplatform.net/math/", """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="katex.min.css"><script src="katex.min.js"></script><style>body{margin:0;padding:8px 0;color:#1e2a24;font-size:17px}#formula{overflow-x:auto;overflow-y:hidden}.katex-display{margin:0;padding:8px 0}</style></head><body><div id="formula"></div></body></html>""", "text/html", "UTF-8", null)
+        if (view.tag != (tex to inline)) {
+            painted = false
+            view.tag = tex to inline
+            if (view.rendererLoaded) render(view)
+            else if (view.url == null) view.loadDataWithBaseURL("https://appassets.androidplatform.net/math/", """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="katex.min.css"><script src="katex.min.js"></script><script src="alan-render.js"></script><style>body{margin:0;padding:8px 0;color:#25272c;font:17px/1.65 sans-serif}#formula{overflow-x:auto;overflow-y:hidden;white-space:pre-wrap;overflow-wrap:anywhere}.katex-display{margin:0;padding:8px 0}code{font-family:monospace}</style></head><body><div id="formula"></div></body></html>""", "text/html", "UTF-8", null)
         }
     }, onRelease = { it.destroy() })
 }

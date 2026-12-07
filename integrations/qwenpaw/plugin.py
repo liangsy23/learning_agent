@@ -6,31 +6,62 @@ from qwenpaw.plugins.skills import SkillSpec
 from qwenpaw.plugins.tools import ToolResult, ToolSpec
 
 
+async def authorize(client, call, write=False):
+    response = await client.post(os.environ["LEARNING_BACKEND"] + "/internal/runtime/agent-session",
+        headers={"Authorization": "Bearer " + os.environ["TOOL_TICKET"]}, json={
+            "user_id": call.identity.user_id, "session_id": call.identity.session_id,
+            "agent_id": os.environ.get("LEARNING_AGENT_ID", "default"), "channel": call.identity.channel, "write": write})
+    response.raise_for_status()
+    if response.json()["subject"] != os.environ["LEARNING_SUBJECT"]:
+        raise ValueError("Unexpected callback owner")
+
+
 async def probe(call, arguments):
-    if arguments or call.identity.user_id != os.environ["LEARNING_SUBJECT"]:
-        raise ValueError("Runtime identity mismatch")
+    if arguments:
+        raise ValueError("Probe does not accept arguments")
     async with httpx.AsyncClient(trust_env=False, timeout=10) as client:
+        await authorize(client, call)
         result = await client.get(
             os.environ["LEARNING_BACKEND"] + "/internal/runtime/probe",
             headers={"Authorization": "Bearer " + os.environ["TOOL_TICKET"]},
         )
         result.raise_for_status()
         data = result.json()
-    if data["subject"] != call.identity.user_id:
+    if data["subject"] != os.environ["LEARNING_SUBJECT"]:
         raise ValueError("Unexpected callback owner")
     return ToolResult.text(json.dumps(data))
 
 
+async def conversation(call, arguments):
+    if arguments:
+        raise ValueError("Conversation context does not accept identity arguments")
+    async with httpx.AsyncClient(trust_env=False, timeout=15) as client:
+        response = await client.post(os.environ["LEARNING_BACKEND"] + "/internal/runtime/conversation",
+            headers={"Authorization": "Bearer " + os.environ["TOOL_TICKET"]}, json={
+                "user_id": call.identity.user_id, "session_id": call.identity.session_id,
+                "agent_id": os.environ.get("LEARNING_AGENT_ID", "default"), "channel": call.identity.channel})
+        response.raise_for_status();data = response.json()
+    if data.pop("subject") != os.environ["LEARNING_SUBJECT"]:
+        raise ValueError("Unexpected callback owner")
+    return ToolResult.text(json.dumps(data, ensure_ascii=False))
+
+
+async def report(call, arguments):
+    async with httpx.AsyncClient(trust_env=False, timeout=15) as client:
+        response = await client.post(os.environ["LEARNING_BACKEND"] + "/internal/runtime/conversation/report",
+            headers={"Authorization":"Bearer " + os.environ["TOOL_TICKET"]}, json={**arguments,
+                "user_id":call.identity.user_id, "session_id":call.identity.session_id,
+                "agent_id":os.environ.get("LEARNING_AGENT_ID","default"), "channel":call.identity.channel})
+        response.raise_for_status();data=response.json()
+    if data.pop("subject") != os.environ["LEARNING_SUBJECT"]:
+        raise ValueError("Unexpected callback owner")
+    return ToolResult.text(json.dumps(data,ensure_ascii=False))
+
+
 def classroom_tool(path, name, description, properties, required=(), write=False):
     async def query(call, arguments):
-        if call.identity.user_id != os.environ["LEARNING_SUBJECT"]:
-            raise ValueError("Runtime identity mismatch")
         async with httpx.AsyncClient(trust_env=False, timeout=15) as client:
-            if (
-                write
-                and call.identity.session_id != "learning-" + call.identity.user_id
-            ):
-                raise ValueError("Note edits require the student's interactive chat")
+            await authorize(client, call, write)
             response = await client.request(
                 "POST" if write else "GET",
                 os.environ["LEARNING_BACKEND"] + "/internal/runtime/" + path,
@@ -39,7 +70,7 @@ def classroom_tool(path, name, description, properties, required=(), write=False
             )
             response.raise_for_status()
             data = response.json()
-        if data.pop("subject") != call.identity.user_id:
+        if data.pop("subject") != os.environ["LEARNING_SUBJECT"]:
             raise ValueError("Unexpected callback owner")
         return ToolResult.text(json.dumps(data, ensure_ascii=False))
 
@@ -60,6 +91,8 @@ def classroom_tool(path, name, description, properties, required=(), write=False
 class Plugin:
     def register(self, context):
         context.register_skills(SkillSpec())
+        context.register_tool(ToolSpec("learning_conversation", "读取阿蓝中同一会话的近期消息、更正和学习题卡记录。定时工作执行前先读取，按最新用户指示执行。", {"type":"object", "properties":{}, "additionalProperties":False}, conversation, enabled=True))
+        context.register_tool(ToolSpec("learning_report", "读取当前阿蓝会话的完整研究报告。message_id 来自会话背景；长报告按 next_offset 继续读取，不能把正文节选当作完整内容。", {"type":"object","properties":{"message_id":{"type":"string"},"offset":{"type":"integer","minimum":0}},"required":["message_id"],"additionalProperties":False}, report, enabled=True))
         offset = {"type": "integer", "minimum": 0}
         context.register_tool(
             classroom_tool(

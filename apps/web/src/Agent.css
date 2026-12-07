@@ -1,0 +1,61 @@
+.assistant .agent-sheet{max-height:min(86dvh,48rem);display:flex;flex-direction:column;overflow:auto}
+.assistant .agent-sheet-head{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+.assistant .agent-sheet-head h2{margin:0}
+.assistant .agent-mode-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;padding-top:1rem}
+.assistant .agent-mode-grid button[aria-pressed=true],.assistant .agent-list-tabs button[aria-pressed=true]{background:#eaf0fc;color:#244f9d}
+.assistant .agent-list-tabs{display:flex;gap:.5rem;flex-wrap:wrap;padding:.5rem 0}
+.assistant .agent-list-tabs button{width:auto!important;font-size:.88rem;padding:.45rem .7rem!important;border-radius:1rem!important}
+.assistant .agent-history-list{overflow:auto;min-height:0;max-height:52dvh}
+.assistant .agent-history-row{display:flex;align-items:center;border-bottom:1px solid #eceef2;gap:.5rem}
+.assistant .agent-history-row>button:first-child{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere}
+.assistant .agent-history-row>button:last-child{flex:none;width:auto}
+.assistant .agent-history-row small{display:block;font-size:.75rem;color:#828794}
+.assistant .agent-questions fieldset{margin:.8rem 0 1.2rem;border:0;padding:0;min-width:0}
+.assistant .agent-questions legend{font-weight:600;margin-bottom:.6rem}
+.assistant .agent-questions input,.assistant .agent-mastery textarea{width:100%;box-sizing:border-box;border:1px solid #e4e7ed;border-radius:.8rem;padding:.7rem;font:inherit;margin-top:.65rem;background:#ffffffb0;color:inherit}
+.assistant .agent-options{display:flex;flex-direction:column;gap:.5rem;margin-block:.6rem}
+.assistant .agent-options button{display:flex;text-align:left;align-items:baseline;gap:.65rem;border:1px solid #e1e5ec;border-radius:.8rem;padding:.65rem .8rem;background:#fff;color:inherit;font:inherit;width:100%}
+.assistant .agent-options button[aria-pressed=true]{background:#eaf0fc;border-color:#9db6e8}
+.assistant .agent-options .chat-markdown{flex:1;min-width:0}
+.assistant .agent-options .chat-markdown p{margin:0}
+.assistant .agent-card-actions{display:flex;align-items:center;gap:.75rem;margin-top:.8rem}
+.assistant .agent-card-submit{border:0;border-radius:1.2rem;background:#2b62d6;color:#fff;font:inherit;padding:.6rem 1.1rem}
+.assistant .agent-questions small,.assistant .agent-mastery>small{display:block;color:#7b8493;margin-top:.5rem;font-size:.82em}
+.assistant .agent-mastery{margin-block:.75rem;min-width:0}
+.assistant .agent-grade{margin-top:.8rem;padding-top:.75rem;border-top:1px solid #e2e6ef}
+
+.assistant .agent-visual{min-width:0}
+.assistant .agent-visual-open{display:flex;align-items:center;gap:14px;text-align:left;padding:10px 0;min-height:72px;max-width:100%}
+.assistant .agent-visual-open>span:first-of-type{flex:1;min-width:0}
+.assistant .agent-visual-open strong{display:block;font-size:1em;overflow-wrap:anywhere}
+.assistant .agent-visual-open small{display:block;color:#7b8493;font-size:.82em;margin-top:6px}
+.assistant .agent-visual-dialog{width:min(1120px,calc(100vw - 32px));height:calc(100dvh - 48px);max-height:calc(100dvh - 48px);border:0;border-radius:18px;padding:0;overflow:hidden;box-shadow:0 12px 80px #0003;color:#25272c}
+.assistant .agent-visual-dialog[open]{display:flex;flex-direction:column}
+.assistant .agent-visual-dialog::backdrop{background:#17202d55;backdrop-filter:blur(4px)}
+.assistant .agent-visual-dialog header{display:flex;align-items:center;gap:20px;padding:12px 18px;border-bottom:1px solid #e8ebef;flex-shrink:0}
+.assistant .agent-visual-dialog header strong{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.assistant .agent-visual-dialog iframe{width:100%;flex:1;min-height:0;border:0;background:#fff}
+.assistant .agent-visual-dialog header button{min-height:40px;flex-shrink:0}
+.assistant .agent-visual a{font-size:.82rem;display:inline-flex;min-height:40px;align-items:center}
+.assistant .agent-research-plan input{width:100%;box-sizing:border-box}
+.assistant .agent-file{display:flex;gap:16px;align-items:center;padding:12px 0;font-size:14px}
+.assistant .agent-file button{min-width:0;overflow-wrap:anywhere;text-align:left;color:var(--calm-blue,#2864d7)}
+.assistant .agent-file a{flex-shrink:0;font-size:13px;color:#687386}
+.assistant .agent-result-label{display:block;margin-top:12px;color:#858b95;font-size:12px}
+.assistant .agent-knowledge-list{max-height:46dvh;overflow:auto;margin-block:12px}
+.assistant .agent-knowledge-list label{display:flex;gap:12px;align-items:flex-start;padding:14px 2px;border-bottom:1px solid #f0f1f4}
+.assistant .agent-knowledge-list input{width:auto!important;margin-top:4px;flex-shrink:0}
+.assistant .agent-knowledge-list input[type=checkbox]{width:18px!important;height:18px;min-height:18px;accent-color:#2864d7}
+.assistant .agent-knowledge-list span{min-width:0;overflow-wrap:anywhere}
+.assistant .agent-knowledge-list strong{font-weight:500}
+.assistant .agent-knowledge-list small{display:block;font-size:12px;color:#858b95;margin-top:5px}
+.assistant .agent-knowledge>label>input{display:block;width:100%;box-sizing:border-box;border:1px solid #e0e4eb;border-radius:10px;padding:10px;margin-top:8px}
+@media(max-width:760px){
+ .calm-app .assistant-tools button[aria-label="搜索对话"]{position:absolute;right:42px}
+ .calm-app .assistant-head h1{max-width:calc(100% - 164px)}
+}
+.calm-app .agent-tasks .calm-section-label{display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:17px;font-weight:500;margin-block:20px 12px}
+.calm-app .agent-tasks .calm-section-label button{font-size:14px;color:#2864d7;font-weight:400;min-height:44px}
+.calm-app .agent-tasks form label{display:grid;gap:8px;margin:18px 0;font-size:14px}
+.calm-app .agent-tasks form input,.calm-app .agent-tasks form textarea{width:100%;box-sizing:border-box;border:1px solid #e4e7ed;border-radius:10px;padding:12px;font:inherit}
+.calm-app .agent-tasks .agent-card-submit{background:#2864d7;color:white;border-radius:18px;min-height:44px;padding:10px 18px}

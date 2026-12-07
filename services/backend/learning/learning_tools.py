@@ -5,6 +5,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from sqlalchemy import select
+import httpx
+from pydantic import BaseModel, ConfigDict, Field
 
 from .advice_schema import schedule as lessons
 from .auth import Db, digest
@@ -24,6 +26,102 @@ def runtime_owner(request, db):
     if owner is None:
         raise HTTPException(403)
     return owner
+
+
+class RuntimeSession(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    user_id: str = Field(min_length=1, max_length=240)
+    session_id: str = Field(min_length=1, max_length=240)
+    agent_id: str = Field(default="default", min_length=1, max_length=240)
+    channel: str = Field(default="", max_length=100)
+    write: bool = False
+
+
+def runtime_conversation_ref(db, owner, body):
+    from .agent_schema import conversations, native_sessions
+    from .agent_native import qwenpaw_cron_session
+    from .agent_imports import execution_origin_allowed
+    refs = db.execute(select(native_sessions).join(conversations,
+        conversations.c.id == native_sessions.c.conversation_id).where(conversations.c.owner == owner,
+        native_sessions.c.engine == "qwenpaw", native_sessions.c.agent_id == body.agent_id,
+        native_sessions.c.user_id == body.user_id)).mappings().all()
+    bound = db.get(Binding, owner)
+    allowed = [ref for ref in refs if execution_origin_allowed(db, owner, ref)]
+    direct = next((ref for ref in allowed if ref.session_id == body.session_id), None)
+    if direct:
+        return direct
+    if not body.session_id.startswith("cron:") or not bound:
+        return None
+    # A cron callback is authorized by the real native job, its target and an
+    # already owned mapping. Merely having a cron-shaped string grants nothing.
+    for origin in dict.fromkeys([bound.qwenpaw] + [ref.origin for ref in allowed]):
+        try:
+            with httpx.Client(base_url=origin, headers={"X-Agent-Id": body.agent_id}, trust_env=False, timeout=10) as client:
+                response = client.get("/api/cron/jobs");response.raise_for_status();jobs = response.json()
+        except httpx.HTTPError:
+            continue
+        for job in jobs:
+            target = (job.get("dispatch") or {}).get("target") or {}
+            if target.get("user_id") != body.user_id or qwenpaw_cron_session(target.get("session_id"), job.get("id")) != body.session_id:
+                continue
+            ref = next((ref for ref in allowed if ref.origin == origin and ref.session_id == target.get("session_id")), None)
+            if ref:
+                return ref
+    return None
+
+
+@router.post("/agent-session")
+def authorize_agent_session(body: RuntimeSession, request: Request, db: Db):
+    owner = runtime_owner(request, db)
+    ref = runtime_conversation_ref(db, owner, body)
+    legacy = body.user_id == owner and body.session_id == "learning-" + owner and body.agent_id == "default"
+    if not legacy and not ref and (body.write or body.user_id != owner):
+        raise HTTPException(403, "该原生会话未关联到此账号")
+    if body.write and body.channel != "console":
+        raise HTTPException(403, "学习内容修改需要已关联的交互会话")
+    return {"subject": owner, "allowed": True, "conversation_id": ref.conversation_id if ref else None}
+
+
+@router.post("/conversation")
+def current_agent_conversation(body: RuntimeSession, request: Request, db: Db):
+    access = authorize_agent_session(body, request, db)
+    owner = access["subject"]
+    from .agent_schema import messages
+    from .agent_native import public_products
+    cid = access["conversation_id"]
+    rows = db.execute(select(messages).where(messages.c.conversation_id == cid).order_by(messages.c.ordinal.desc()).limit(30)).mappings().all() if cid else []
+    from .agent_context import handoff_message, report_catalog
+    output, budget = [], 32000
+    for row in rows:
+        entry = handoff_message(row)
+        size = len(str(entry))
+        if size > budget:
+            break
+        output.append(entry);budget -= size
+    return {"subject": owner, "messages": output[::-1], "reports": report_catalog(db, cid) if cid else [], "scope": "最近30条及32000字符以内的同一会话记录，报告目录可用于全文续读"}
+
+
+class ReportRead(RuntimeSession):
+    message_id: UUID
+    offset: int = Field(default=0, ge=0)
+
+
+@router.post("/conversation/report")
+def current_report(body: ReportRead, request: Request, db: Db):
+    identity = RuntimeSession(**body.model_dump(exclude={"message_id", "offset"}))
+    access = authorize_agent_session(identity, request, db)
+    from .agent_schema import messages
+    from .agent_reports import report_document
+    row = db.execute(select(messages).where(messages.c.id == str(body.message_id),
+        messages.c.conversation_id == access["conversation_id"])).mappings().first()
+    if not row or not any("research_report" in p for p in row.data.get("products", [])):
+        raise HTTPException(404, "当前会话没有这份报告")
+    document = report_document(row.text)
+    text = document["markdown"]
+    end = min(body.offset + 16000, len(text))
+    return {"subject": access["subject"], "message_id": row.id, "title": document["title"],
+        "markdown": text[body.offset:end], "offset": body.offset,
+        "next_offset": end if end < len(text) else None, "total_chars": len(text)}
 
 
 def lesson_query(owner):

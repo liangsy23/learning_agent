@@ -68,14 +68,14 @@ def checked(response):
 def qwenpaw(data):
     with httpx.Client(base_url="http://127.0.0.1:8088", timeout=90, trust_env=False) as client:
         wait(client, "/api/healthz")
-        result = checked(client.get("/api/plugins"))
-        plugins = result if isinstance(result, list) else result.get("plugins", [])
-        if not any(p.get("id") == "foundation-probe" and p.get("status") == "active" for p in plugins):
-            installed = checked(client.post(
-                "/api/plugins/install", json={"source": "/opt/foundation-probe", "force": True}
-            ))
-            if installed["status"] != "active":
-                raise SystemExit("QwenPaw plugin did not become active.")
+        # A healthy plugin can still be an older installed copy. Upgrade through
+        # the native installer so its tool registry and agent caches reload too.
+        wait(client, "/api/plugins")
+        installed = checked(client.post(
+            "/api/plugins/install", json={"source": "/opt/foundation-probe", "force": True}
+        ))
+        if installed["status"] != "active":
+            raise SystemExit("QwenPaw plugin did not become active.")
         checked(client.put("/api/models/deepseek/config", json={
             "enabled": True, "api_key": data["key"], "base_url": DEEPSEEK, "auto_discover": False,
         }))

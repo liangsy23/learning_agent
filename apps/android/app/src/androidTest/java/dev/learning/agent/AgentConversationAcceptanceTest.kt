@@ -1,0 +1,142 @@
+package dev.learning.agent
+
+import android.graphics.Bitmap
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.text.AnnotatedString
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import androidx.lifecycle.ViewModelProvider
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Rule
+import org.junit.Test
+
+/** Real isolated backend, with a real native learning attempt prepared on Web. */
+class AgentConversationAcceptanceTest {
+    @get:Rule val screen = createAndroidComposeRule<MainActivity>()
+    @Test fun continueWebMasteryFromAndroid() {
+        val ui = CurrentUi(screen); ui.login(InstrumentationRegistry.getArguments()); ui.chat()
+        screen.waitUntil(60_000) { screen.onAllNodesWithContentDescription("对话记录").fetchSemanticsNodes().isNotEmpty() }
+        val input = screen.onNode(hasContentDescription("向阿蓝提问") and hasSetTextAction())
+        input.performTextReplacement("[阿蓝验收 J02 跨端续问] 接着刚才RC单位换算：我现在知道100 nF等于0.1 µF。请确认这一步，并算R=4.7 kΩ、C=100 nF时的时间常数。简洁回答，不创建新题、文件或任务。")
+        ui.icon("发送")
+        input.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+        screen.waitUntil(90_000) { screen.onAllNodes(hasText("470", substring = true) or hasContentDescription("470", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        completeAndCapture("alan-agent-android-J02.png")
+    }
+    @Test fun readConversationAfterProcessRestart() {
+        val ui = CurrentUi(screen); ui.login(InstrumentationRegistry.getArguments()); ui.chat()
+        screen.waitUntil(60_000) { screen.onAllNodes(hasText("470", substring = true) or hasContentDescription("470", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        completeAndCapture("alan-agent-android-restored.png")
+    }
+    @Test fun openSavedNativeVisualization() {
+        val ui = CurrentUi(screen);ui.login(InstrumentationRegistry.getArguments());ui.chat()
+        screen.waitUntil(60_000) { screen.onAllNodes(hasText("打开交互图", substring = true) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        screen.onAllNodes(hasText("打开交互图", substring = true) and hasClickAction()).onFirst().performClick()
+        screen.waitUntil(30_000) { screen.onAllNodes(hasStateDescription("可视化已载入")).fetchSemanticsNodes().isNotEmpty() }
+        screen.waitForIdle()
+        val inst = InstrumentationRegistry.getInstrumentation()
+        var bitmap: Bitmap? = null
+        screen.waitUntil(30_000) {
+            bitmap?.recycle();bitmap=inst.uiAutomation.takeScreenshot()
+            val image=bitmap ?: return@waitUntil false
+            val colors=mutableSetOf<Int>()
+            for(y in image.height/5 until image.height*4/5 step 20)for(x in 20 until image.width-20 step 20)colors.add(image.getPixel(x,y))
+            colors.size>80
+        }
+        File(inst.targetContext.cacheDir,"alan-agent-android-visual.png").outputStream().use { check(checkNotNull(bitmap).compress(Bitmap.CompressFormat.PNG,100,it)) };bitmap?.recycle()
+    }
+    @Test fun continueSelectedWebKnowledge() {
+        val args=InstrumentationRegistry.getArguments()
+        val ui=CurrentUi(screen);ui.login(args);ui.chat()
+        val title=requireNotNull(args.getString("knowledgeTitle"))
+        ui.icon("添加");ui.click("选择学习资料")
+        screen.waitUntil(30_000){screen.onAllNodesWithContentDescription("学习资料："+title).fetchSemanticsNodes().isNotEmpty()}
+        screen.onNodeWithContentDescription("学习资料："+title).assertIsOn()
+        capture("alan-agent-android-knowledge-selector.png")
+        ui.click("关闭")
+        val input=screen.onNode(hasContentDescription("向阿蓝提问") and hasSetTextAction())
+        input.performTextReplacement("接着所选讲义，输入改为1 V时实际输出多少？请一并说出验收标签，简短回答，不修改资料或建立任务。")
+        ui.icon("发送")
+        input.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText,AnnotatedString("")))
+        screen.waitUntil(120_000){screen.onAllNodesWithContentDescription("停止生成").fetchSemanticsNodes().isEmpty() && screen.onAllNodes(hasText("青栎",substring=true) or hasContentDescription("青栎",substring=true)).fetchSemanticsNodes().isNotEmpty()}
+        capture("alan-agent-android-knowledge.png")
+    }
+    @Test fun openSavedNativeResearchReport(){
+        val ui=CurrentUi(screen);ui.login(InstrumentationRegistry.getArguments());ui.chat()
+        screen.waitUntil(60_000){screen.onAllNodes(hasText("打开研究报告") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()}
+        screen.onNode(hasText("打开研究报告") and hasClickAction()).performClick()
+        try{screen.waitUntil(60_000){screen.onAllNodes(hasStateDescription("报告已排版")).fetchSemanticsNodes().isNotEmpty()}}
+        catch(e:Exception){capture("alan-agent-android-research-failure.png");screen.onRoot(useUnmergedTree=true).printToLog("ALAN_REPORT_TEST");throw e}
+        capture("alan-agent-android-research.png")
+    }
+    @Test fun pauseTaskCreatedOnWeb(){
+        val args=InstrumentationRegistry.getArguments();val ui=CurrentUi(screen)
+        ui.login(args);ui.chat()
+        screen.onNode(hasText("跟进") and hasClickAction()).performClick()
+        val title=requireNotNull(args.getString("taskTitle"))
+        screen.waitUntil(30_000){screen.onAllNodes(hasText(title) and hasClickAction()).fetchSemanticsNodes().isNotEmpty()}
+        screen.onNode(hasText(title) and hasClickAction()).performScrollTo().performClick()
+        screen.onNode(hasText("暂停后续执行") and hasClickAction()).performClick()
+        screen.waitUntil(30_000){screen.onAllNodes(hasText("暂停后续执行")).fetchSemanticsNodes().isEmpty()}
+        screen.onNode(hasText(title) and hasClickAction()).performScrollTo()
+        capture("alan-agent-android-task-paused.png")
+    }
+    @Test fun readSavedNoteAndPreserveConflictingDraft(){
+        val args=InstrumentationRegistry.getArguments();val ui=CurrentUi(screen)
+        ui.login(args);ui.chat()
+        val title=requireNotNull(args.getString("noteTitle"));val noteId=requireNotNull(args.getString("noteId"))
+        screen.onNode(hasText("学习") and hasClickAction()).performClick()
+        ui.icon("搜索课程与资料")
+        screen.onNode(hasSetTextAction() and hasText("搜索课程、笔记或资料…")).performTextReplacement(title)
+        screen.waitUntil(30_000){screen.onAllNodes(hasText(title) and hasClickAction()).fetchSemanticsNodes().isNotEmpty()}
+        screen.onAllNodes(hasText(title) and hasClickAction()).onLast().performClick()
+        screen.waitUntil(30_000){screen.onAllNodes(hasText("输出：2.25 V。",substring=true)).fetchSemanticsNodes().isNotEmpty()}
+        capture("alan-agent-android-note-readback.png")
+        screen.onNode(hasText("编辑") and hasClickAction()).performClick()
+        val body=screen.onNode(hasText("正文") and hasSetTextAction())
+        val client=ViewModelProvider(screen.activity)[Client::class.java]
+        val before=runBlocking{client.workspace("notes/$noteId") as JSONObject}
+        val local=before.getString("content")+"\n手机尚未保存的草稿。\n"
+        body.performTextReplacement(local)
+        // A second client updates the server while this editor keeps its base.
+        val remote=before.getString("content")+"\n另一端已保存的更正。\n"
+        runBlocking{client.workspace("notes/$noteId","PUT",JSONObject().put("revision",before.getInt("revision")).put("title",title).put("content",remote))}
+        screen.onNode(hasText("保存") and hasClickAction()).performClick()
+        screen.waitUntil(30_000){screen.onAllNodes(hasText("另一端已修改，草稿已保留，请先读取最新版本",substring=true)).fetchSemanticsNodes().isNotEmpty()}
+        body.assertTextContains(local)
+        capture("alan-agent-android-note-conflict.png")
+        screen.onNode(hasText("对照最新版本") and hasClickAction()).performClick()
+        screen.waitUntil(30_000){screen.onAllNodes(hasText("另一端已保存的更正。",substring=true)).fetchSemanticsNodes().isNotEmpty()}
+        screen.onNode(hasText("返回草稿") and hasClickAction()).performClick()
+        screen.onNode(hasText("另存为新笔记") and hasClickAction()).performClick()
+        screen.waitUntil(30_000){screen.onAllNodes(hasText(title+" · 草稿副本")).fetchSemanticsNodes().isNotEmpty()}
+        screen.onAllNodes(hasText("Only the original",substring=true)).assertCountEquals(0)
+        screen.onAllNodes(hasText("重试") and hasClickAction()).assertCountEquals(0)
+        val after=runBlocking{client.workspace("notes/$noteId") as JSONObject}
+        check(after.getString("content")==remote){"A stale mobile draft overwrote the other client's change"}
+        capture("alan-agent-android-note-copy.png")
+    }
+    private fun capture(name:String){
+        screen.waitForIdle()
+        val inst=InstrumentationRegistry.getInstrumentation()
+        val bitmap=checkNotNull(inst.uiAutomation.takeScreenshot())
+        File(inst.targetContext.cacheDir,name).outputStream().use{check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))};bitmap.recycle()
+    }
+    private fun completeAndCapture(name: String) {
+        screen.waitUntil(90_000) {
+            screen.onAllNodesWithContentDescription("停止生成").fetchSemanticsNodes().isEmpty() &&
+                screen.onAllNodesWithContentDescription("添加").fetchSemanticsNodes().isNotEmpty()
+        }
+        screen.waitUntil(30_000) {
+            screen.onAllNodes(hasStateDescription("公式已排版") and hasContentDescription("470", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        screen.waitForIdle()
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val bitmap = checkNotNull(inst.uiAutomation.takeScreenshot())
+        File(inst.targetContext.cacheDir, name).outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        bitmap.recycle()
+    }
+}

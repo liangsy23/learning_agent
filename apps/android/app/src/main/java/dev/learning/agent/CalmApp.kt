@@ -114,6 +114,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
  fun refresh(){client.loadFiles();client.syncClasses();scope.launch{try{notes=(client.workspace("notes") as JSONArray).objects();recent=client.apiCall("workspace/reading-state") as? JSONObject;error=""}catch(e:CancellationException){throw e}catch(e:Exception){error="部分资料暂时未能加载，请重试。"}}}
  LaunchedEffect(Unit) { refresh();if(!client.chatLoaded)client.loadChat() }
  LaunchedEffect(screen) { if(screen=="learn")refresh();if(screen=="chat"&&!client.chatLoaded)client.loadChat() }
+ LaunchedEffect(screen) { if(screen=="chat")while(true){if(client.chatLoaded&&!client.chatBusy&&client.activeAgentRun==null)client.loadChat();delay(10000)} }
  LaunchedEffect(openAdvice) { if(openAdvice){navigate("advice");onAdviceOpened()} }
  BackHandler(!reader&&screen!="chat") { if(screen in listOf("calendar","files","settings","advice"))back() else screen="chat" }
  val recordingStatus: @Composable ()->Unit = {
@@ -124,7 +125,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
  Scaffold(containerColor=Color.White,contentWindowInsets=WindowInsets(0,0,0,0),
   topBar={if(!reader&&screen in listOf("chat","learn","follow"))Column{
    if(screen=="chat") Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal=12.dp)) {
-    Box(Modifier.align(Alignment.CenterStart)){CalmIcon("search","搜索对话"){client.chatSearchOpen=!client.chatSearchOpen}}
+    Row(Modifier.align(Alignment.CenterStart)){CalmIcon("chat","对话记录"){client.chatHistoryOpen=true};CalmIcon("search","搜索对话"){client.chatSearchOpen=!client.chatSearchOpen}}
     Row(Modifier.align(Alignment.Center),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
      Image(painterResource(R.drawable.alan_portrait),contentDescription=null,contentScale=ContentScale.Crop,modifier=Modifier.size(28.dp).clip(CircleShape))
      Text("阿蓝",fontSize=18.sp,fontWeight=FontWeight.Medium)
@@ -145,11 +146,11 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
  ) { padding->Box(Modifier.fillMaxSize().padding(padding)) {
   if(reader) CalmReader(client,source,drafts,back={reader=false;screen=parent;refresh()},ask={s->client.chatContext=s;reader=false;home("chat")})
   else when(screen) {
-   "chat"->CalmChat(client,record={record=true},upload={open.launch(arrayOf("*/*"))})
+   "chat"->CalmChat(client,record={record=true},upload={open.launch(arrayOf("*/*"))},openFile=::read,saveFile={client.selected=it;download.launch(it.name)})
    "learn"->pages.SaveableStateProvider("learn"){CalmLearning(client,notes,recent,error,searching=learningSearch,query=learningQuery,onQuery={learningQuery=it},onSearch={learningSearch=it;if(!it)learningQuery=""},refresh=::refresh,read=::read,calendar={navigate("calendar")},manage=::files)}
    "calendar"->pages.SaveableStateProvider("calendar"){WeekSchedule(client,recordings,{navigate("settings")},{recordDetails=true},openFiles=::files,back=::back,status=recordingStatus)}
    "files"->pages.SaveableStateProvider("files:${assignment.courseId}:${assignment.lessonId}"){CourseFiles(client,assignment,::read,download={client.selected=it;download.launch(it.name)},back=::back,status=recordingStatus)}
-   "follow"->CalmFollowups(client)
+   "follow"->CalmFollowups(client){cid->scope.launch{try{client.chooseConversation(cid);home("chat")}catch(e:CancellationException){throw e}catch(e:Exception){android.widget.Toast.makeText(context,e.message?:"对话未能打开",android.widget.Toast.LENGTH_LONG).show()}}}
    "advice"->CalmAdvice(client,::back,recordingStatus,::read){text->client.chatDraft=text;home("chat")}
    "settings"->SettingsPage(client,::back,capture.phase==CapturePhase.IDLE,recordingStatus)
   }
