@@ -224,7 +224,8 @@
   padding: 0.35rem;
   overflow: hidden;
 }
-.concept-graph-svg {
+.concept-graph-svg,
+.calm-app .concept-graph-svg {
   display: block;
   width: 100%;
   height: auto;

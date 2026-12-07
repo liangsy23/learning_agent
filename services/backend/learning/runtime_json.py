@@ -2,22 +2,25 @@ import json
 
 import httpx
 
-from .assistant_api import STUDY_TOOLS
-
-
 def generate(url, owner, session, prompt, schema, trigger):
     with httpx.Client(
         base_url=url, headers={"X-Agent-Id": "default"}, trust_env=False, timeout=75
     ) as client:
-        r = client.get("/api/tools")
-        r.raise_for_status()
-        if any(t["enabled"] and t["name"] not in STUDY_TOOLS for t in r.json()):
-            raise ValueError("dedicated runtime required")
         payload = {
             "session_id": session,
             "user_id": owner,
             "channel": "console",
-            "request_context": {"source": trigger},
+            # QwenPaw's native workspace applies this whitelist to the current
+            # request, including when it is an ordinary console turn. Empty
+            # denies workspace/extras/memory tools. Skills have a separate
+            # native reader, so scope that list too. The registered Skill and
+            # all lesson evidence are already in the prepared prompt.
+            # Neither field mutates the interactive agent configuration.
+            "request_context": {
+                "source": trigger,
+                "subagent_allowed_tools": [],
+                "subagent_skills": [],
+            },
             "input": [
                 {
                     "type": "message",

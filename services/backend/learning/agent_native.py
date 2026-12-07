@@ -353,7 +353,13 @@ class DeepTutor:
                 command = {"type": "start_turn", "protocol_version": "2.0", "content": prompt,
                     "client_submission_id": run["id"], "capability": run["capability"], "language": "zh", "reply_language_override": "zh",
                     "config": payload.get("config", {}), "knowledge_bases": payload.get("knowledge_bases", []),
-                    "reading_references": payload.get("reading_references", [])}
+                    "reading_references": payload.get("reading_references", []),
+                    "reading_material_id": payload.get("reading_material_id"),
+                    "reading_material_revision": payload.get("reading_material_revision"),
+                    "reading_viewport": payload.get("reading_viewport"),
+                    # Clear the previous document when the new turn has none.
+                    # An imported native table must not silently stay selected.
+                    "reading_workspace_id": None}
                 for field in ("mastery_answer", "mastery_skip"):
                     if payload.get(field):
                         command[field] = payload[field]
@@ -390,9 +396,11 @@ class DeepTutor:
                         answer = value
                     kind, data = "result", {**(event.get("metadata") or {}), "response": answer}
                 elif event.get("type") == "tool_call":
-                    kind, data = "tool", {"name": event.get("content", ""), "state": "running"}
+                    metadata = event.get("metadata") or {}
+                    kind, data = "tool", {"name": metadata.get("tool_name") or metadata.get("tool") or event.get("content", ""), "state": "running"}
                 elif event.get("type") == "tool_result":
-                    kind, data = "tool", {"name": event.get("metadata", {}).get("tool", ""), "state": "done", "metadata": event.get("metadata", {})}
+                    metadata = event.get("metadata") or {}
+                    kind, data = "tool", {"name": metadata.get("tool_name") or metadata.get("tool", ""), "state": "done", "metadata": metadata}
                 elif event.get("type") == "progress" and public_products([event]):
                     kind, data = "product", event["metadata"]
                 elif event.get("type") == "wait_for_input":

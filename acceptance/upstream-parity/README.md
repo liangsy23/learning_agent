@@ -93,6 +93,10 @@ J03 只创建独立命名的验收文件，按字节回读每步结果。J05 会
 | check-alan-report-continuation.py | ALAN_RESEARCH_REPORT 指向已完成真实报告回执，切到QP全文续读→先不保存→确认生成操作卡→原报告不变 |
 | check-alan-report-reading.py | 长对话明确要求阅读全文，核对实际读取事件/哈希、末尾内容、只读约束及原报告不变 |
 | check-alan-schedule-history.py | ALAN_SCHEDULE_RECEIPT 指定成功J05回执；真实重启、历史恢复、结果去重，暂改本次验收文件后旧成果不变并还原文件 |
+| check-alan-memory.py | 手动个人档案在两个引擎的新会话共享；显式清空、旧副本不复活、归属隔离；最后还原原档案 |
+| check-alan-mcp.py | 官方只读filesystem服务，独立原版/阿蓝实例与材料；真实读取、重读更正、跨引擎续算 |
+| check-alan-skills.py | 四项已注册的学习Skill，在原生/阿蓝独立会话真实生成；选择题先隐藏答案，作答/反馈/持久化；不等于所有上游Skill |
+| run-reading-baseline.mjs / check-alan-reading.py | 独立三页PDF实际第2页→只读→预览→确认保存→跨引擎核对；原版Co-Writer也实际预览和确认，不由脚本代写模型结果 |
 
 恢复工具另外需要 `QP_ORIGIN`、`ALAN_QA_WORKER_CONTAINER`（必须为 alan-parity-app-…agent-worker-1）、可选 `ALAN_QA_NATIVE_CONTAINER` 和 `PARITY_DOCKER`。它会重启指定的独立worker，不能指向生产或其他项目。原生内置的JSON/SSE协议会保留实际结果，原始reasoning留在私有回执，不应作为团队文档提交。
 
@@ -109,3 +113,23 @@ J03 只创建独立命名的验收文件，按字节回读每步结果。J05 会
 后端完整回归可在准备好的自有 QA 容器内运行 `ALAN_ISOLATED_TEST_DB=1 python tests/run_isolated.py`。需要测试依赖 pytest；脚本建立独立 PostgreSQL schema、临时 FILE_ROOT 和独立 HTTP 进程，不启动模型 worker，完成后只清理自己创建的 schema。不要反复使用含真实待处理录音的应用数据库跑旧测试。
 
 Android `AgentConversationAcceptanceTest#readSavedNoteAndPreserveConflictingDraft` 使用明确的 `noteId` / `noteTitle` 验收副本：读回网页成果、制造另一端修改、冲突保留、对照及另存副本；不会清除其他账号。原始截图仍需独立查看，接口或仪器测试通过不能替代视觉通过。
+
+### 0.6 记忆、MCP、Skill与阅读连续场景
+
+个人档案目前指用户在阿蓝明确保存的内容。两个引擎读取同一账号的中央档案，显式清空不被旧原生副本恢复；没有声称ReMe的全部自动提炼、会话历史和长期搜索已统一。
+
+MCP使用[官方filesystem服务](https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md)2.4.2，依赖锁在`mcp/`。复用Node >=24，在该目录运行`npm ci`；只为独立验收副本启动只读服务，例如在仓库根目录：
+
+```powershell
+$env:HOST='127.0.0.1'
+$env:PORT='19097'
+node acceptance/upstream-parity/mcp/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js --transport streamable-http --read-only '<自己准备的原版QA材料目录>'
+```
+
+另开终端用不同端口、不同目录启动阿蓝副本。在两个独立QwenPaw QA实例中通过原生MCP插件各自配置`/mcp`地址，只允许明确的验收身份和所需读取工具。Docker Desktop内访问宿主机使用`host.docker.internal`。`check-alan-mcp.py`需要`QP_NATIVE_ORIGIN`、`MCP_NATIVE_FIXTURES`、`MCP_ALAN_FIXTURES`；材料目录必须位于`PARITY_OUT`下并以`mcp-files-`开头。它只改自己的`experiment.md`，原版和阿蓝不互读结果，不对生产或个人原目录运行。
+
+`check-alan-skills.py`也需要独立的`QP_NATIVE_ORIGIN`，两边都通过官方接口安装当前学习插件。原生插件的工厂技能按版本迁移：更新Skill内容时递增插件版本，再force安装；同版本force安装会刷新插件包，但不保证替换工作区现有技能。手动改过的用户技能须按原生迁移规则处理，不覆盖用户改稿。结构化生成使用本次请求的空工具/空Skill范围，所选注册Skill正文已由适配器准备；普通聊天保留完整工具能力。基线字段结构与阿蓝相同，但基线未复用所有Pydantic长度/条数限制，因此不宣称结构约束完全相同。
+
+阅读脚本需要`DT_ORIGIN`指向独立原生QA，`PARITY_NODE`可指定已有Node入口。它生成明确标记的三页PDF，校验真实解析的第2页，加入其他页干扰、随机记号和缺失日期；没有用文件名或截图猜正文。原生调用同时传递段落引用、打开文档和viewport，不把阅读片段附加成功当作原生阅读器已打开。原版基线明确清空未选择的知识库，避免继承其他测试的默认选择。
+
+Android `#readSavedLearningResult`只读指定`noteId`、唯一`noteTitle`、`expectedText`及`screenshotName`；`#switchScreensWhileFormulasRender`在准备好的真实公式对话与学习页之间切换5轮，再确认公式完成排版。它们用于新增的成果读回和视图释放竞态，不替代签名覆盖升级与整轮发布验收。

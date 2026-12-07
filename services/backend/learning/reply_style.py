@@ -15,5 +15,11 @@ def clean_reply(text: str) -> str:
     # SSE already hides it; apply the same display rule when reloading history.
     text = re.sub(r"(?m)^[ \t]*(?:<!--)?[ \t]*[⟦〚][^\n]*[⟧〛][ \t]*(?:-->)?[ \t]*$", "", text)
     text = re.sub(r"\[来源:[0-9a-fA-F-]{36}:\d+\]|【出处\s*\d+】|\[出处\s*\d+\]", "", text)
+    # Native reading keeps evidence internally. Ordinary answers omit its bare
+    # page markers; preserve literal code and actual user-facing Markdown links.
+    parts = re.split(r"(```[\s\S]*?```|`[^`\n]+`)", text)
+    text = "".join(part if i % 2 else re.sub(
+        r"[ \t]*\[pp?\.\s*\d+(?:\s*[-–,，]\s*\d+)*\](?!\()", "", part
+    ) for i, part in enumerate(parts))
     text = re.sub(r"\[\[?\s*连通性检查[^\n]*\]", "", text)
     return text.strip()

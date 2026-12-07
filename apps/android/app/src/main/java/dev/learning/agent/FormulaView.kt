@@ -18,6 +18,7 @@ import org.json.JSONObject
 
 private class MathWebView(context: android.content.Context) : WebView(context) {
     var rendererLoaded = false
+    var released = false
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -27,13 +28,17 @@ internal fun FormulaView(tex: String, inline: Boolean = false, modifier: Modifie
     val inlineMode by rememberUpdatedState(inline)
     var painted by remember { mutableStateOf(false) }
     var height by remember { mutableIntStateOf(if (inline) 28 else 76) }
-    val render: (WebView) -> Unit = { view ->
+    val render: (MathWebView) -> Unit = { view ->
         val target = content to inlineMode
         view.evaluateJavascript("alanRender(${JSONObject.quote(target.first)},${target.second})") { value ->
+            // Navigation can release this view while JavaScript is still
+            // measuring. A late callback must neither touch the destroyed
+            // WebView nor update a newer formula's Compose state.
+            if (view.released || view.tag != target) return@evaluateJavascript
             value.toDoubleOrNull()?.toInt()?.let { measured ->
                 height = measured.coerceIn(if (target.second) 24 else 48, 1200)
                 view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
-                    override fun onComplete(requestId: Long) { if (view.tag == target) painted = true }
+                    override fun onComplete(requestId: Long) { if (!view.released && view.tag == target) painted = true }
                 })
             }
         }
@@ -56,8 +61,11 @@ internal fun FormulaView(tex: String, inline: Boolean = false, modifier: Modifie
                     return WebResourceResponse(mime, "UTF-8", stream)
                 }
                 override fun onPageFinished(view: WebView, url: String) {
-                    (view as MathWebView).rendererLoaded = true
-                    render(view)
+                    val math = view as MathWebView
+                    if (!math.released) {
+                        math.rendererLoaded = true
+                        render(math)
+                    }
                 }
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
             }
@@ -69,5 +77,10 @@ internal fun FormulaView(tex: String, inline: Boolean = false, modifier: Modifie
             if (view.rendererLoaded) render(view)
             else if (view.url == null) view.loadDataWithBaseURL("https://appassets.androidplatform.net/math/", """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="katex.min.css"><script src="katex.min.js"></script><script src="alan-render.js"></script><style>body{margin:0;padding:8px 0;color:#25272c;font:17px/1.65 sans-serif}#formula{overflow-x:auto;overflow-y:hidden;white-space:pre-wrap;overflow-wrap:anywhere}.katex-display{margin:0;padding:8px 0}code{font-family:monospace}</style></head><body><div id="formula"></div></body></html>""", "text/html", "UTF-8", null)
         }
-    }, onRelease = { it.destroy() })
+    }, onRelease = {
+        it.released = true
+        it.rendererLoaded = false
+        it.stopLoading()
+        it.destroy()
+    })
 }

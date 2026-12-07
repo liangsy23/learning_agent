@@ -31,6 +31,12 @@ class AgentConversationAcceptanceTest {
         screen.waitUntil(60_000) { screen.onAllNodes(hasText("470", substring = true) or hasContentDescription("470", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         completeAndCapture("alan-agent-android-restored.png")
     }
+    @Test fun readLatestMCPResult(){
+        val ui=CurrentUi(screen);ui.login(InstrumentationRegistry.getArguments());ui.chat()
+        screen.waitUntil(60_000){screen.onAllNodes(hasStateDescription("公式已排版") and hasContentDescription("2.0",substring=true)).fetchSemanticsNodes().isNotEmpty()}
+        screen.onAllNodesWithContentDescription("停止生成").assertCountEquals(0)
+        capture("alan-agent-android-mcp.png")
+    }
     @Test fun openSavedNativeVisualization() {
         val ui = CurrentUi(screen);ui.login(InstrumentationRegistry.getArguments());ui.chat()
         screen.waitUntil(60_000) { screen.onAllNodes(hasText("打开交互图", substring = true) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
@@ -118,6 +124,36 @@ class AgentConversationAcceptanceTest {
         val after=runBlocking{client.workspace("notes/$noteId") as JSONObject}
         check(after.getString("content")==remote){"A stale mobile draft overwrote the other client's change"}
         capture("alan-agent-android-note-copy.png")
+    }
+    @Test fun readSavedLearningResult(){
+        val args=InstrumentationRegistry.getArguments();val ui=CurrentUi(screen)
+        ui.login(args);ui.chat()
+        val title=requireNotNull(args.getString("noteTitle"));val noteId=requireNotNull(args.getString("noteId"))
+        val expected=requireNotNull(args.getString("expectedText"));val shot=requireNotNull(args.getString("screenshotName"))
+        check(shot.matches(Regex("alan-agent-android-[a-z-]+\\.png")))
+        screen.onNode(hasText("学习") and hasClickAction()).performClick()
+        ui.icon("搜索课程与资料")
+        screen.onNode(hasSetTextAction() and hasText("搜索课程、笔记或资料…")).performTextReplacement(title)
+        screen.waitUntil(30_000){screen.onAllNodes(hasText(title) and hasClickAction()).fetchSemanticsNodes().isNotEmpty()}
+        screen.onAllNodes(hasText(title) and hasClickAction()).onLast().performClick()
+        screen.waitUntil(30_000){screen.onAllNodes(hasText(expected,substring=true) or hasContentDescription(expected,substring=true)).fetchSemanticsNodes().isNotEmpty()}
+        screen.waitUntil(30_000){screen.onAllNodes(hasText("编辑") and hasClickAction() and isEnabled()).fetchSemanticsNodes().isNotEmpty()}
+        screen.onAllNodes(hasText("重试") and hasClickAction()).assertCountEquals(0)
+        val client=ViewModelProvider(screen.activity)[Client::class.java]
+        val note=runBlocking{client.workspace("notes/$noteId") as JSONObject}
+        check(note.getString("title")==title && note.getString("content").contains(expected))
+        capture(shot)
+    }
+    @Test fun switchScreensWhileFormulasRender(){
+        val ui=CurrentUi(screen);ui.login(InstrumentationRegistry.getArguments());ui.chat()
+        repeat(5){
+            screen.onNode(hasText("学习") and hasClickAction()).performClick()
+            screen.waitUntil(30_000){screen.onAllNodesWithContentDescription("搜索课程与资料").fetchSemanticsNodes().isNotEmpty()}
+            screen.onNode(hasText("对话") and hasClickAction()).performClick()
+            screen.waitUntil(30_000){screen.onAllNodesWithContentDescription("向阿蓝提问").fetchSemanticsNodes().isNotEmpty()}
+        }
+        screen.waitUntil(30_000){screen.onAllNodes(hasStateDescription("公式已排版")).fetchSemanticsNodes().isNotEmpty()}
+        capture("alan-agent-android-formula-navigation.png")
     }
     private fun capture(name:String){
         screen.waitForIdle()

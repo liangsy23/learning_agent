@@ -159,11 +159,19 @@ def compose_memory_markdown(profile: MemoryProfile) -> str:
     return ("\n\n".join(blocks))[:1200]
 
 
-def _save_memory_mirror(db, owner: str, text: str):
+def _save_memory_mirror(db, owner: str, text: str, *, only_if_absent=False):
+    from .advice_policy import lock_owner
+    lock_owner(db, owner)
     existing = dict(
         db.scalar(select(preferences.c.settings).where(preferences.c.owner == owner))
         or {}
     )
+    if only_if_absent and "memory_mirror" in existing:
+        # Recheck after locking: a user may have saved/cleared the profile
+        # while the legacy native GET was in flight.
+        current = str(existing["memory_mirror"] or "")
+        db.commit()
+        return current
     existing["memory_mirror"] = text
     stmt = insert(preferences).values(owner=owner, settings=existing)
     db.execute(
@@ -172,6 +180,7 @@ def _save_memory_mirror(db, owner: str, text: str):
         )
     )
     db.commit()
+    return text
 
 
 @router.get("/preference")
@@ -221,11 +230,14 @@ async def get_memory(user: Principal, db: Db):
                     bound.qwenpaw + PREFERENCE, params={"section": "digest"}
                 )
                 if r.status_code == 200:
-                    raw_text = r.json().get("content", "")
-                    synced = True
+                    native_text = r.json().get("content", "")
+                    if "memory_mirror" not in stored_prefs:
+                        # Adopt a legacy native profile only once. A centrally
+                        # saved empty profile is authoritative as well.
+                        raw_text = _save_memory_mirror(db, user.id, native_text, only_if_absent=True)
+                    synced = native_text.strip() == raw_text.strip()
                 elif r.status_code == 404:
-                    raw_text = ""
-                    synced = True
+                    synced = not raw_text
         except httpx.HTTPError:
             pass
     course_names = list(

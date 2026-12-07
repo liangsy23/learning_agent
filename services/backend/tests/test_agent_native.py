@@ -122,3 +122,42 @@ def test_research_outline_and_partial_report_are_real_products():
 
 def test_cron_child_identity_matches_the_actual_native_execution():
     assert qwenpaw_cron_session("alan-b74c3ec5-c303-4365-9375-0d1572cfd2ba", "66e9df30-02f3-4a37-b450-8fe1d629b8eb") == "cron:alan-b74c3ec5-c303-43-5652925ea9:job:66e9df30-02f3-4a37-b4-6ab855a404"
+
+
+def test_native_reader_binds_document_and_viewport_then_explicitly_clears_them(monkeypatch):
+    import asyncio,json
+    from contextlib import asynccontextmanager
+    from learning import agent_native
+    sent=[]
+    class Socket:
+        async def send(self,text):sent.append(json.loads(text))
+        async def close(self):pass
+        def __aiter__(self):return self.events()
+        async def events(self):
+            for e in [
+                {'type':'tool_call','content':'not the tool name','metadata':{'tool_name':'read_material'}},
+                {'type':'tool_result','metadata':{'tool_name':'read_material','tool_metadata':{'locator':2}}},
+                {'type':'done','metadata':{'status':'completed'}},
+            ]:yield json.dumps(e)
+    @asynccontextmanager
+    async def connection(*args,**kwargs):yield Socket()
+    monkeypatch.setattr(agent_native,'connect',connection)
+    async def exercise():
+        adapter=agent_native.DeepTutor({'origin':'http://native'})
+        base={'id':'submit','capability':'immersive_reading'}
+        selected={'reading_material_id':'owned-native-document','reading_material_revision':3,
+            'reading_viewport':{'locator':2},'reading_references':[{'material_id':'owned-native-document','revision':3,'locators':[2]}]}
+        try:
+            events=[e async for e in adapter.stream({**base,'payload':selected},'read page 2',False)]
+            await asyncio.sleep(0)
+            [e async for e in adapter.stream({**base,'id':'next','capability':'chat','payload':{}},'ordinary chat',False)]
+            return events
+        finally:await adapter.close()
+    events=asyncio.run(exercise())
+    assert sent[0]['reading_material_id']=='owned-native-document'
+    assert sent[0]['reading_material_revision']==3 and sent[0]['reading_viewport']=={'locator':2}
+    assert sent[0]['reading_references'][0]['locators']==[2]
+    assert sent[1]['reading_material_id'] is None and sent[1]['reading_viewport'] is None
+    assert sent[1]['reading_workspace_id'] is None and sent[1]['reading_references']==[]
+    tools=[e['data']for e in events if e['kind']=='tool']
+    assert [(t['name'],t['state'])for t in tools]==[('read_material','running'),('read_material','done')]

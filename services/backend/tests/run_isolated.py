@@ -38,7 +38,8 @@ try:
    except httpx.HTTPError:pass
    time.sleep(.2)
   else:raise RuntimeError('Isolated server readiness timed out')
-  result=subprocess.run([sys.executable,'-m','pytest','tests','-q','--disable-warnings','--maxfail=3'],cwd=root,env=env,stdout=output,stderr=subprocess.STDOUT)
+  targets=sys.argv[1:] or ['tests']
+  result=subprocess.run([sys.executable,'-m','pytest',*targets,'-q','--disable-warnings','--maxfail=3'],cwd=root,env=env,stdout=output,stderr=subprocess.STDOUT)
   output.flush();print('\n'.join(log.read_text(encoding='utf8').splitlines()[-8:]))
   if result.returncode:raise SystemExit(result.returncode)
 finally:

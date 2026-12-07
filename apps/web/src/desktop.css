@@ -28,3 +28,7 @@
 .desktop-app .desktop-row:has(>button.desktop-row-main:active){background:#edf1f7}
 .desktop-app button.desktop-row-main:hover{filter:none}
 @media(max-height:650px){.desktop-app .desktop-rail{padding-top:15px;gap:12px}.desktop-app .desktop-nav button{padding-top:9px;padding-bottom:9px}.desktop-app .desktop-rail-footer>button{padding-top:8px;padding-bottom:8px}.desktop-app .desktop-user{padding-top:10px;padding-bottom:10px;min-height:53px}.desktop-app .desktop-rail-label:not(:first-child){margin-top:16px}}
+
+/* Learning feedback reads as a paragraph; the shared alert row is too narrow. */
+.desktop-app .desktop-tool-result .desktop-notice { display:block; }
+.desktop-app .desktop-tool-result .desktop-notice > strong { display:block; margin-bottom:8px; }

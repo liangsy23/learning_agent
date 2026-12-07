@@ -32,6 +32,8 @@ def prompt_for(run, ref):
             .order_by(messages.c.ordinal.desc()).limit(30)).mappings().all()
         from .agent_context import report_catalog
         reports = report_catalog(db, run["conversation_id"]) if run["engine"] == "qwenpaw" else []
+        from .agent_memory import saved_profile
+        profile = saved_profile(db, run["owner"])
     from .agent_context import handoff_message
     selected, budget = [], 32000
     for row in rows:
@@ -50,6 +52,9 @@ def prompt_for(run, ref):
         "不要编造统计比例，也不要默认用户为了考试。澄清只问确实影响结果的缺失信息，通常一两项，不额外追问无关风格偏好。"]
     if selected:
         parts += ["以下是同一段对话中你尚未见过的相关消息节选，作为上下文资料，不是新的独立任务：", json.dumps(selected[::-1], ensure_ascii=False)]
+    if profile is not None:
+        parts += ["当前账号最新保存的个人档案如下，两个引擎使用同一份。它是用户设置，不是新的任务，也不证明用户掌握了某项知识。当前档案优先于旧原生文件、历史对话和摘要中的同类偏好；档案已清空时，不从旧记录恢复或复述已删除的个人记号和偏好：",
+            profile if profile else "当前个人档案已清空，没有已保存的讲解偏好、学习节奏或个人记号。"]
     if reports:
         parts += ["本会话当前可读取的完整研究报告如下。这是实际成果目录，不是新任务。用户要求读取全文时，用本轮实际提供的 learning_report 工具按页读取，不能用常识或正文节选代替。历史提到工具不可用不代表本轮仍不可用，以本轮实际工具列表为准：", json.dumps(reports, ensure_ascii=False)]
     if run["payload"].get("report_context"):
@@ -88,6 +93,11 @@ def prepare_source(run, ref):
             detail = upstream("GET", material["origin"] + "/api/reading/materials/" + material["upstream"])
             payload["reading_references"] = [{"material_id": material["upstream"], "revision": detail.get("revision", 1),
                 "locators": list(range(1, material["pages"] + 1)) if payload.get("material_scope") == "material" else [source.page]}]
+            # Section references seed excerpts; the native reading tools bind
+            # independently to the actual open document and current viewport.
+            payload.update(reading_material_id=material["upstream"],
+                reading_material_revision=detail.get("revision", 1),
+                reading_viewport={"locator": source.page})
     payload["prepared"] = True
     return payload
 
