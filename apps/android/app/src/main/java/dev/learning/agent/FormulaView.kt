@@ -55,6 +55,10 @@ internal fun FormulaView(tex: String, inline: Boolean = false, modifier: Modifie
     AndroidView(modifier = modifier.fillMaxWidth().height(height.dp).semantics { contentDescription = tex; stateDescription = if (painted) "公式已排版" else "公式正在排版" }, factory = { context ->
         MathWebView(context).apply {
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            // The outer conversation owns vertical scrolling. These local
+            // measured views must not flash an inner scrollbar while resizing.
+            isVerticalScrollBarEnabled = false
+            overScrollMode = android.view.View.OVER_SCROLL_NEVER
             settings.javaScriptEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false

@@ -23,6 +23,37 @@ import org.junit.Test
 /** Real isolated backend, with a real native learning attempt prepared on Web. */
 class AgentConversationAcceptanceTest {
     @get:Rule val screen = createAndroidComposeRule<MainActivity>()
+    @Test fun readSelectedAgentResult() {
+        val args=InstrumentationRegistry.getArguments()
+        val ui=CurrentUi(screen);ui.login(args);ui.chat()
+        for(name in listOf("expectedText","expectedSecond")){
+            val expected=requireNotNull(args.getString(name))
+            screen.waitUntil(60_000){screen.onAllNodes(hasText(expected,substring=true) or hasContentDescription(expected,substring=true)).fetchSemanticsNodes().isNotEmpty()}
+        }
+        screen.onAllNodesWithContentDescription("停止生成").assertCountEquals(0)
+        screen.waitUntil(30_000){screen.onAllNodes(hasStateDescription("公式正在排版")).fetchSemanticsNodes().isEmpty()}
+        capture("alan-subagents-android.png")
+        args.getString("expectedArtifact")?.let { name ->
+            screen.onAllNodes(hasText(name) and hasClickAction()).onLast().assertExists()
+            capture("alan-child-artifact-android.png")
+            if(args.getString("openArtifact")=="true"){
+                screen.onAllNodes(hasText(name) and hasClickAction()).onLast().performClick()
+                val body=requireNotNull(args.getString("artifactBody"))
+                screen.waitUntil(30_000){screen.onAllNodes(hasText(body,substring=true) or hasContentDescription(body,substring=true)).fetchSemanticsNodes().isNotEmpty()}
+                capture("alan-child-artifact-open-android.png")
+            }
+        }
+        if(args.getString("inspectTable")=="true"){
+            captureMathLayout()
+            // A long answer is one LazyColumn item. Scroll the actual viewport,
+            // rather than performScrollTo(), which only aligns the whole item.
+            screen.onAllNodes(hasScrollAction()).onFirst().performTouchInput {
+                swipe(start = center, end = center.copy(y = center.y + height * .34f), durationMillis = 650)
+            }
+            screen.waitUntil(30_000){screen.onAllNodes(hasStateDescription("公式正在排版")).fetchSemanticsNodes().isEmpty()}
+            capture("alan-subagents-android-table.png")
+        }
+    }
     @Test fun answerPendingNativeQuestion() {
         val args=InstrumentationRegistry.getArguments()
         val ui=CurrentUi(screen);ui.login(args);ui.chat()

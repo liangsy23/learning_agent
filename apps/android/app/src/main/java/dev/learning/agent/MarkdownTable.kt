@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.sp
 
 internal data class MarkdownTable(val rows: List<List<String>>, val alignment: List<TextAlign>)
 
+private val tableMath = Regex("""\$(?!\$)([^$\n]+)\$|\\\(([^\n]+?)\\\)""")
+
 internal fun markdownCells(line: String): List<String> {
     val source = line.trim()
     val cells = mutableListOf<String>()
@@ -70,11 +72,20 @@ internal fun LearningTable(content: String, inline: (String) -> AnnotatedString)
                 table.rows.forEachIndexed { rowIndex, row ->
                     Row(Modifier.fillMaxWidth()) {
                         row.forEachIndexed { col, cell ->
-                            Text(inline(cell), fontSize = 16.sp, lineHeight = 27.sp,
+                            // Give labels room without taking half the width
+                            // away from the actual answer in two-column tables.
+                            val width = if (columns == 2) {
+                                val labelWidth = minOf(tableWidth * .4f, maxOf(112.dp, tableWidth * .3f))
+                                if (col == 0) labelWidth else tableWidth - labelWidth
+                            } else tableWidth / columns
+                            val cellModifier = Modifier.width(width).padding(horizontal = 8.dp, vertical = 11.dp)
+                                .semantics { collectionItemInfo = CollectionItemInfo(rowIndex, 1, col, 1) }
+                            if (tableMath.containsMatchIn(cell)) {
+                                FormulaView(cell, inline = true, modifier = cellModifier)
+                            } else Text(inline(cell), fontSize = 16.sp, lineHeight = 27.sp,
                                 fontWeight = if (rowIndex == 0) FontWeight.SemiBold else FontWeight.Normal,
                                 textAlign = table.alignment[col],
-                                modifier = Modifier.width(tableWidth / columns).padding(horizontal = 8.dp, vertical = 11.dp)
-                                    .semantics { collectionItemInfo = CollectionItemInfo(rowIndex, 1, col, 1) })
+                                modifier = cellModifier)
                         }
                     }
                     if (rowIndex < table.rows.lastIndex) HorizontalDivider(color = Color(0xFFE5E7EB), thickness = if (rowIndex == 0) 1.dp else .5.dp)

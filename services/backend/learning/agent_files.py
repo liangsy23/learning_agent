@@ -2,7 +2,9 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path, PurePosixPath
+from urllib.parse import quote
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from sqlalchemy.dialects.postgresql import insert
@@ -13,7 +15,7 @@ from .agent_native import message_metadata
 LIMIT = 64 * 1024 * 1024
 
 
-def written_paths(detail, client_id=None):
+def causal_rows(detail, client_id=None):
     rows = detail.get("messages", [])
     users = [m for m in rows if m.get("type") == "message" and m.get("role") == "user"]
     if client_id:
@@ -23,10 +25,12 @@ def written_paths(detail, client_id=None):
         return []
     user = users[-1]
     identities = {user.get("id"), (user.get("metadata") or {}).get("original_id")}
+    return [m for m in rows if (m.get("metadata") or {}).get("after_user_message_id") in identities]
+
+
+def written_paths(detail, client_id=None):
     calls, successful = {}, set()
-    for message in rows:
-        if (message.get("metadata") or {}).get("after_user_message_id") not in identities:
-            continue
+    for message in causal_rows(detail, client_id):
         for content in message.get("content") or []:
             data = content.get("data") or {}
             if not isinstance(data, dict) or data.get("name") not in ("write_file", "edit_file"):
@@ -42,6 +46,54 @@ def written_paths(detail, client_id=None):
             elif message.get("type") == "plugin_call_output" and data.get("state") == "success":
                 successful.add(data.get("call_id"))
     return list(dict.fromkeys(path for key, path in calls.items() if key in successful))
+
+
+def foreground_children(detail, client_id=None):
+    """Match finished foreground spawn receipts to the current causal turn."""
+    calls, results = {}, {}
+    for message in causal_rows(detail, client_id):
+        for content in message.get("content") or []:
+            data = content.get("data") or {}
+            if not isinstance(data, dict) or data.get("name") != "spawn_subagent":
+                continue
+            if message.get("type") == "plugin_call":
+                args = data.get("arguments") or {}
+                try:
+                    args = json.loads(args) if isinstance(args, str) else args
+                except (ValueError, TypeError):
+                    continue
+                if (isinstance(args, dict) and args.get("task")
+                        and not args.get("batch")
+                        and args.get("fork", False) in (False, "false", "0", None)
+                        and args.get("background", False) in (False, "false", "0", None)):
+                    calls[data.get("call_id")] = True
+            elif message.get("type") == "plugin_call_output" and data.get("state") == "success":
+                # Only the native foreground wrapper's prefix qualifies, never
+                # session names quoted inside the child's response or prose.
+                match = re.match(r"^\[SESSION: (sub-[a-zA-Z0-9-]+)\]\r?\n\r?\n", str(data.get("output", "")))
+                if match:
+                    results[data.get("call_id")] = match[1]
+    return list(dict.fromkeys(session for key, session in results.items() if key in calls))
+
+
+async def written_sources(adapter, detail, client_id=None):
+    sources = [(adapter.ref["session_id"], path) for path in written_paths(detail, client_id)]
+    candidates = foreground_children(detail, client_id)
+    if not candidates:
+        return sources
+    rows = await adapter.request("GET", "/api/chats")
+    for session in candidates[:10]:
+        children = [row for row in rows if row.get("session_id") == session]
+        if len(children) != 1:
+            continue
+        child = children[0]
+        if (child.get("source") != "subagent" or child.get("channel") != "console"
+                or child.get("root_session_id") != adapter.ref["session_id"]
+                or child.get("parent_session_id") != adapter.ref["session_id"]):
+            continue
+        child_detail = await adapter.request("GET", "/api/chats/" + quote(child["id"], safe=""))
+        sources.extend((session, path) for path in written_paths(child_detail))
+    return list(dict.fromkeys(sources))
 
 
 def workspace_relative(path, root):
@@ -77,8 +129,8 @@ def save_snapshot(owner, origin, native_session, relative, body):
 
 
 async def capture_files(adapter, owner, detail, client_id=None):
-    paths = written_paths(detail or {}, client_id)
-    if not paths:
+    sources = await written_sources(adapter, detail or {}, client_id)
+    if not sources:
         return []
     metadata = await adapter.request("GET", "/api/workspace/files")
     roots = {str(PurePosixPath(item["path"].replace("\\", "/")).parent)
@@ -86,7 +138,7 @@ async def capture_files(adapter, owner, detail, client_id=None):
     if len(roots) != 1:
         return []
     output = []
-    for path in paths[:20]:
+    for native_session, path in sources[:20]:
         relative = workspace_relative(path, next(iter(roots)))
         if not relative:
             continue
@@ -102,5 +154,5 @@ async def capture_files(adapter, owner, detail, client_id=None):
                     break
             if len(body) > LIMIT:
                 continue
-        output.append(save_snapshot(owner, adapter.ref["origin"], adapter.ref["session_id"], relative, body))
+        output.append(save_snapshot(owner, adapter.ref["origin"], native_session, relative, body))
     return output

@@ -1455,6 +1455,7 @@ button:disabled { opacity: .52; cursor: not-allowed; }
 .chat-markdown code { font-family: Consolas, monospace; font-size: .9em; }
 .chat-markdown .chat-table, .chat-markdown .katex-display { overflow-x: auto; max-width: 100%; }
 .chat-markdown table { border-collapse: collapse; width: 100%; }
+.chat-markdown th:first-child, .chat-markdown td:first-child { min-width: 5.5em; }
 .chat-markdown th, .chat-markdown td { border: 1px solid var(--border); padding: .4rem .65rem; }
 .reply-pending { color: var(--muted); font-size: .9rem; }
 .main-area, .main-area > *, .followup-hub, .followup-section, .followup-card { min-width: 0; max-width: 100%; }

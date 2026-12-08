@@ -152,3 +152,16 @@ Android `#readSavedLearningResult`只读指定`noteId`、唯一`noteTitle`、`ex
 本机QA为节约重复安装，复用缓存DT镜像直接运行同一个原生stdlib runner server，只有Python及该缓存镜像已有依赖经过本轮执行验证；这不等于官方完整runner镜像已经构建。发布前另做正式构建和权限检查。禁止用`DEEPTUTOR_SANDBOX_ALLOW_SUBPROCESS=1`代替生产执行服务来凑验收。
 
 原生ask_user可以只发送结构化tool_result而暂停，不一定另发wait_for_input；两种协议都应保留问题id并呈现等待状态。Android `#answerPendingNativeQuestion`使用`answerValues`（按原问题顺序的JSON数组）、`expectedText`；`readbackOnly=true`只读已完成结果，不能据此声称重新执行了填写。原始填写记录与后续读回截图共同评审。
+
+
+### 0.10 原生子任务与研究修订
+
+- `check-alan-subagents.mjs`：真实原版/阿蓝各委派两名原生只读子Agent，保留两个独立材料副本；父级回复不代替子级实际读取、父子关系、运行区间和语义复核。
+- `check-alan-subagent-context.py`：让真实直属子Agent使用学习工具回读本人父会话的更正条件，不把事实提前复制到子任务。
+- `check-subagent-cancellation.mjs`：需要已有`PARITY_DOCKER`，使用明确命名的本机QA容器；准备独立延迟写入脚本、等待实际子进程启动后停止父任务，核查进程与35秒后的副作用。只覆盖前台直属子任务；不据此声明后台或批量取消通过。
+- `check-subagent-files.py`：两轮真实前台委派写入相同路径，检查阿蓝成果、下载哈希、旧版不变和其他账号隔离。后台、批量、嵌套及fork工作树目前不归档子任务成果，不能假装文件不存在或已支持。
+- `check-research-revision.py`：`PARITY_RESEARCH_REFERENCE`指向`PARITY_OUT`下真实报告回执；实际续问全文复核、重新计算和原文核查，保存新修订文件并确认原报告不变。没有在提示中塞入验收题答案，执行通过后仍须独立阅读全部修订内容。
+
+上述场景均使用`ALAN_PARITY_CREDENTIALS`、可选`PARITY_OUT`，只允许隔离回环地址。原始回执不覆盖成通过；失败定位器、网络中断与产品缺陷分别记录。Android `#readSelectedAgentResult`支持`inspectTable=true`用于真实表格视口拖动与公式测量，`expectedArtifact`、`openArtifact=true`、`artifactBody`用于真实打开成果；这些仪器断言不代替查看截图。
+
+`integrations/deeptutor/test_research_support.py`可用现有Python运行stdlib unittest。它检查较早长搜索摘要不能吞掉后来的计算，且省略必须明确。阿蓝写作证据按块限额、保留原生引用ID、优先计算和原文；证据完整仍不证明模型概念正确。

@@ -43,13 +43,17 @@ def runtime_conversation_ref(db, owner, body):
     from .agent_imports import execution_origin_allowed
     refs = db.execute(select(native_sessions).join(conversations,
         conversations.c.id == native_sessions.c.conversation_id).where(conversations.c.owner == owner,
-        native_sessions.c.engine == "qwenpaw", native_sessions.c.agent_id == body.agent_id,
-        native_sessions.c.user_id == body.user_id)).mappings().all()
+        native_sessions.c.engine == "qwenpaw", native_sessions.c.agent_id == body.agent_id)).mappings().all()
     bound = db.get(Binding, owner)
     allowed = [ref for ref in refs if execution_origin_allowed(db, owner, ref)]
-    direct = next((ref for ref in allowed if ref.session_id == body.session_id), None)
+    direct = next((ref for ref in allowed if ref.session_id == body.session_id and ref.user_id == body.user_id), None)
     if direct:
         return direct
+    if not body.session_id.startswith("cron:"):
+        from .agent_lineage import qwenpaw_child_reference
+        child = qwenpaw_child_reference(allowed, body)
+        if child:
+            return child
     if not body.session_id.startswith("cron:") or not bound:
         return None
     # A cron callback is authorized by the real native job, its target and an
@@ -64,7 +68,7 @@ def runtime_conversation_ref(db, owner, body):
             target = (job.get("dispatch") or {}).get("target") or {}
             if target.get("user_id") != body.user_id or qwenpaw_cron_session(target.get("session_id"), job.get("id")) != body.session_id:
                 continue
-            ref = next((ref for ref in allowed if ref.origin == origin and ref.session_id == target.get("session_id")), None)
+            ref = next((ref for ref in allowed if ref.origin == origin and ref.session_id == target.get("session_id") and ref.user_id == body.user_id), None)
             if ref:
                 return ref
     return None
