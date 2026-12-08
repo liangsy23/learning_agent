@@ -1,5 +1,7 @@
 # 阿蓝 · Learning Agent
 
+本轮原生能力整合源码保存在 [huangzhenghao 分支](https://github.com/liangsy23/learning_agent/tree/huangzhenghao)。这是开发中的候选版本；本次仅上传源码与验收记录，部署另行处理。
+
 当前线上发布版本为 Web 0.6.2、后端 0.6.0、Android 0.5.4，开发与服务器部署以本目录为准。产品名为阿蓝，品牌素材见 [品牌说明](docs/brand/README.md)。线上入口为 https://learn.huangzhenghao.xyz，发布记录见 [preject_log.md](preject_log.md)。电脑端功能及边界见 [桌面工作空间](docs/desktop-workspace.md)。
 
 DeepTutor / QwenPaw 原生核心能力整合正在开发：见 [实施与对照验收计划](docs/upstream-integration-acceptance-plan.md)、[能力矩阵与实际进度](docs/upstream-capability-matrix.md) 和 [可复用验收工具](acceptance/upstream-parity/README.md)。开发分支已接入真实原生会话、题卡、资料检索、文件成果、研究阅读和调度，并进行隔离验收；生产尚未更新。不能将子场景通过理解为全部原生功能已经发布。
