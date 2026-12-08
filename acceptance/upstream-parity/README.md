@@ -71,6 +71,10 @@ J03 只创建独立命名的验收文件，按字节回读每步结果。J05 会
 
 ## Android 的跨端子场景
 
+0.11候选增加两项发布检查：`check-runner-deployment.py`通过QA容器里的真实原生exec调用官方runner，核对NumPy、共享文件和C编译；`check-apk-upgrade.py`只允许指定模拟器，在真实旧正式包上验证同证书覆盖升级与加密登录态，最后还原旧包/数据。后者须先准备已安装的旧APK、同签名新APK和正式包名instrumentation，环境变量见脚本头部。不要将它指向用户手机。
+
+完整构建、实际验收和仍未通过的研究内容见[候选交付说明](../../docs/integration-release-candidate.md)。原始执行JSON的pending字段保持原样，人工阅读与截图结论另写评审，避免覆盖失败历史。
+
 `ContinuousAcceptanceTest#continueWebExperimentWithoutSaving` 只在明确准备好的 peter 或独立验收账号中使用：先在 Web 完成 J01-S0 四轮，再由 APK 续问，期待 3.6 V。测试保护设备上的其他账号，不清除其登录。真实场景会向该账号新增测试消息，不会自动删除整段历史。
 
 `#readSavedCrossDeviceResult` 是后续只读回看，不重复发问。测试等待停止按钮消失、加号恢复、草稿为空后截图到目标 App 私有 cache；复制截图时使用所测包名。当前它仅覆盖明确准备的上下文，不能代替通用会话切换测试。
@@ -165,3 +169,5 @@ Android `#readSavedLearningResult`只读指定`noteId`、唯一`noteTitle`、`ex
 上述场景均使用`ALAN_PARITY_CREDENTIALS`、可选`PARITY_OUT`，只允许隔离回环地址。原始回执不覆盖成通过；失败定位器、网络中断与产品缺陷分别记录。Android `#readSelectedAgentResult`支持`inspectTable=true`用于真实表格视口拖动与公式测量，`expectedArtifact`、`openArtifact=true`、`artifactBody`用于真实打开成果；这些仪器断言不代替查看截图。
 
 `integrations/deeptutor/test_research_support.py`可用现有Python运行stdlib unittest。它检查较早长搜索摘要不能吞掉后来的计算，且省略必须明确。阿蓝写作证据按块限额、保留原生引用ID、优先计算和原文；证据完整仍不证明模型概念正确。
+
+`check-research-quality.mjs`支持`PARITY_RESEARCH_DEPTH=quick|standard|deep`，两边使用同一档位，引用旧基线时同时核对档位。固定上游quick每块仅1轮、standard3轮；不能将quick的缺少原文/计算与完整研究效果混为一谈。若本机代理返回198.18测试网段，原生抓取保护会拒绝公开域名；应先核对网络解析，不关闭SSRF保护，也不把工具拒绝写成网站不存在。

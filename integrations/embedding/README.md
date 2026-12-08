@@ -2,6 +2,8 @@
 
 阿蓝的可选 CPU 语义向量服务，兼容 OpenAI `/v1/embeddings`。这是实际的 BGE 模型推理；不提供示例向量，也不要求购买 API。模型和密钥独立保管，不提交 Git。
 
+服务器Ark适配容器已实际构建和调用，Compose与两个原生系统的不同URL填写方式见[候选服务器配置](../../docs/integration-release-candidate.md#服务器配置)。追加`deploy/embedding.compose.yaml`后不依赖Windows主机19096端口；密钥仍由自己的服务器文件提供，没有打进镜像。
+
 ## 火山方舟 API 方案
 
 `ark_server.py` 将火山方舟 `/api/v3/embeddings/multimodal` 的文本输入转换为 OpenAI 风格批次。当前实测模型 `doubao-embedding-vision-251215`、2048 维。每段文本单独发送到方舟，最多并发 4 个请求，再按原顺序返回；不能直接把多个文档片段放进同一多模态输入，因为那会得到融合向量。本适配器当前只开放文本，不能据此声称图片或视频检索已接入。

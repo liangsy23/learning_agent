@@ -159,7 +159,16 @@ class AgentConversationAcceptanceTest {
         screen.onNode(hasText(title) and hasClickAction()).performScrollTo().performClick()
         screen.onNode(hasText("暂停后续执行") and hasClickAction()).performClick()
         screen.waitUntil(30_000){screen.onAllNodes(hasText("暂停后续执行")).fetchSemanticsNodes().isEmpty()}
-        screen.onNode(hasText(title) and hasClickAction()).performScrollTo()
+        screen.waitUntil(30_000){screen.onAllNodes(hasText(title) and hasText("已暂停",substring=true) and hasClickAction()).fetchSemanticsNodes().isNotEmpty()}
+        screen.onNode(hasText(title) and hasText("已暂停",substring=true) and hasClickAction()).performScrollTo()
+        // Semantics update before the bottom-sheet window has finished its
+        // exit animation. Wait for that actual window before taking pixels.
+        screen.mainClock.advanceTimeBy(600)
+        if(android.os.Build.VERSION.SDK_INT>=29)screen.waitUntil(10_000){
+            android.view.inspector.WindowInspector.getGlobalWindowViews().count { it.isShown } == 1
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(500,5_000)
         capture("alan-agent-android-task-paused.png")
     }
     @Test fun readSavedNoteAndPreserveConflictingDraft(){

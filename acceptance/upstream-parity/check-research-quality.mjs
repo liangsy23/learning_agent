@@ -10,11 +10,13 @@ const cfg=JSON.parse(fs.readFileSync(process.env.ALAN_PARITY_CREDENTIALS,'utf8')
 const native=process.env.DT_NATIVE_ORIGIN||'http://127.0.0.1:18891';
 const qp=process.env.QP_NATIVE_ORIGIN||'http://127.0.0.1:18888';
 const appNative=process.env.DT_APP_ORIGIN||'http://127.0.0.1:18892';
+const depth=process.env.PARITY_RESEARCH_DEPTH||'quick';
+if(!['quick','standard','deep'].includes(depth))throw new Error('Invalid research depth');
 for(const origin of [cfg.origin,native,qp,appNative])if(!['127.0.0.1','localhost'].includes(new URL(origin).hostname))throw new Error('Isolated loopback QA only');
 fs.mkdirSync(out,{recursive:true});
 const tag=randomUUID().slice(0,8),sha=s=>createHash('sha256').update(s).digest('hex');
 const prompt='我在做串联RC实验：方波源经R=1kΩ串联电阻给C=1µF充放电，CH1测电阻之前的输入，CH2测电容两端电压，公共地。输入按CH1实测是0到5V，占空比50%，频率可调。研究时间常数和63.2%判据，给出可执行的示波器测量流程。只研究理论与测量这两个方向，不扩展专题，不重复同一结论，不额外引入没有计算检查的数值例子。请查阅MIT课程和仪器厂商原文，包含探头补偿与测量误差的适用前提；无法核查的精度不要保证，关键数值请实际执行计算核查。可从 https://circuits.mit.edu/F26/psets/04/rc_tutorial 与 https://www.rohde-schwarz.com/tr/products/test-and-measurement/essentials-test-equipment/rs-essentials-digital-oscilloscopes/understanding-probe-compensation_254520.html 开始，也可查找其他可读的可靠原文。区分实际原文、推导和未核实处。';
-const report={case:'J04-research-quality',tag,prompt,status:'running',checks:[],semanticReview:'pending',frontendReview:'pending'};
+const report={case:'J04-research-quality',tag,prompt,depth,status:'running',checks:[],semanticReview:'pending',frontendReview:'pending'};
 const save=()=>fs.writeFileSync(path.join(out,'research-quality-'+tag+'.json'),JSON.stringify(report,null,2));
 function check(name,value){report.checks.push({name,passed:!!value});save();if(!value)throw new Error(name);}
 const record=(name,e)=>fs.appendFileSync(path.join(out,'research-quality-'+tag+'-'+name+'.ndjson'),JSON.stringify(e)+'\n');
@@ -69,9 +71,9 @@ const cardRequest=name=>'请实际完整读取刚才的研究报告，再整理�
 async function nativeResearch(){
  await ready(native);
  const client=new DeepTutorClient(native),onEvent=e=>record('native',e);
- const preview=await client.turn({text:prompt,capability:'deep_research',timeoutMs:660000,onEvent,onWait:e=>clarify(e.metadata?.ask_user?.questions||e.metadata?.questions),options:{tools:['web_search','web_fetch'],knowledge_bases:[],language:'zh',reply_language_override:'zh',config:{mode:'report',depth:'quick'}}});
+ const preview=await client.turn({text:prompt,capability:'deep_research',timeoutMs:660000,onEvent,onWait:e=>clarify(e.metadata?.ask_user?.questions||e.metadata?.questions),options:{tools:['web_search','web_fetch'],knowledge_bases:[],language:'zh',reply_language_override:'zh',config:{mode:'report',depth}}});
  report.native={outline:preview,confirmed:choose(preview.products.find(p=>p.research_outline)?.research_outline)};save();
- const result=await client.turn({session:preview.session,text:prompt,capability:'deep_research',timeoutMs:660000,onEvent,options:{tools:['web_search','web_fetch'],knowledge_bases:[],language:'zh',reply_language_override:'zh',config:{mode:'report',depth:'quick',confirmed_outline:report.native.confirmed}},onWait:()=>({text:'按已给的实验和两项范围开展，型号未给时保留条件，不必另问。'})});
+ const result=await client.turn({session:preview.session,text:prompt,capability:'deep_research',timeoutMs:660000,onEvent,options:{tools:['web_search','web_fetch'],knowledge_bases:[],language:'zh',reply_language_override:'zh',config:{mode:'report',depth,confirmed_outline:report.native.confirmed}},onWait:()=>({text:'按已给的实验和两项范围开展，型号未给时保留条件，不必另问。'})});
  report.native.result=result;report.native.sha256=sha(result.answer);save();
  fs.writeFileSync(path.join(out,'research-quality-'+tag+'-native-report.md'),result.answer);
  check('native_report_has_body',result.answer.length>1500);
@@ -84,10 +86,10 @@ async function alanResearch(){
  await ready(appNative);
  await app('/api/login',cfg.accounts[0]);const cid=randomUUID();
  await app('/api/agent/conversations',{id:cid,title:'研究质量复验 '+tag});report.alan={conversation:cid};save();
- const preview=await appTurn(cid,{text:prompt,engine:'deeptutor',capability:'deep_research',config:{mode:'report',depth:'quick'}});
+ const preview=await appTurn(cid,{text:prompt,engine:'deeptutor',capability:'deep_research',config:{mode:'report',depth}});
  const outline=preview.message.data.products.find(p=>p.research_outline)?.research_outline;
  const selected=choose(outline);report.alan.outline=outline;report.alan.confirmed=selected;save();
- const result=await appTurn(cid,{text:'按这个范围开始研究',engine:'deeptutor',capability:'deep_research',research_from:preview.message.id,config:{mode:'report',depth:'quick',confirmed_outline:selected}});
+ const result=await appTurn(cid,{text:'按这个范围开始研究',engine:'deeptutor',capability:'deep_research',research_from:preview.message.id,config:{mode:'report',depth,confirmed_outline:selected}});
  report.alan.result=result.message;report.alan.sha256=sha(result.message.text);save();
  check('app_native_report_saved',result.message.data.products.some(p=>'research_report'in p));
  fs.writeFileSync(path.join(out,'research-quality-'+tag+'-alan-report.md'),result.message.text);
@@ -109,7 +111,7 @@ if(process.env.PARITY_RESEARCH_REFERENCE){
  const file=path.resolve(process.env.PARITY_RESEARCH_REFERENCE);
  if(!file.startsWith(out+path.sep))throw new Error('Reference must be a private receipt under PARITY_OUT');
  reference=JSON.parse(fs.readFileSync(file,'utf8'));
- if(reference.prompt!==prompt||!reference.native?.result?.completed||!reference.native?.card?.completed)throw new Error('Reference is not the same completed native scenario');
+ if(reference.prompt!==prompt||(reference.depth||'quick')!==depth||!reference.native?.result?.completed||!reference.native?.card?.completed)throw new Error('Reference is not the same completed native scenario/depth');
  report.native=reference.native;
  report.reference={tag:reference.tag,file:path.basename(file),scope:'Reused unchanged independent native execution; only the app adapter changed.'};
 }

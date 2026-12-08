@@ -1,8 +1,10 @@
 # 阿蓝 · Learning Agent
 
-当前 Web 版本为 0.6.2，后端为 0.6.0，Android 为 0.5.4，开发与服务器部署以本目录为准。产品名为阿蓝，品牌素材见 [品牌说明](docs/brand/README.md)。线上入口为 https://learn.huangzhenghao.xyz，发布记录见 [preject_log.md](preject_log.md)。电脑端功能及边界见 [桌面工作空间](docs/desktop-workspace.md)。
+当前线上发布版本为 Web 0.6.2、后端 0.6.0、Android 0.5.4，开发与服务器部署以本目录为准。产品名为阿蓝，品牌素材见 [品牌说明](docs/brand/README.md)。线上入口为 https://learn.huangzhenghao.xyz，发布记录见 [preject_log.md](preject_log.md)。电脑端功能及边界见 [桌面工作空间](docs/desktop-workspace.md)。
 
 DeepTutor / QwenPaw 原生核心能力整合正在开发：见 [实施与对照验收计划](docs/upstream-integration-acceptance-plan.md)、[能力矩阵与实际进度](docs/upstream-capability-matrix.md) 和 [可复用验收工具](acceptance/upstream-parity/README.md)。开发分支已接入真实原生会话、题卡、资料检索、文件成果、研究阅读和调度，并进行隔离验收；生产尚未更新。不能将子场景通过理解为全部原生功能已经发布。
+
+当前整合候选为 Backend **0.7.0-dev.7**、Web **0.7.0-dev.3**、Android **0.6.0-dev.4 / code13**。[候选构建与交付说明](docs/integration-release-candidate.md)列出真实构建、覆盖升级、部署配置和未通过项。候选 APK 需连接配套候选后端；线上旧服务不能用于验收本轮新 Agent 能力。APK 的服务地址仍可编辑。
 
 ## 线上体验与自行部署
 

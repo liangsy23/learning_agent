@@ -7,11 +7,14 @@ from deeptutor.api.main import app
 from deeptutor.tools.rag_tool import rag_search
 from deeptutor.agents.research import pipeline as research_pipeline
 from research_support import install_research_reading
+from execution_support import install_exec_environment
+from deeptutor.services.sandbox.service import SandboxService
 
 # Pinned DeepTutor 1.7.4 excludes web_fetch from research blocks even when
 # requested. Reuse its real reader and citation path in the 阿蓝 runtime;
 # the independent original process keeps its original composition policy.
 install_research_reading(research_pipeline)
+install_exec_environment(SandboxService)
 
 class Query(BaseModel):
     query: str = Field(min_length=1, max_length=2000)

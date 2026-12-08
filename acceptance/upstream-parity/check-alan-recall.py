@@ -11,7 +11,8 @@ import httpx
 
 cfg=json.loads(Path(os.environ['ALAN_PARITY_CREDENTIALS']).read_text(encoding='utf8'))
 native=os.environ['QP_ORIGIN']
-assert all(urlparse(v).hostname in ('127.0.0.1','localhost') for v in (cfg['origin'],native))
+managed_origin=os.environ['QP_APP_ORIGIN']
+assert all(urlparse(v).hostname in ('127.0.0.1','localhost') for v in (cfg['origin'],native,managed_origin))
 out=Path(os.getenv('PARITY_OUT','.local/upstream-parity'));out.mkdir(parents=True,exist_ok=True)
 tag='雾桥-'+uuid.uuid4().hex[:10].upper()
 report={'case':'J02-native-memory-new-conversation-correction','tag':tag,'checks':[],'turns':[],
@@ -79,8 +80,8 @@ try:
    if label=='wrong-unit':check('alan_initial_grade_uses_then_valid_parameters','3.4' in answer and '1.6' not in answer)
   # File watcher indexing is asynchronous; wait for the real native receipt,
   # rather than assuming a successful mirror write means it is searchable.
-  with httpx.Client(base_url=os.environ['QP_APP_ORIGIN'],headers={'X-Agent-Id':'default'},trust_env=False,timeout=30) as managed:
-   report['managedOriginLoopback']=urlparse(os.environ['QP_APP_ORIGIN']).hostname in ('127.0.0.1','localhost')
+  with httpx.Client(base_url=managed_origin,headers={'X-Agent-Id':'default'},trust_env=False,timeout=30) as managed:
+   report['managedOriginLoopback']=urlparse(managed_origin).hostname in ('127.0.0.1','localhost')
    assert report['managedOriginLoopback']
    owner=checked(app.get('/api/me'))['id'];deadline=time.monotonic()+30;found=False
    detail=checked(app.get('/api/agent/conversations/'+cid))

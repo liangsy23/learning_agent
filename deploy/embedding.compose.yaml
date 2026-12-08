@@ -1,0 +1,28 @@
+# Optional Ark text embedding service. Include with compose.yaml and upstreams.
+# Point native DT/QwenPaw profiles at this internal service; never at a PC's loopback.
+services:
+  embedding:
+    build:
+      context: ./integrations/embedding
+      dockerfile: ark.Dockerfile
+    image: ${ALAN_EMBEDDING_IMAGE:-learning-foundation-embedding:local}
+    environment:
+      ALAN_EMBEDDING_KEY_FILE: /run/secrets/embedding_client_key
+      ARK_EMBEDDING_KEY_FILE: /run/secrets/ark_embedding_key
+      ARK_EMBEDDING_MODEL: ${ARK_EMBEDDING_MODEL:-doubao-embedding-vision-251215}
+      PYTHONDONTWRITEBYTECODE: "1"
+    secrets: [embedding_client_key, ark_embedding_key]
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [integrations]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+secrets:
+  embedding_client_key:
+    file: ${ALAN_EMBEDDING_KEY_FILE:?path to the adapter access key file}
+  ark_embedding_key:
+    file: ${ARK_EMBEDDING_KEY_FILE:?path to the private Ark API key file}
