@@ -49,11 +49,12 @@ def prepare_report(db, run):
             "title": document["title"], "markdown": document["markdown"], "complete": True}
 
 
-def handoff_message(row):
+def handoff_message(row, hidden_files=()):
     item = {"id": row["id"], "role": row["role"], "text": row["text"]}
     if len(item["text"]) > 12000:
         item.update(text=item["text"][:12000], text_truncated=True)
-    data = row["data"]
+    from .agent_files import visible_files
+    data = visible_files(row["data"], hidden_files)
     for key in ("context", "files"):
         if data.get(key):
             item[key] = data[key]

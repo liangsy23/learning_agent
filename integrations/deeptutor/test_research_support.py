@@ -1,10 +1,19 @@
 """Stdlib checks for the real report evidence handoff; no model or native install required."""
 import unittest
 from types import SimpleNamespace as NS
-from research_support import render_report_evidence
+from research_support import render_report_evidence, report_length_request, report_length
 
 
 class EvidenceHandoffTest(unittest.TestCase):
+    def test_brief_mode_follows_requested_deliverable(self):
+        self.assertEqual(report_length_request("请写一份短研究报告。"),(900,"characters"))
+        self.assertEqual(report_length_request("写报告：最多280字并说明缺失依据。"),(280,"characters"))
+        self.assertEqual(report_length_request("Write a report in 80 words."),(80,"words"))
+        self.assertEqual(report_length_request("写详细报告。\n\n学生在拟定提纲时的补充要求：改为180字以内。"),(180,"characters"))
+        for task in ("写一篇800字以上的研究文章。", "不要短报告，我需要详细报告。",
+                     "比较课程材料。\n\n# 手册一\n附录要求每届学生提交短报告。"):
+            self.assertIsNone(report_length_request(task))
+        self.assertEqual(report_length('[证据](https://example.org/very-long-url)<ol><li>页二</li></ol>',"characters"),4)
     def test_late_calculation_survives_a_long_earlier_search_and_source_read(self):
         traces = [NS(tool_type="web_search",summary="search lead "*900,citation_id="search",tool_id="s",query="search"),
                   NS(tool_type="web_fetch",summary="source start "*900+"source end",citation_id="source",tool_id="f",query="read"),

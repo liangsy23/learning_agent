@@ -43,6 +43,9 @@ def execution_origin_allowed(db, owner, ref):
 
 
 def source_allowed(db, owner, engine, origin, agent, source_user, session):
+    # Private generation and scoring are never importable as learner chats.
+    if engine == "qwenpaw" and str(session or "").startswith(("alan-internal-", "assessment-scope-", "classroom-step-")):
+        return False
     # Shared native single-user runtimes do not make all histories public.
     owned = db.scalar(select(native_sessions.c.id).join(conversations,
         native_sessions.c.conversation_id == conversations.c.id).where(conversations.c.owner == owner,
@@ -69,6 +72,13 @@ def list_native_sources(user: Principal, db: Db, engine: str = Query(pattern=r"^
     return [{k: v for k, v in source.items() if k != "origin"} for source in native_sources(db, user.id, engine)]
 
 
+def import_title(title, engine):
+    cleaned = " ".join(str(title or "").split())
+    if engine == "qwenpaw" and cleaned.startswith(("你正在阿蓝", "你在阿蓝", "[当前伴学上下文")):
+        return "原程序对话"
+    return cleaned[:200] or "未命名对话"
+
+
 @router.get("/sessions")
 async def native_session_list(user: Principal, db: Db, engine: str = Query(pattern=r"^(qwenpaw|deeptutor)$"),
                               agent_id: str = Query(default="default", pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,120}$"), offset: int = Query(default=0, ge=0), source_id: UUID | None = None):
@@ -77,7 +87,7 @@ async def native_session_list(user: Principal, db: Db, engine: str = Query(patte
         response = await client.get("/api/chats" if engine == "qwenpaw" else "/api/sessions", params={"offset": offset, "limit": 100} if engine == "deeptutor" else {})
         response.raise_for_status()
         rows = response.json() if engine == "qwenpaw" else response.json().get("sessions", [])
-    return [{"id": r["id"], "engine": engine, "title": r.get("name") or r.get("title") or "未命名对话",
+    return [{"id": r["id"], "engine": engine, "title": import_title(r.get("name") or r.get("title"), engine),
              "state": r.get("status", ""), "updated": r.get("updated_at"), "source_user": r.get("user_id", "local")}
             for r in rows if source_allowed(db, user.id, engine, origin, agent_id, r.get("user_id", "local"), r.get("session_id", r["id"]))]
 
@@ -142,7 +152,7 @@ async def import_native(body: NativeImport, user: Principal, db: Db):
             raise HTTPException(404, "原生对话不存在")
         cid, ref_id = conversation.id, ref.id
     else:
-        conversation = create_conversation(db, user.id, body.id, title[:200])
+        conversation = create_conversation(db, user.id, body.id, import_title(title, body.engine))
         cid, ref_id = conversation.id, str(uuid4())
         # An import creates a dedicated conversation. It never silently replaces
         # another native executor already attached to a populated conversation.

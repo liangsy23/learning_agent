@@ -1,6 +1,8 @@
 from .reply_style import clean_reply
 import time
 from typing import Literal
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException
@@ -40,7 +42,9 @@ def get_settings(user: Principal, db: Db):
 def configure(body: Settings, user: Principal, db: Db):
     lock_owner(db, user.id)
     merged = _stored_settings_map(db, user.id)
-    merged.update(body.model_dump())
+    # Existing clients send the notification form without the separate rest
+    # period. Saving its daily hours must preserve a rest requested in chat.
+    merged.update(body.model_dump(exclude={"rest_until"}))
     _write_settings_map(db, user.id, merged)
     now = int(time.time())
     for kind in ("preview", "review"):
@@ -60,7 +64,7 @@ def configure(body: Settings, user: Principal, db: Db):
         .values(due=now)
     )
     db.commit()
-    return body
+    return settings(db, user.id)
 
 
 class GoalStep(BaseModel):
@@ -76,6 +80,7 @@ class NewGoal(BaseModel):
     due_label: str = Field(default="", max_length=60)
     remind_at: int | None = Field(default=None, ge=1)
     steps: list[str] = Field(default_factory=list, max_length=6)
+    repeat_days: int | None = Field(default=None, ge=1, le=365)
 
 
 class UpdateGoal(BaseModel):
@@ -97,21 +102,26 @@ def list_goals(user: Principal, db: Db):
 @router.post("/goals", status_code=201)
 def create_goal(body: NewGoal, user: Principal, db: Db):
     lock_owner(db, user.id)
-    store = _stored_settings_map(db, user.id)
+    goal = store_goal(db, user.id, body)
+    db.commit()
+    return goal
+
+
+def store_goal(db, owner, body: NewGoal, recommendation_id=None, key=None):
+    """The caller holds the owner lock and commits all linked state together."""
+    store = _stored_settings_map(db, owner)
     goals = list(store.get("goals") or [])
+    if key and (existing := next((g for g in goals if g["id"] == key), None)):
+        return existing
     if len(goals) >= 30:
         raise HTTPException(422, "跟进目标数量已达上限，请先清理已完成项")
     if not body.title.strip():
         raise HTTPException(422, "请输入要跟进的事情")
     if body.remind_at and body.remind_at <= int(time.time()):
         raise HTTPException(422, "请选择未来的提醒时间")
-    step_labels = [s.strip() for s in body.steps if s.strip()] or [
-        "回听课堂关键片段并核对课件",
-        "整理核心推导与易错点进学习笔记",
-        "完成 1 道自测练习检验掌握度",
-    ]
+    step_labels = [s.strip() for s in body.steps if s.strip()]
     goal = {
-        "id": str(uuid4()),
+        "id": key or str(uuid4()),
         "title": body.title.strip(),
         "course": body.course.strip(),
         "due_label": body.due_label.strip(),
@@ -121,9 +131,13 @@ def create_goal(body: NewGoal, user: Principal, db: Db):
         "completed": False,
         "steps": [{"label": s, "done": False} for s in step_labels[:6]],
     }
+    if body.repeat_days:
+        goal["repeat_days"] = body.repeat_days
+        goal["repeat_timezone"] = settings(db, owner).timezone
+    if recommendation_id:
+        goal["recommendation_id"] = recommendation_id
     store["goals"] = [goal, *goals]
-    _write_settings_map(db, user.id, store)
-    db.commit()
+    _write_settings_map(db, owner, store)
     return goal
 
 
@@ -176,6 +190,9 @@ def delete_goal(goal_id: UUID, user: Principal, db: Db):
         raise HTTPException(404, "跟进目标不存在")
     store["goals"] = after
     _write_settings_map(db, user.id, store)
+    from .followup_schema import recommendations
+    db.execute(update(recommendations).where(recommendations.c.owner == user.id,
+        recommendations.c.goal_id == key, recommendations.c.state == "scheduled").values(state="ignored"))
     db.commit()
 
 
@@ -311,7 +328,7 @@ def pending_reminders(user: Principal, db: Db):
     if not p.android or quiet_until(p,now)>now:
         return []
     return [{"id":g["id"],"edition":g["remind_at"],"kind":"reminder","course":g["title"],"body":g["title"],"expires":g["remind_at"]+7*86400,"acknowledged":bool(g.get("android_ack"))}
-        for g in _stored_settings_map(db,user.id).get("goals",[]) if g.get("remind_at") and g["remind_at"]<=now<g["remind_at"]+7*86400 and not g.get("paused") and not g.get("completed")]
+        for g in _stored_settings_map(db,user.id).get("goals",[]) if g.get("remind_at") and p.rest_until<=g["remind_at"]<=now<g["remind_at"]+7*86400 and not g.get("paused") and not g.get("completed")]
 
 class ReminderAck(BaseModel):
     edition: int
@@ -325,6 +342,19 @@ def acknowledge_reminder(goal_id: UUID, body: ReminderAck, user: Principal, db: 
         raise HTTPException(404,"事项不存在")
     if goal.get("remind_at")!=body.edition or body.edition>int(time.time()) or goal.get("paused") or goal.get("completed"):
         raise HTTPException(409,"提醒已变更")
-    goal["android_ack"]=int(time.time())
+    now = int(time.time())
+    if goal.get("repeat_days"):
+        zone = ZoneInfo(goal.get("repeat_timezone", settings(db, user.id).timezone))
+        due = datetime.fromtimestamp(body.edition, zone)
+        current = datetime.fromtimestamp(now, zone)
+        interval = goal["repeat_days"]
+        elapsed_days = (current.date() - due.date()).days
+        following = due + timedelta(days=max(1, elapsed_days // interval) * interval)
+        if following <= current:
+            following += timedelta(days=interval)
+        goal["remind_at"] = int(following.timestamp())
+        goal.pop("android_ack", None)
+    else:
+        goal["android_ack"]=now
     _write_settings_map(db,user.id,data)
     db.commit()

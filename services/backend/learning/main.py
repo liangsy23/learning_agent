@@ -19,11 +19,20 @@ from .reading_state import router as reading_router
 from .reading_state import tools as reminder_tools
 from .catalog import router as catalog_router
 from .advice_api import router as advice_router
+from .followup_api import router as followup_router
+from .study_suggestions import router as study_suggestions_router
+from .schedule_intents import router as schedule_intent_router
+from .assessment_scope import router as assessment_router
+from .planning_tools import router as planning_router
+from .exams import router as exams_router
+from .voice_input import router as voice_router
 from .assistant_api import router as assistant_router
 from .agent_api import router as agent_router
 from .agent_imports import router as agent_imports_router
 from .agent_current import router as agent_current_router
 from .agent_products import router as agent_products_router
+from .report_shares import router as report_shares_router
+from .library_search import router as library_search_router
 from .agent_schedules import router as agent_schedules_router
 from .agent_knowledge import router as agent_knowledge_router
 from .auth import Db, Principal, credential, digest, hasher
@@ -33,7 +42,7 @@ from .db import Asset, Binding, Session, User
 from .learning_tools import router as tools_router
 from .learning_tools import runtime_owner
 
-app = FastAPI(title="Learning Backend", version="0.7.0-dev.7")
+app = FastAPI(title="Learning Backend", version="0.7.0-dev.10")
 app.include_router(classroom_router)
 app.include_router(catalog_router)
 app.include_router(assistant_router)
@@ -41,9 +50,18 @@ app.include_router(agent_router)
 app.include_router(agent_imports_router)
 app.include_router(agent_current_router)
 app.include_router(agent_products_router)
+app.include_router(report_shares_router)
+app.include_router(library_search_router)
 app.include_router(agent_schedules_router)
 app.include_router(agent_knowledge_router)
 app.include_router(advice_router)
+app.include_router(assessment_router)
+app.include_router(followup_router)
+app.include_router(study_suggestions_router)
+app.include_router(schedule_intent_router)
+app.include_router(planning_router)
+app.include_router(exams_router)
+app.include_router(voice_router)
 app.include_router(tools_router)
 app.include_router(workspace.router)
 app.include_router(reading_router)
@@ -180,12 +198,12 @@ def asset_view(db, asset):
     )
 
 
-def completed_upload(db, candidate, declared_size):
+def completed_upload(db, candidate, declared_size, *, inferred_course=False):
     saved = db.get(Asset, candidate.id)
     if saved and (
         saved.owner != candidate.owner
         or saved.name != candidate.name
-        or saved.course_id != candidate.course_id
+        or (not inferred_course and saved.course_id != candidate.course_id)
         or saved.lesson_id != candidate.lesson_id
         or (declared_size is not None and saved.size != declared_size)
     ):
@@ -213,7 +231,7 @@ def files(user: Principal, db: Db):
     return [
         dict(row)
         for row in db.execute(
-            file_metadata(user.id).order_by(Asset.name, Asset.id)
+            file_metadata(user.id).where(Asset.internal_snapshot.is_(False)).order_by(Asset.name, Asset.id)
         ).mappings()
     ]
 
@@ -227,6 +245,7 @@ async def upload(
     course_id: UUID | None = None,
     lesson_id: UUID | None = None,
     upload_id: UUID | None = None,
+    suggest_course: bool = False,
 ):
     if any(ord(c) < 32 or c in "/\\" for c in name) or not name.strip():
         raise HTTPException(422, "文件名无效")
@@ -235,6 +254,17 @@ async def upload(
     if declared_size is not None and declared_size > limit:
         raise HTTPException(413, "文件上限为 64 MiB")
     course, lesson = file_assignment(db, user.id, course_id, lesson_id)
+    inferred_course = suggest_course and not course
+    if inferred_course:
+        from .agent_knowledge import search_key
+        filename = search_key(Path(name).stem)
+        candidates = [(len(key), row.id) for row in db.execute(select(courses.c.id, courses.c.name).where(
+            courses.c.owner == user.id)) if len(key := search_key(row.name)) >= 3 and key in filename]
+        if candidates:
+            longest = max(length for length, course_key in candidates)
+            choices = [course_key for length, course_key in candidates if length == longest]
+            if len(choices) == 1:
+                course = choices[0]
     asset = Asset(
         id=str(upload_id or uuid4()),
         owner=user.id,
@@ -244,7 +274,7 @@ async def upload(
         lesson_id=lesson,
     )
     if upload_id:
-        saved = completed_upload(db, asset, declared_size)
+        saved = completed_upload(db, asset, declared_size, inferred_course=inferred_course)
         if saved:
             return asset_view(db, saved)
     staged = store / f".upload-{uuid4().hex}.part"
@@ -264,11 +294,13 @@ async def upload(
             db.flush()
         except IntegrityError:
             db.rollback()
-            saved = completed_upload(db, asset, declared_size) if upload_id else None
+            saved = completed_upload(db, asset, declared_size, inferred_course=inferred_course) if upload_id else None
             if saved:
                 return asset_view(db, saved)
             raise
         staged.replace(store / asset.id)
+        from .agent_knowledge import automatic_index
+        automatic_index(db, asset)
         db.commit()
     finally:
         staged.unlink(missing_ok=True)
@@ -292,6 +324,8 @@ def assign_file(asset_id: UUID, body: FileAssignment, user: Principal, db: Db):
     asset.course_id, asset.lesson_id = file_assignment(
         db, user.id, body.course_id, body.lesson_id
     )
+    from .agent_knowledge import automatic_index
+    automatic_index(db, asset)
     db.commit()
     return asset_view(db, asset)
 
@@ -314,9 +348,8 @@ def image_file(asset_id: UUID, user: Principal, db: Db):
     if not asset:
         raise HTTPException(404, "文件不存在")
     path = store / asset.id
-    with path.open("rb") as file:
-        head = file.read(12)
-    mime = "image/png" if head.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg" if head.startswith(b"\xff\xd8\xff") else "image/webp" if head[:4] == b"RIFF" and head[8:12] == b"WEBP" else None
+    from .photo_text import photo_mime
+    mime = photo_mime(path)
     if not mime:
         raise HTTPException(415, "不支持的图片格式")
     return FileResponse(path, media_type=mime)

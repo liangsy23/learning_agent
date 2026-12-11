@@ -46,10 +46,13 @@ def test_note_history_conflict_restore_and_course_deletion(client, accounts):
     if not origin:
         pytest.skip('requires the isolated document service')
     names, password = accounts
+    second_origin = os.environ.get('DESKTOP_TEST_UPSTREAM_B')
+    if second_origin:
+        assert origin.rstrip('/') != second_origin.rstrip('/'), 'Use independent native workspaces'
     with sessions.begin() as db:
-        for name in names:
+        for index, name in enumerate(names):
             owner = db.scalar(select(User.id).where(User.name == name))
-            endpoint = origin + '/' + uuid4().hex
+            endpoint = (origin, second_origin)[index] if second_origin else origin + '/' + uuid4().hex
             db.add(Binding(owner=owner, qwenpaw=endpoint, deeptutor=endpoint,
                            tool_digest=digest(uuid4().hex)))
     login(client, names, password)

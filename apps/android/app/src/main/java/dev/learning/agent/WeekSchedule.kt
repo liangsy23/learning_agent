@@ -57,7 +57,7 @@ internal fun WeekSchedule(
             TextButton(onClick = { deleteTarget = row }, enabled = !deleting) { Text("删除 · ${row.optString("course")}") }
         } } }, confirmButton = { TextButton(onClick = { manageOpen = false }) { Text("关闭") } })
     deleteTarget?.let { row -> AlertDialog(onDismissRequest = { if (!deleting) deleteTarget = null }, title = { Text("删除《${row.optString("course")}》？") },
-        text = { Text("删除全部课次、课堂录音和相关提醒。已上传的课件和保存的笔记会保留。") },
+        text = { Text("删除全部课次、课堂录音和相关提醒。错题预约会取消，练习对话移入归档。课件和笔记会保留。") },
         confirmButton = { TextButton(enabled = !deleting, onClick = { scope.launch {
             deleting = true
             try { client.apiCall("classroom/courses/${row.getString("course_id")}", "DELETE"); deleteTarget = null; deleteStatus = "课程已删除"; client.syncClasses() }

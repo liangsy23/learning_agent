@@ -34,6 +34,7 @@ TOOL_LABELS = {
     "learning_notes": ("正在读取你的学习笔记", "已读取学习笔记"),
     "learning_material_page": ("正在翻阅课程课件原页", "已翻阅课程课件对应页"),
     "learning_edit_note": ("正在协同更新你的学习笔记", "已协同更新学习笔记"),
+    "learning_create_note": ("正在保存笔记", "已保存笔记"),
     "learning_annotate_page": ("正在为你写入课件批注", "已写入课件本页批注"),
     "memory_search": ("正在回忆你的学习偏好与习惯", "已结合你的个人学习记忆"),
 }
@@ -42,6 +43,7 @@ STUDY_TOOLS = {
     "learning_notes",
     "learning_material_page",
     "learning_edit_note",
+    "learning_create_note",
     "learning_annotate_page",
     "memory_search",
     "learning_lessons",
@@ -49,6 +51,7 @@ STUDY_TOOLS = {
     "learning_questions",
     "foundation_probe",
     "learning_set_reminder",
+    "learning_plan", "learning_reschedule", "learning_rest",
 }
 
 
@@ -135,11 +138,11 @@ def parse_memory_markdown(text: str) -> dict[str, str]:
         stripped = line.strip()
         if stripped.startswith("#"):
             heading = stripped.lstrip("#").strip()
-            if "节奏" in heading or "习惯" in heading or "时间" in heading:
-                current = "rhythm"
-                continue
             if "目标" in heading or "补充" in heading or "关注" in heading:
                 current = "notes"
+                continue
+            if "节奏" in heading or "习惯" in heading or "时间" in heading:
+                current = "rhythm"
                 continue
             if "偏好" in heading or "讲解" in heading or "风格" in heading:
                 current = "style"
@@ -156,7 +159,7 @@ def compose_memory_markdown(profile: MemoryProfile) -> str:
         blocks.append("## 学习节奏\n" + profile.rhythm.strip())
     if profile.notes.strip():
         blocks.append("## 补充习惯与目标\n" + profile.notes.strip())
-    return ("\n\n".join(blocks))[:1200]
+    return "\n\n".join(blocks)
 
 
 def _save_memory_mirror(db, owner: str, text: str, *, only_if_absent=False):
@@ -185,6 +188,10 @@ def _save_memory_mirror(db, owner: str, text: str, *, only_if_absent=False):
 
 @router.get("/preference")
 async def preference(user: Principal, db: Db):
+    from .agent_memory import saved_profile
+    current = saved_profile(db, user.id)
+    if current is not None:
+        return {"text": current}
     async with httpx.AsyncClient(
         headers={"X-Agent-Id": "default"}, trust_env=False, timeout=20
     ) as client:
@@ -312,8 +319,23 @@ async def get_memory(user: Principal, db: Db):
     }
 
 
+@router.patch("/memory")
+async def patch_memory(body: MemoryProfile, user: Principal, db: Db):
+    from .advice_policy import lock_owner
+    from .agent_memory import saved_profile
+
+    if saved_profile(db, user.id) is None:
+        await get_memory(user, db)
+    lock_owner(db, user.id)
+    existing = parse_memory_markdown(saved_profile(db, user.id) or "")
+    return await update_memory(MemoryProfile(**(existing | body.model_dump(exclude_unset=True))), user, db)
+
+
 @router.put("/memory")
 async def update_memory(body: MemoryProfile, user: Principal, db: Db):
+    from .advice_policy import lock_owner
+
+    lock_owner(db, user.id)
     text = compose_memory_markdown(body)
     bound = db.get(Binding, user.id)
     synced = False
@@ -351,7 +373,7 @@ def extract_turn_artifacts(message):
             payload = json.loads(data.get("output") or "{}")
         except (ValueError, TypeError):
             continue
-        if name == "learning_edit_note" and isinstance(payload.get("note"), dict):
+        if name in ("learning_create_note", "learning_edit_note") and isinstance(payload.get("note"), dict):
             note = payload["note"]
             content = str(note.get("content") or "")
             lines = [ln.strip() for ln in content.splitlines() if ln.strip()]
@@ -600,9 +622,8 @@ async def visible_reply_frames(lines):
                 if isinstance(text, str):
                     buffers[key] = buffers.get(key, "") + text if event.get("delta") else text
                     # History-only markers can arrive across token boundaries.
-                    visible = re.sub(r"(?m)(?:^|\n)[ \t]*(?:<!--\s*)?[⟦〚][\s\S]*$", "", buffers[key])
-                    visible = re.sub(r"\[来源:[^\]]*(?:\]|$)|【出处[^】]*(?:】|$)", "", visible)
-                    visible = clean_reply(visible)
+                    visible = re.sub(r"\[来源:[^\]]*(?:\]|$)|【出处[^】]*(?:】|$)", "", buffers[key])
+                    visible = clean_reply(visible, streaming=True)
                     if visible != displayed:
                         if visible.startswith(displayed):
                             yield frame("delta", text=visible[len(displayed):])
@@ -625,6 +646,18 @@ async def visible_reply_frames(lines):
 @router.post("/chat")
 async def chat(body: Question, user: Principal, db: Db):
     url = runtime(user, db)
+    from .assessment_scope import receive, review
+    rule = receive(db, user.id, body.text)
+    held, ended = None, False
+    if rule:
+        held, ended = await anyio.to_thread.run_sync(review, db, user.id, body.text, rule)
+        db.commit()
+    if held:
+        return StreamingResponse(iter([frame("delta", text=held), frame("done", message={
+            "role":"assistant", "text":held, "sources":[]})]), media_type="application/x-ndjson")
+    contextual_input = format_contextual_input(body)
+    if ended:
+        contextual_input = "学生明确已交卷，可以正常复盘原题。\n" + contextual_input
     payload = {
         "user_id": user.id,
         "session_id": session_id(user.id),
@@ -633,7 +666,7 @@ async def chat(body: Question, user: Principal, db: Db):
             {
                 "role": "user",
                 "type": "message",
-                "content": [{"type": "text", "text": "[当前伴学上下文: 当前时间=" + datetime.now(ZoneInfo("Asia/Shanghai")).isoformat(timespec="seconds") + "]\n" + format_contextual_input(body)}],
+                "content": [{"type": "text", "text": "[当前伴学上下文: 当前时间=" + datetime.now(ZoneInfo("Asia/Shanghai")).isoformat(timespec="seconds") + "]\n" + contextual_input}],
             }
         ],
     }

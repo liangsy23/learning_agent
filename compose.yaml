@@ -21,6 +21,8 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       DEEPTUTOR_BRIDGE_KEY: ${DEEPTUTOR_BRIDGE_KEY:-}
       LEARNING_SHARED_MEMORY: ${LEARNING_SHARED_MEMORY:-false}
+      SPEECH_API_KEY: ${SPEECH_API_KEY:-}
+      SPEECH_RESOURCE_ID: ${SPEECH_RESOURCE_ID:-}
     depends_on:
       db: {condition: service_healthy}
     volumes: [files:/files]

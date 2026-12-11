@@ -7,7 +7,9 @@ import httpx
 cfg=json.loads(Path(os.environ['ALAN_PARITY_CREDENTIALS']).read_text(encoding='utf8'))
 native_origin=os.environ['QP_ORIGIN'];container=os.environ['ALAN_QA_WORKER_CONTAINER']
 assert all(urlparse(x).hostname in ('127.0.0.1','localhost') for x in (cfg['origin'],native_origin))
-assert container.startswith('alan-parity-app-') and container.endswith('agent-worker-1')
+week_lab = (container == 'alan-week-sj-worker-1' and urlparse(cfg['origin']).port == 18012
+            and urlparse(native_origin).port == 18903)
+assert week_lab or (container.startswith('alan-parity-app-') and container.endswith('agent-worker-1'))
 out=Path(os.getenv('PARITY_OUT','.local/upstream-parity'));out.mkdir(parents=True,exist_ok=True)
 report={'case':'agent-native-cancel-recovery','checks':[],'semanticReview':'pending','frontendReview':'pending'}
 def checked(response):response.raise_for_status();return response.json()
@@ -15,7 +17,8 @@ def check(name,ok):report['checks'].append({'name':name,'passed':bool(ok)});asse
 def process_snapshot(marker):
  native_container=os.environ.get('ALAN_QA_NATIVE_CONTAINER')
  if not native_container:return None
- assert native_container.startswith('alan-parity-app-') and native_container.endswith('qwenpaw-1')
+ assert (week_lab and native_container == 'alan-sj-b3-qwenpaw') or (
+     not week_lab and native_container.startswith('alan-parity-app-') and native_container.endswith('qwenpaw-1'))
  code='''import psutil,os,json
 needle=%s
 seen={}

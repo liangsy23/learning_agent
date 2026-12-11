@@ -35,11 +35,28 @@
 .assistant .agent-visual-dialog header{display:flex;align-items:center;gap:20px;padding:12px 18px;border-bottom:1px solid #e8ebef;flex-shrink:0}
 .assistant .agent-visual-dialog header strong{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .assistant .agent-visual-dialog iframe{width:100%;flex:1;min-height:0;border:0;background:#fff}
+.report-shares{display:grid;gap:10px;padding:12px 18px;border-bottom:1px solid #e8ebef;max-height:40dvh;overflow:auto}
+.report-shares form,.report-recipient,.shared-report header{display:flex;align-items:center;gap:12px}
+.report-shares label{display:grid;gap:5px;flex:1;font-size:.9rem}
+.report-shares input,.report-shares select{width:100%;min-width:0;border:1px solid #cbd1db;border-radius:6px;padding:7px}
+.report-recipient span,.shared-report header strong{flex:1}
+.shared-report{display:flex;flex-direction:column;height:100dvh;background:#fff}
+.shared-report header,.shared-report>p{padding:14px 20px}
+.shared-report header{border-bottom:1px solid #e8ebef}.shared-report iframe{width:100%;flex:1;min-height:0;border:0}
 .assistant .agent-visual-dialog header button{min-height:40px;flex-shrink:0}
 .assistant .agent-visual a{font-size:.82rem;display:inline-flex;min-height:40px;align-items:center}
 .assistant .agent-research-plan input{width:100%;box-sizing:border-box}
 .assistant .agent-file{display:flex;gap:16px;align-items:center;padding:12px 0;font-size:14px}
 .assistant .agent-file button{min-width:0;overflow-wrap:anywhere;text-align:left;color:var(--calm-blue,#2864d7)}
+.assistant .agent-file img{display:block;max-width:min(220px,100%);max-height:180px;border-radius:10px;margin-bottom:6px;object-fit:contain}
+.assistant .agent-file img[hidden]{display:none}
+.assistant .agent-attachment-list{display:flex;flex-wrap:wrap;gap:6px;padding:0 8px 8px}
+.assistant .agent-attachment{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;border-radius:12px;background:#eef2f6;padding:3px 8px;font-size:13px}
+.assistant .agent-attachment span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.assistant .agent-attachment small{color:#535e6b}
+.assistant .agent-attachment button{flex-shrink:0;min-width:26px;min-height:28px;color:var(--calm-blue,#2864d7)}
+.assistant .agent-attach-button{align-self:flex-end;color:#586374;width:36px;height:40px;flex-shrink:0}
+.assistant .agent-attach-button svg{width:20px;height:20px}
 .assistant .agent-file a{flex-shrink:0;font-size:13px;color:#687386}
 .assistant .agent-result-label{display:block;margin-top:12px;color:#858b95;font-size:12px}
 .assistant .agent-knowledge-list{max-height:46dvh;overflow:auto;margin-block:12px}
@@ -59,3 +76,16 @@
 .calm-app .agent-tasks form label{display:grid;gap:8px;margin:18px 0;font-size:14px}
 .calm-app .agent-tasks form input,.calm-app .agent-tasks form textarea{width:100%;box-sizing:border-box;border:1px solid #e4e7ed;border-radius:10px;padding:12px;font:inherit}
 .calm-app .agent-tasks .agent-card-submit{background:#2864d7;color:white;border-radius:18px;min-height:44px;padding:10px 18px}
+
+.speech-practice { display:grid; gap:8px; }
+.speech-practice textarea { display:block; width:100%; margin-top:8px; padding:10px; font:inherit; }
+
+.assessment-banner{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:4px 14px;background:#fff5e6;color:#805018;font-size:13px}
+.assessment-banner button{margin-right:0}
+.assistant-head h1{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.chat-search-results{display:grid;max-height:28dvh;overflow:auto;padding:8px 16px;border-bottom:1px solid var(--line);gap:6px}
+.chat-search-results>button{padding:6px 4px;text-align:left;font-size:13px;border-bottom:1px solid var(--line)}
+.chat-search-match{outline:2px solid #9ab8f8;outline-offset:3px}
+
+.chat-inline-actions{display:flex;align-items:center;gap:12px}

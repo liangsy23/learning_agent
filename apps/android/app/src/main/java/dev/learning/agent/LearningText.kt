@@ -41,7 +41,7 @@ private val formulaSymbols = mapOf(
 private fun formulaText(value: String): String =
     formulaNames.replace(value) { formulaSymbols[it.value.drop(1)] ?: it.value }
 
-private fun inlineText(value: String): AnnotatedString = buildAnnotatedString {
+internal fun inlineText(value: String): AnnotatedString = buildAnnotatedString {
     var start = 0
     for (match in inline.findAll(value)) {
         append(value.substring(start, match.range.first))

@@ -9,11 +9,13 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select, update
 
+from .agent_native import verified_grade_event
 from .agent_schema import ACTIVE_STATES, TERMINAL_STATES, commands, conversations, events, messages, runs
 from .agent_store import (add_event, append_message, conversation_view, create_conversation,
     enqueue, fingerprint_for, now_ms, owned_conversation, owned_run, run_view)
 from .auth import Db, Principal
 from .db import sessions
+from .reply_style import clean_scroll_headline
 from .workspace import Source, asset_for
 from .classroom_schema import courses, recordings
 from .workspace_schema import notes
@@ -61,6 +63,7 @@ class TurnInput(Input):
     capability: Capability = "chat"
     source: Source | None = None
     note_id: UUID | None = None
+    attachment_ids: list[UUID] = Field(default_factory=list, max_length=5)
     material_scope: Literal["page", "material"] = "page"
     config: dict = Field(default_factory=dict)
     knowledge_bases: list[str] = Field(default_factory=list, max_length=50)
@@ -100,8 +103,33 @@ def new_conversation(body: ConversationInput, user: Principal, db: Db):
 
 
 @router.get("/conversations/{key}")
-def get_conversation(key: UUID, user: Principal, db: Db):
-    return conversation_view(db, user.id, key)
+def get_conversation(key: UUID, user: Principal, db: Db, limit: int | None = Query(default=None, ge=1, le=200),
+                     before: int | None = Query(default=None, ge=1)):
+    return conversation_view(db, user.id, key, limit or (50 if before else None), before)
+
+
+@router.get("/conversations/{key}/search")
+def find_messages(key: UUID, user: Principal, db: Db, q: str = Query(min_length=1, max_length=200)):
+    current = owned_conversation(db, user.id, key)
+    if not q.strip():
+        return []
+    return [dict(row) for row in db.execute(select(messages.c.ordinal, messages.c.id, messages.c.role,
+        messages.c.text).where(messages.c.conversation_id == current.id,
+            messages.c.text.icontains(q.strip(), autoescape=True)
+        ).order_by(messages.c.ordinal.desc()).limit(50)).mappings()]
+
+
+@router.get("/conversations/{key}/messages/{message_id}/context")
+def message_context(key: UUID, message_id: UUID, user: Principal, db: Db):
+    current = owned_conversation(db, user.id, key)
+    ordinal = db.scalar(select(messages.c.ordinal).where(
+        messages.c.conversation_id == current.id, messages.c.id == str(message_id)))
+    if ordinal is None:
+        raise HTTPException(404, "找不到这条消息")
+    earlier = list(db.scalars(select(messages.c.ordinal).where(
+        messages.c.conversation_id == current.id, messages.c.ordinal < ordinal
+    ).order_by(messages.c.ordinal.desc()).limit(20)))
+    return conversation_view(db, user.id, key, 45, at=earlier[-1] if earlier else ordinal)
 
 
 @router.patch("/conversations/{key}")
@@ -119,32 +147,84 @@ def edit_conversation(key: UUID, body: ConversationEdit, user: Principal, db: Db
 @router.post("/conversations/{key}/turns", status_code=202)
 def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
     owned_conversation(db, user.id, key, lock=True)
-    fingerprint = fingerprint_for(key, body.model_dump(mode="json", exclude={"id"}))
+    request = body.model_dump(mode="json", exclude={"id"})
+    if not body.attachment_ids:
+        request.pop("attachment_ids")
+    fingerprint = fingerprint_for(key, request)
     if db.scalar(select(runs.c.id).where(runs.c.id == str(body.id))):
         prior = owned_run(db, user.id, body.id)
         if prior.fingerprint != fingerprint:
             raise HTTPException(409, "该提交标识已用于另一条请求")
         return run_view(prior)
+    if body.capability == "chat" and body.engine == "qwenpaw" and (body.config.get("auto_route") is True):
+        from .learning_intent import explicit_capability
+        requested = explicit_capability(body.text)
+        if requested:
+            body = body.model_copy(update={"engine": "deeptutor", "capability": requested})
     if body.engine == "qwenpaw" and body.capability != "chat":
         raise HTTPException(422, "请选择对应的学习能力")
     if body.knowledge_bases:
         raise HTTPException(422, "请使用本人资料建立的知识库；原生知识库映射尚未开放")
-    from .agent_knowledge import selected_collections
-    collections = selected_collections(db, user.id, [str(k) for k in body.knowledge_ids])
+    from .agent_knowledge import mentioned_course, selected_collections
+    knowledge_ids = [str(k) for k in body.knowledge_ids]
+    source, material_scope, note_id = body.source, body.material_scope, body.note_id
     defaults = {"mode": "report", "depth": "standard"} if body.capability == "deep_research" else {"render_mode": "html"} if body.capability == "visualize" else {}
     config = {**defaults, **body.config}
-    payload = {"config": config, "knowledge_bases": [r.native_id or r.native_name for r in collections],
-               "knowledge_ids": [r.id for r in collections], "knowledge_titles": [r.title for r in collections], "language": "zh"}
+    config.pop("auto_route", None)
+    payload = {"config": config, "language": "zh"}
+    if body.attachment_ids:
+        from .chat_attachments import attachment_metadata
+        payload["attachments"] = attachment_metadata(db, user.id, body.attachment_ids)
+    if config.pop("speaking_practice", False) is True and body.capability == "chat":
+        payload["speaking_practice"] = True
     if body.capability == "deep_research":
         payload["tools"] = ["web_search", "web_fetch"]
     if body.research_from:
         if body.engine != "deeptutor" or body.capability != "deep_research" or not config.get("confirmed_outline"):
             raise HTTPException(422, "请确认这次研究的范围")
-        source = db.execute(select(messages).where(messages.c.id == str(body.research_from), messages.c.conversation_id == str(key))).mappings().first()
-        outline = next((p["research_outline"] for p in (source.data.get("products", []) if source else []) if p.get("research_outline")), None)
+        outline_message = db.execute(select(messages).where(messages.c.id == str(body.research_from),
+            messages.c.conversation_id == str(key), messages.c.role == "assistant")).mappings().first()
+        outline = next((p["research_outline"] for p in (outline_message.data.get("products", []) if outline_message else []) if p.get("research_outline")), None)
         if not outline:
             raise HTTPException(404, "研究提纲不存在")
-        payload.update(research_topic=outline["topic"], research_from=str(body.research_from))
+        # The outline topic is a model summary. Keep the original request and
+        # its materials even when confirmation happens on another device.
+        initial = db.execute(select(runs.c.text, runs.c.payload).where(runs.c.id == outline_message.run_id,
+            runs.c.owner == user.id, runs.c.conversation_id == str(key), runs.c.capability == "deep_research")).first()
+        topic = outline["topic"]
+        if initial:
+            topic = initial.text
+            for reply in db.scalars(select(commands.c.data).where(commands.c.run_id == outline_message.run_id,
+                    commands.c.kind == "reply", commands.c.state == "accepted").order_by(commands.c.created, commands.c.id)):
+                detail = reply.get("text") or json.dumps(reply.get("answers", []), ensure_ascii=False)
+                if detail:
+                    topic += "\n\n学生在拟定提纲时的补充要求：\n" + detail
+            original = initial.payload
+            if original.get("attachments") and not body.attachment_ids:
+                from .chat_attachments import attachment_metadata
+                payload["attachments"] = attachment_metadata(db, user.id, [item["id"] for item in original["attachments"]])
+            if original.get("source"):
+                source = Source.model_validate(original["source"])
+                material_scope = original.get("material_scope", "page")
+            if original.get("note_id"):
+                note_id = original["note_id"]
+            if original.get("knowledge_ids"):
+                knowledge_ids = original["knowledge_ids"]
+        payload.update(research_topic=topic, research_from=str(body.research_from))
+    if not (source and source.course_id) and (course_hint := mentioned_course(db, user.id, body.text)):
+        payload["course_hint"] = course_hint
+    if not knowledge_ids and not note_id and not payload.get("attachments") and not body.config.get("speaking_practice"):
+        from .agent_knowledge import automatic_index, automatic_sources
+        candidates, clarification = automatic_sources(db, user.id, body.text, source)
+        indexes = [index_key for asset in candidates if (index_key := automatic_index(db, asset, prioritize=True))]
+        if indexes:
+            payload["auto_knowledge_ids"] = indexes
+            payload["auto_file_ids"] = [asset.id for asset in candidates]
+        if clarification:
+            payload["material_clarification"] = clarification
+    collections = selected_collections(db, user.id, knowledge_ids)
+    payload.update(knowledge_bases=[r.native_id or r.native_name for r in collections],
+                   knowledge_ids=[r.id for r in collections], knowledge_titles=[r.title for r in collections])
     if body.mastery_answer or body.mastery_skip:
         if body.engine != "deeptutor" or body.capability != "mastery_path" or (body.mastery_answer and body.mastery_skip):
             raise HTTPException(422, "请通过对应题卡作答或跳过")
@@ -159,20 +239,40 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
             if not set(body.mastery_answer.answers).issubset(children):
                 raise HTTPException(422, "作答包含其他题目的标识")
         payload["mastery_answer" if body.mastery_answer else "mastery_skip"] = card.model_dump(exclude_none=True)
-    if body.note_id:
-        if not db.scalar(select(notes.c.id).where(notes.c.id == str(body.note_id), notes.c.owner == user.id)):
+        # Grade against the issuing card's source even if another course is now
+        # open beside the conversation, or the second device has no selection.
+        from .followup_evidence import question_origin
+        _, inherited = question_origin(db, {"id": str(body.id), "owner": user.id,
+            "conversation_id": str(key)}, card.question_id)
+        if inherited:
+            source = Source.model_validate(inherited)
+    if note_id:
+        if not db.scalar(select(notes.c.id).where(notes.c.id == str(note_id), notes.c.owner == user.id)):
             raise HTTPException(404, "笔记不存在")
-        payload["note_id"] = str(body.note_id)
-    if body.source:
+        payload["note_id"] = str(note_id)
+    if source:
         # Authorize local IDs now; expensive import/reading happens in the
         # durable worker, so acknowledgement never waits for the model.
-        source = body.source
         if source.asset_id:
             asset_for(db, user.id, source.asset_id)
         for key_value, table, label in ((source.course_id, courses, "课程"), (source.recording_id, recordings, "课堂记录")):
             if key_value and not db.scalar(select(table.c.id).where(table.c.id == str(key_value), table.c.owner == user.id)):
                 raise HTTPException(404, label + "不存在")
-        payload.update(source=source.model_dump(mode="json"), material_scope=body.material_scope)
+        payload.update(source=source.model_dump(mode="json"), material_scope=material_scope)
+    if body.capability == "chat" and not source and not body.note_id:
+        from .planning_tools import stated_rest_days, store_rest
+        from .agent_memory import requests_saved_profile, requests_profile_change, saved_profile
+        if requests_profile_change(body.text):
+            payload["profile_edit"] = True
+        if payload.get("profile_edit") or (requests_saved_profile(body.text) and saved_profile(db,user.id) is not None):
+            payload["current_profile_requested"] = True
+        days = stated_rest_days(body.text)
+        if days is not None:
+            payload["rest_receipt"] = store_rest(db, user.id, days)
+    from .assessment_scope import receive
+    rule = receive(db, user.id, body.text, source.course_id if source else None)
+    if rule:
+        payload["assessment_rule"] = rule
     row, _ = enqueue(db, user.id, key, body.id, body.text, body.engine, body.capability, payload, fingerprint)
     result = run_view(row)
     db.commit()
@@ -247,10 +347,19 @@ async def watch_run(key: UUID, request: Request, user: Principal, db: Db, after:
                 row = owned_run(current, owner, key)
                 batch = current.execute(select(events).where(events.c.run_id == str(key), events.c.id > cursor)
                     .order_by(events.c.id).limit(200)).mappings().all()
+                from .agent_files import hidden_snapshot_ids, visible_files
+                hidden = hidden_snapshot_ids(current, owner) if any(e.data.get("files") for e in batch) else set()
                 view = run_view(row)
             for event in batch:
                 cursor = event.id
-                yield json.dumps({"id": cursor, "event": event.kind, "data": event.data}, ensure_ascii=False) + "\n"
+                data = verified_grade_event(event.data, row.payload.get("mastery_answer")) if event.kind in ("product", "tool", "result") else event.data
+                if event.kind == "files":
+                    data = visible_files(data, hidden)
+                if event.kind in ("answer", "result"):
+                    field = "text" if event.kind == "answer" else "response"
+                    if isinstance(data.get(field), str):
+                        data = {**data, field: clean_scroll_headline(data[field], streaming=event.kind == "answer")}
+                yield json.dumps({"id": cursor, "event": event.kind, "data": data}, ensure_ascii=False) + "\n"
             if len(batch) == 200:
                 continue
             if not follow or view["state"] in TERMINAL_STATES:

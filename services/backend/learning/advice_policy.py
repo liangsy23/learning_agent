@@ -16,6 +16,7 @@ class Settings(BaseModel):
     quiet_from: int = Field(default=22, ge=0, le=23)
     quiet_to: int = Field(default=8, ge=0, le=23)
     daily_limit: int = Field(default=2, ge=1, le=10)
+    rest_until: int = Field(default=0, ge=0)
 
     @field_validator("timezone")
     @classmethod
@@ -37,6 +38,7 @@ def lock_owner(db, owner):
 
 
 def quiet_until(p, now):
+    now = max(now, p.rest_until)
     zone = ZoneInfo(p.timezone)
     local = datetime.fromtimestamp(now, zone)
     start, end = p.quiet_from, p.quiet_to

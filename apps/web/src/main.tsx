@@ -1,5 +1,5 @@
 import { Brand } from "./Brand";
-import { CalmApp } from "./CalmApp";
+import { SharedReport } from "./ReportSharing";
 import { DesktopApp } from "./DesktopApp";
 import { CourseFiles, type FileScope } from "./CourseFiles";
 import { StudyWorkspace, type StudySource } from "./StudyWorkspace";
@@ -230,9 +230,7 @@ export function AssetLibraryDrawer({
 }
 
 function SignedIn({ user, leave }: { user: User; leave: () => void }) {
-  const [desktop,setDesktop]=useState(()=>matchMedia('(min-width: 900px)').matches);
-  useEffect(()=>{const media=matchMedia('(min-width: 900px)');const change=()=>setDesktop(media.matches);media.addEventListener('change',change);return()=>media.removeEventListener('change',change)},[]);
-  return desktop?<DesktopApp user={user} request={request} leave={leave}/>:<CalmApp user={user} request={request} leave={leave}/>;
+  return <DesktopApp user={user} request={request} leave={leave}/>;
 }
 
 function LegacySignedIn({ user, leave }: { user: User; leave: () => void }) {
@@ -573,8 +571,8 @@ function LegacySignedIn({ user, leave }: { user: User; leave: () => void }) {
             activeContext={screen === "workspace" ? activeContext : null}
             onClearContext={() => setActiveContext(null)}
             externalPrompt={externalPrompt}
-            onUploadFile={upload}
-            uploadingFile={uploading}
+
+
             onOpenMemory={() => setMemoryOpen(true)}
             onWorkspaceMutated={(receipts) => {
               setLastReceipts(receipts);
@@ -720,7 +718,11 @@ function Workspace() {
     }
   }
 
-  if (user) return <SignedIn key={user.id} user={user} leave={() => setUser(null)} />;
+  if (user) {
+    const grant=new URLSearchParams(location.search).get('sharedReport');
+    if(grant)return <SharedReport key={user.id+grant} grant={grant}/>;
+    return <SignedIn key={user.id} user={user} leave={() => setUser(null)} />;
+  }
   return (
     <main className="login-screen">
       <section className="login">

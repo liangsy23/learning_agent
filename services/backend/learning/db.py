@@ -35,6 +35,7 @@ class Asset(Base):
     owner: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
     name: Mapped[str] = mapped_column(String(240))
     size: Mapped[int]
+    internal_snapshot: Mapped[bool] = mapped_column(default=False, server_default=false())
     course_id: Mapped[str | None] = mapped_column(
         ForeignKey("courses.id", name="fk_assets_course", ondelete="SET NULL")
     )

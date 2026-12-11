@@ -64,6 +64,9 @@ internal fun Classes.postAdvice(rows: JSONArray, subject: String): List<Pair<Str
                     Intent(context, MainActivity::class.java)
                         .setAction(ADVICE_CHANNEL)
                         .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                if (row.getString("kind") == "reminder") {
+                    intent.data = android.net.Uri.fromParts("alan-reminder", id, null)
+                }
                 val pi =
                     PendingIntent.getActivity(context, 81, intent, PendingIntent.FLAG_IMMUTABLE)
                 manager.notify(
@@ -147,7 +150,7 @@ fun AdviceInbox(
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(goal.optString("title"), style = MaterialTheme.typography.titleSmall)
-                                Text("已完成 $doneCount/${steps.length()} 步", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (steps.length() > 0) Text("已完成 $doneCount/${steps.length()} 步", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 for (i in 0 until steps.length()) {

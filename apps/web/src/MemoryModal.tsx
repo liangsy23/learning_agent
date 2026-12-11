@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import type { StudySource } from "./StudyWorkspace";
 import { formatPaddedClock } from "./RichContent";
 
@@ -79,20 +79,32 @@ export function MemoryModal({
 
   if (!open) return null;
 
-  async function save(e?: FormEvent) {
-    e?.preventDefault();
+  function mayClose() {
+    const changed = data && (style !== data.style || rhythm !== data.rhythm || notes !== data.notes);
+    return !saving && (!changed || window.confirm("放弃尚未保存的修改？"));
+  }
+
+  function close() {
+    if (mayClose()) onClose();
+  }
+
+  async function save(field: "style" | "rhythm" | "notes") {
+    if (saving) return;
     setSaving(true);
     setError("");
     setStatus("");
     try {
       const res = await request("assistant/memory", {
-        method: "PUT",
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ style, rhythm, notes }),
+        body: JSON.stringify({ [field]: { style, rhythm, notes }[field] }),
       });
       setData((prev) => (prev ? { ...prev, ...res } : prev));
+      setStyle(res.style);
+      setRhythm(res.rhythm);
+      setNotes(res.notes);
       setEditing(null);
-      setStatus("学习记忆档案已更新");
+      setStatus("已保存");
     } catch (err) {
       setError(err instanceof Error ? err.message : "保存失败，请重试");
     } finally {
@@ -101,7 +113,7 @@ export function MemoryModal({
   }
 
   return (
-    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+    <div className="modal-backdrop" role="presentation" onClick={close}>
       <section
         className="memory-drawer"
         role="dialog"
@@ -113,13 +125,9 @@ export function MemoryModal({
           <div>
             <div className="memory-drawer__title-row">
               <h2 id="memory-drawer-title">关于你</h2>
-              <span className="pill-badge pill-badge--sage">个人学习记忆档案</span>
             </div>
-            <p className="muted memory-drawer__sub">
-              为你持续沉淀并守护清晰的学习记忆 · <span className="trust-tag">记忆透明可控 · 随时修正</span>
-            </p>
           </div>
-          <button type="button" className="plain" onClick={onClose}>收起</button>
+          <button type="button" className="plain" disabled={saving} onClick={close}>收起</button>
         </div>
 
         {loading && <p role="status" className="muted">正在读取你的学习记忆档案…</p>}
@@ -127,16 +135,16 @@ export function MemoryModal({
         {status && <p role="status" className="status-ok">{status}</p>}
 
         {data && (
-          <form className="memory-cards" onSubmit={(e) => void save(e)}>
+          <div className="memory-cards">
             <article className="memory-card">
               <div className="memory-card__top">
                 <span className="pill-badge pill-badge--sage">讲解偏好</span>
                 <button
                   type="button"
                   className="icon-ghost-btn"
-                  onClick={() => setEditing(editing === "style" ? null : "style")}
+                  disabled={saving || (editing !== null && editing !== "style")} onClick={() => editing === "style" ? void save("style") : setEditing("style")}
                 >
-                  {editing === "style" ? "完成" : "✎ 编辑"}
+                  {editing === "style" ? (saving ? "保存中…" : "保存") : "编辑"}
                 </button>
               </div>
               {editing === "style" ? (
@@ -145,7 +153,7 @@ export function MemoryModal({
                     rows={3}
                     maxLength={500}
                     placeholder="告诉助手你喜欢的讲解方式，例如先举例还是先推公式…"
-                    value={style}
+                    disabled={saving} value={style}
                     onChange={(e) => setStyle(e.target.value)}
                   />
                   <div className="chip-row">
@@ -186,6 +194,7 @@ export function MemoryModal({
                       className="focus-pill"
                       title={`点击回听：${d.quote}`}
                       onClick={() => {
+                        if (!mayClose()) return;
                         onClose();
                         openStudy({
                           recording_id: d.recording_id,
@@ -214,9 +223,9 @@ export function MemoryModal({
                 <button
                   type="button"
                   className="icon-ghost-btn"
-                  onClick={() => setEditing(editing === "rhythm" ? null : "rhythm")}
+                  disabled={saving || (editing !== null && editing !== "rhythm")} onClick={() => editing === "rhythm" ? void save("rhythm") : setEditing("rhythm")}
                 >
-                  {editing === "rhythm" ? "完成" : "✎ 编辑"}
+                  {editing === "rhythm" ? (saving ? "保存中…" : "保存") : "编辑"}
                 </button>
               </div>
               {editing === "rhythm" ? (
@@ -225,7 +234,7 @@ export function MemoryModal({
                     rows={2}
                     maxLength={400}
                     placeholder="例如：习惯晚上 20:00–22:00 集中复习…"
-                    value={rhythm}
+                    disabled={saving} value={rhythm}
                     onChange={(e) => setRhythm(e.target.value)}
                   />
                   <div className="chip-row">
@@ -262,9 +271,9 @@ export function MemoryModal({
                   <button
                     type="button"
                     className="icon-ghost-btn"
-                    onClick={() => setEditing(editing === "notes" ? null : "notes")}
+                    disabled={saving || (editing !== null && editing !== "notes")} onClick={() => editing === "notes" ? void save("notes") : setEditing("notes")}
                   >
-                    {editing === "notes" ? "完成" : "✎ 编辑"}
+                    {editing === "notes" ? (saving ? "保存中…" : "保存") : "编辑"}
                   </button>
                 </div>
                 {editing === "notes" ? (
@@ -272,7 +281,7 @@ export function MemoryModal({
                     rows={3}
                     maxLength={500}
                     placeholder="补充任何希望助手长期记住的习惯、备考目标或背景…"
-                    value={notes}
+                    disabled={saving} value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                   />
                 ) : (
@@ -283,18 +292,13 @@ export function MemoryModal({
               <button
                 type="button"
                 className="memory-add-btn"
-                onClick={() => setEditing("notes")}
+                disabled={saving || editing !== null} onClick={() => setEditing("notes")}
               >
                 + 补充新习惯或目标
               </button>
             )}
 
-            <div className="memory-drawer__foot">
-              <button type="submit" disabled={saving}>
-                {saving ? "正在保存…" : "保存记忆设置"}
-              </button>
-            </div>
-          </form>
+          </div>
         )}
       </section>
     </div>

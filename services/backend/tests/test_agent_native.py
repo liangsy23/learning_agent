@@ -103,6 +103,22 @@ def test_grade_receipt_uses_public_result_not_private_navigation():
     assert public_products([event]) == [{"mastery_grade": grade}]
 
 
+def test_grade_uses_only_same_card_or_child_submission_across_live_and_imported_history():
+    from learning.agent_native import verified_grade_event
+    raw = {"question_id": "parent", "learner_answer": "wrapped prompt", "feedback": "check units", "results": [
+        {"question_id": "child", "learner_answer": "wrapped prompt"},
+        {"question_id": "unanswered", "learner_answer": "wrapped prompt"}]}
+    event = {"metadata": {"tool_metadata": {"mastery_grade": {"result": raw}}}}
+    submitted = {"question_id": "parent", "text": "my total", "answers": {"child": "my choice"}}
+    expected = {"question_id": "parent", "learner_answer": "my total", "feedback": "check units", "results": [
+        {"question_id": "child", "learner_answer": "my choice"}, {"question_id": "unanswered"}]}
+    assert public_products([event], submitted) == [{"mastery_grade": expected}]
+    assert verified_grade_event(event, submitted)["metadata"]["tool_metadata"]["mastery_grade"]["result"] == expected
+    imported = native_messages("deeptutor", {"messages": [{"id": 1, "role": "assistant", "content": "", "events": [event]}]})
+    assert "learner_answer" not in str(imported) and "wrapped prompt" not in str(imported)
+    assert raw["learner_answer"] == "wrapped prompt"
+
+
 def test_final_visual_envelope_survives_usage_metadata_without_exporting_loop_state():
     envelope = {"schema_version": "deeptutor.visualization/v1", "render_type": "html",
         "renderer": {"target": "native"}, "payload": {"format": "html", "data": "<html>plot</html>"}}
@@ -151,6 +167,9 @@ def test_native_reader_binds_document_and_viewport_then_explicitly_clears_them(m
             events=[e async for e in adapter.stream({**base,'payload':selected},'read page 2',False)]
             await asyncio.sleep(0)
             [e async for e in adapter.stream({**base,'id':'next','capability':'chat','payload':{}},'ordinary chat',False)]
+            answer={'question_id':'q1','text':'my actual response'}
+            [e async for e in adapter.stream({**base,'id':'answer','capability':'mastery_path',
+                 'payload':{**selected,'mastery_answer':answer}},'[Reading Sections] augmented context',False)]
             return events
         finally:await adapter.close()
     events=asyncio.run(exercise())
@@ -159,6 +178,8 @@ def test_native_reader_binds_document_and_viewport_then_explicitly_clears_them(m
     assert sent[0]['reading_references'][0]['locators']==[2]
     assert sent[1]['reading_material_id'] is None and sent[1]['reading_viewport'] is None
     assert sent[1]['reading_workspace_id'] is None and sent[1]['reading_references']==[]
+    assert sent[2]['content'] == 'my actual response' and sent[2]['mastery_answer']['question_id'] == 'q1'
+    assert sent[2]['reading_material_id'] is None and sent[2]['reading_references'] == []
     tools=[e['data']for e in events if e['kind']=='tool']
     assert [(t['name'],t['state'])for t in tools]==[('read_material','running'),('read_material','done')]
 

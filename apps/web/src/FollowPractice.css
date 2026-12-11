@@ -1,0 +1,52 @@
+.follow-recommendations > header,
+.follow-recommendation {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+}
+.follow-recommendations header h2 {
+  margin: 18px 0 12px;
+  font-size: 18px;
+  font-weight: 600;
+}
+.follow-recommendations header button {
+  color: var(--muted, #616a77);
+  padding: 10px 0;
+}
+.follow-recommendation {
+  border-bottom: 1px solid var(--line, #eceef1);
+}
+.follow-start {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+  padding: 14px 0;
+}
+.follow-start strong, .follow-start small {
+  display: block;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.follow-start small { color: var(--muted, #616a77); margin-top: 4px; }
+.follow-options {
+  border: 1px solid #e4e7ed;
+  border-radius: 18px;
+  padding: 20px;
+  width: min(360px, 90vw);
+  color: inherit;
+}
+.follow-options::backdrop { background: #19202a42; }
+.follow-options h2 { margin: 0 0 15px; font-size: 18px; }
+.follow-options > button { display: block; min-height: 44px; text-align: start; width: 100%; }
+.follow-practice .calm-head h1 { text-align: start; }
+.desktop-app .follow-practice .calm-content { max-width: 76ch; margin-inline: auto; }
+.follow-practice .agent-mastery { min-width: 0; }
+.follow-practice .agent-mastery > small { color: var(--muted, #616a77); }
+.follow-practice .agent-options { display: grid; gap: 6px; }
+.follow-practice .agent-options button { display: flex; gap: 12px; align-items: baseline; text-align: start; padding: 8px; }
+.follow-practice .agent-options button[aria-pressed=true] { background: #edf2fc; }
+.follow-practice textarea { width: 100%; margin: 12px 0; min-height: 6em; }
+.follow-practice .agent-card-actions { display: flex; gap: 16px; }
+.follow-practice .agent-card-submit { background: #2864d7; color: white; padding: 10px 18px; border-radius: 12px; }
+.follow-practice .agent-grade { background: #f6f7f9; border-radius: 12px; padding: 14px 18px; margin-top: 16px; }

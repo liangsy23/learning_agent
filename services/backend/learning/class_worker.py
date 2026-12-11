@@ -123,22 +123,16 @@ def analyze(segments, asset, chapter):
     return evidence
 
 
-def work_once():
+def work_once(recording_id=None):
     with sessions.begin() as db:
-        row = (
-            db.execute(
-                select(recordings)
-                .where(
-                    recordings.c.status.in_(["saved", "queued", "transcribed"]),
-                    recordings.c.received == recordings.c.size,
-                )
-                .order_by(recordings.c.id)
-                .with_for_update(skip_locked=True)
-                .limit(1)
-            )
-            .mappings()
-            .first()
+        candidates = select(recordings).where(
+            recordings.c.status.in_(["saved", "queued", "transcribed"]),
+            recordings.c.received == recordings.c.size,
         )
+        if recording_id is not None:
+            candidates = candidates.where(recordings.c.id == recording_id)
+        row = db.execute(candidates.order_by(recordings.c.id)
+                         .with_for_update(skip_locked=True).limit(1)).mappings().first()
         if row is None:
             return False
         target = recordings.update().where(recordings.c.id == row.id)

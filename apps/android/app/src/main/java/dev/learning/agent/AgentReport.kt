@@ -40,6 +40,9 @@ import org.json.JSONObject
                 TextButton(onClick={save.launch("阿蓝-研究报告.md")}){Text("保存")}
                 TextButton(onClick={document=null}){Text("关闭")}
             }
+            if(message.data.optJSONArray("products")?.objects()?.any { it.optJSONObject("research_report")?.optBoolean("partial")==true }==true)
+                Text("部分研究未完成，可补充资料后继续。", Modifier.padding(horizontal=16.dp,vertical=4.dp),
+                    style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             AndroidView(modifier=Modifier.fillMaxWidth().weight(1f).semantics{contentDescription="研究报告";stateDescription=if(painted)"报告已排版"else"报告正在排版"},factory={ctx->
                 WebView(ctx).apply{
                     settings.javaScriptEnabled=true;settings.allowFileAccess=false;settings.allowContentAccess=false;settings.blockNetworkLoads=true

@@ -1,0 +1,98 @@
+// S13: use the owner's report dialog and three separate browser identities.
+import {createRequire} from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+const require=createRequire(import.meta.url);
+const {chromium}=require(process.env.PARITY_PLAYWRIGHT||'playwright-core');
+const [runFile,ownerFile,recipientsFile,outputDirectory]=process.argv.slice(2);
+const load=p=>JSON.parse(fs.readFileSync(p,'utf8'));
+const owner=load(ownerFile), recipients=load(recipientsFile);
+if(owner.origin!=='http://127.0.0.1:18012'||recipients.length!==2)throw Error('Use the dedicated local project QA with two disposable recipients');
+const origin='http://127.0.0.1:18083', out=path.resolve(outputDirectory);
+fs.mkdirSync(out,{recursive:true});
+const product=load(runFile).alan,conversation=product.conversation;
+const route='/api/agent/conversations/'+conversation+'/messages/'+product.result.id+'/report';
+const checks=[],receipt={checks,status:'running'};
+const save=()=>fs.writeFileSync(path.join(out,'report-share-ui.json'),JSON.stringify(receipt,null,2));
+function check(name,passed){checks.push({name,passed:!!passed});save();if(!passed)throw Error(name)}
+const hash=t=>createHash('sha256').update(t).digest('hex');
+const browser=await chromium.launch({headless:true,executablePath:process.env.PARITY_BROWSER||undefined});
+try{
+ const [a,b,c,guest]=await Promise.all(Array.from({length:4},()=>browser.newContext({viewport:{width:1366,height:840}})));
+ await a.grantPermissions(['clipboard-read','clipboard-write'],{origin});
+ for(const [context,account] of [[a,owner.account],[b,recipients[0]],[c,recipients[1]]]){
+  const r=await context.request.post(origin+'/api/login',{data:account,headers:{'X-Learning-Client':'1'}});
+  if(!r.ok())throw Error('QA login '+r.status());
+ }
+ const ownerDocument=await (await a.request.get(origin+route)).json();
+ const select=await a.request.post(origin+'/api/agent/current',{data:{id:conversation},headers:{'X-Learning-Client':'1'}});
+ check('owner_opens_original_conversation',select.ok());
+ const page=await a.newPage();await page.goto(origin);await page.getByRole('button',{name:/打开完整报告/}).last().click();
+ await page.getByRole('button',{name:'分享',exact:true}).click();
+ await page.getByLabel('分享给学习账号').fill(recipients[0].name);
+ await page.getByRole('button',{name:'允许阅读'}).click();
+ const url=await page.getByLabel('报告分享链接').inputValue();
+ await page.getByRole('button',{name:'复制链接',exact:true}).click();
+ await page.getByRole('button',{name:'已复制',exact:true}).waitFor();
+ check('owner_can_copy_recipient_link',await page.evaluate(()=>navigator.clipboard.readText())===url);
+ const key=new URL(url).searchParams.get('sharedReport'),shared=origin+'/api/agent/shared-reports/'+key;
+ const duplicate=await a.request.post(origin+route+'/shares',{data:{name:recipients[0].name},headers:{'X-Learning-Client':'1'}});
+ check('idempotent_per_recipient',(await duplicate.json()).id===key);
+ check('anonymous_rejected',(await guest.request.get(shared)).status()===401);
+ check('forwarded_link_denied_for_third_student',(await c.request.get(shared)).status()===404);
+ check('recipient_cannot_read_owner_conversation',(await b.request.get(origin+'/api/agent/conversations/'+conversation)).status()===404);
+ check('recipient_cannot_read_private_attachment',(await b.request.get(origin+'/api/files/'+product.card.data.files[0].id)).status()===404);
+ check('recipient_cannot_open_private_report_url',(await b.request.get(origin+route)).status()===404);
+ check('recipient_cannot_grant',(await b.request.post(origin+route+'/shares',{data:{name:recipients[1].name},headers:{'X-Learning-Client':'1'}})).status()===404);
+ const json=await b.request.get(shared),{partial,...body}=await json.json();
+ check('only_report_body_and_references',Object.keys(body).sort().join(',')==='markdown,references,title'&&hash(JSON.stringify(body))===hash(JSON.stringify(ownerDocument))&&json.headers()['cache-control'].includes('no-store'));
+ const incomplete=product.result.data.products.some(p=>p.research_report?.partial);
+ check('shared_status_matches_original',Boolean(partial)===incomplete);
+ const read=await b.newPage();await read.goto(url);
+ const frame=read.frameLocator('iframe[title="研究报告"]');
+ await frame.locator('#report[data-diagram-failures]').waitFor();
+ if(incomplete)await read.getByText('这份报告的部分研究尚未完成。').waitFor();
+ receipt.formulas=await frame.locator('.katex').count();receipt.tables=await frame.locator('table').count();
+ check('recipient_reads_complete_rendered_project_report',receipt.formulas>0&&receipt.tables>0&&(await frame.locator('#report').innerText()).includes('B22'));
+ await read.screenshot({path:path.join(out,'shared-recipient-report.png')});
+ await page.screenshot({path:path.join(out,'share-owner-controls.png')});
+ const revisedFile=product.card.data.files[0].id;
+ const versionSelect=page.getByLabel('分享版本');
+ await versionSelect.selectOption(revisedFile);
+ const preview=page.frameLocator('dialog[open] iframe[title="研究报告"]');
+ await preview.locator('h1').filter({hasText:/5[.]00\s*V/}).waitFor();
+ check('owner_previews_and_downloads_selected_version',
+  (await page.locator('dialog[open]').getByRole('link',{name:'保存'}).getAttribute('href'))==='/api/files/'+revisedFile);
+ check('switching_version_clears_original_link',await page.getByLabel('报告分享链接').count()===0);
+ await page.getByLabel('分享给学习账号').fill(recipients[0].name);
+ await page.getByRole('button',{name:'允许阅读'}).click();
+ const revisedUrl=await page.getByLabel('报告分享链接').inputValue();
+ const revisedApi=origin+'/api/agent/shared-reports/'+new URL(revisedUrl).searchParams.get('sharedReport');
+ check('independent_version_permission',revisedUrl!==url&&(await c.request.get(revisedApi)).status()===404);
+ const revision=await (await b.request.get(revisedApi)).json();
+ const bytes=await (await a.request.get(origin+'/api/files/'+revisedFile)).body();
+ const versions=await (await a.request.get(origin+route+'/versions')).json();
+ check('chosen_revision_matches_immutable_file_hash',versions.find(v=>v.file_id===revisedFile)?.sha256===hash(bytes));
+ check('shared_revision_entire_reader_text',revision.markdown===bytes.toString('utf8').trim()&&/5[.]00\s*V/.test(revision.markdown)&&revision.markdown.includes('B22'));
+ check('grant_does_not_expose_original_attachment_route',(await b.request.get(origin+'/api/files/'+revisedFile)).status()===404);
+ const revisedTab=await b.newPage();await revisedTab.goto(revisedUrl);
+ const revisedFrame=revisedTab.frameLocator('iframe[title="研究报告"]');
+ await revisedFrame.getByText(/B22/).first().waitFor();
+ await revisedTab.screenshot({path:path.join(out,'shared-revision.png')});
+ await page.screenshot({path:path.join(out,'share-revision-controls.png')});
+ await page.getByRole('button',{name:'撤回',exact:true}).click();
+ await page.getByRole('button',{name:'撤回',exact:true}).waitFor({state:'hidden'});
+ check('revoking_revision_preserves_original',(await b.request.get(revisedApi)).status()===404&&(await b.request.get(shared)).ok());
+ await versionSelect.selectOption('');
+ await page.getByRole('button',{name:'撤回',exact:true}).waitFor();
+ await page.getByRole('button',{name:'撤回',exact:true}).click();
+ await page.getByRole('button',{name:'撤回',exact:true}).waitFor({state:'hidden'});
+ check('revoked_url_denied_even_in_same_login',(await b.request.get(shared)).status()===404);
+ await read.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await read.getByText(/这份报告尚未分享给当前账号，或分享已撤回/).waitFor();
+ check('previously_open_recipient_view_closes',await read.locator('iframe').count()===0);
+ check('owner_can_still_read_actual_original',(await a.request.get(origin+route)).ok());
+ receipt.status='passed';
+}catch(e){receipt.status='failed';receipt.error=String(e);process.exitCode=1}
+finally{save();console.log(JSON.stringify(receipt));await browser.close()}

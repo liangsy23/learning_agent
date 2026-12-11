@@ -2,7 +2,7 @@ import json
 
 import httpx
 
-def generate(url, owner, session, prompt, schema, trigger):
+def generate(url, owner, session, prompt, schema, trigger, *, session_thinking=None):
     with httpx.Client(
         base_url=url, headers={"X-Agent-Id": "default"}, trust_env=False, timeout=75
     ) as client:
@@ -29,7 +29,11 @@ def generate(url, owner, session, prompt, schema, trigger):
                 }
             ],
         }
+        if session_thinking:
+            payload["request_context"]["session_thinking"] = {"level": session_thinking}
         with client.stream("POST", "/api/console/chat", json=payload) as response:
+            if session_thinking and response.status_code == 422:
+                response.read()
             response.raise_for_status()
             for line in response.iter_lines():
                 if not line.startswith("data:"):

@@ -9,12 +9,17 @@ from deeptutor.agents.research import pipeline as research_pipeline
 from research_support import install_research_reading
 from execution_support import install_exec_environment
 from deeptutor.services.sandbox.service import SandboxService
+from deeptutor.runtime import request_contracts
+from deeptutor.capabilities.mastery.loop import MasteryLoopCapability
+from deeptutor.capabilities.mastery.pipeline import MasteryLoopPipeline
+from mastery_support import install_mastery_feedback
 
 # Pinned DeepTutor 1.7.4 excludes web_fetch from research blocks even when
 # requested. Reuse its real reader and citation path in the 阿蓝 runtime;
 # the independent original process keeps its original composition policy.
 install_research_reading(research_pipeline)
 install_exec_environment(SandboxService)
+install_mastery_feedback(request_contracts, MasteryLoopCapability, MasteryLoopPipeline)
 
 class Query(BaseModel):
     query: str = Field(min_length=1, max_length=2000)

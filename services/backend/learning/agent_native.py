@@ -58,7 +58,36 @@ def tutor_waiting(metadata):
     return {"text": ask.get("intro") or "\n".join(q["prompt"] for q in questions), "questions": questions}
 
 
-def public_products(events):
+def verified_grade(value, submitted=None, question_id=None):
+    """An upstream answer echo may contain the entire tutor prompt. Use the submitted card only."""
+    if isinstance(value, list):
+        return [verified_grade(item, submitted, question_id) for item in value]
+    if not isinstance(value, dict):
+        return value
+    question_id = value.get("question_id") or question_id
+    clean = {k: verified_grade(v, submitted, question_id) for k, v in value.items() if k != "learner_answer"}
+    if "learner_answer" in value and submitted and question_id:
+        text = (submitted.get("answers") or {}).get(question_id)
+        if text is None and submitted.get("question_id") == question_id:
+            text = submitted.get("text")
+        if isinstance(text, str):
+            clean["learner_answer"] = text
+    return clean
+
+
+def verified_grade_event(data, submitted=None):
+    if not isinstance(data, dict):
+        return data
+    clean = data.copy()
+    if "mastery_grade" in data:
+        clean["mastery_grade"] = verified_grade(data["mastery_grade"], submitted)
+    for key in ("metadata", "tool_metadata", "data"):
+        if isinstance(data.get(key), dict):
+            clean[key] = verified_grade_event(data[key], submitted)
+    return clean
+
+
+def public_products(events, submitted=None):
     """Preserve native learner cards without copying private engine state."""
     products = {}
     for event in events:
@@ -83,6 +112,7 @@ def public_products(events):
                 selected["mastery_closed"] = {"question_id": closed["question_id"], "state": "skipped"}
             for key, value in selected.items():
                 if key == "mastery_grade" and isinstance(value, dict):
+                    value = verified_grade(value, submitted)
                     value = value.get("result") if isinstance(value.get("result"), dict) else value
                 identity = str(value.get("question_id") or value.get("id") or "") if isinstance(value, dict) else ""
                 products[(key, identity or json.dumps(value, sort_keys=True))] = {key: value}
@@ -266,8 +296,19 @@ class QwenPaw:
         else:
             body.update(input=[{"type": "message", "role": "user", "metadata": {
                 "qwenpaw_client_message_id": run["id"], "alan_turn_id": run["id"],
-                "alan_conversation_id": run["conversation_id"]}, "content": [{"type": "text", "text": prompt}]}],
+                "alan_conversation_id": run["conversation_id"]}, "content": [{"type": "text", "text": prompt}, *run.get("native_images", [])]}],
                 request_context={"source": "alan-interactive", "alan_run_id": run["id"]})
+            if run.get("payload", {}).get("current_profile_requested"):
+                # The authoritative profile already accompanies the turn. Keep
+                # old ReMe summaries and workspace copies out of current preferences.
+                profile_tools = [
+                    "learning_plan", "learning_lessons", "learning_lesson_evidence", "learning_questions",
+                    "learning_material_page", "learning_notes", "learning_create_note", "learning_edit_note",
+                    "learning_annotate_page", "learning_set_reminder", "learning_reschedule", "learning_rest",
+                    "learning_report"]
+                if re.search(r"导出|保存为|写入文件|生成文件|生成.{0,12}文档",run.get("text","")):
+                    profile_tools.append("write_file")
+                body["request_context"].update(subagent_allowed_tools=profile_tools, subagent_skills=[])
         parents, buffers, current, displayed = {}, {}, None, ""
         async with self.http.stream("POST", "/api/console/chat", json=body) as response:
             response.raise_for_status()
@@ -386,6 +427,12 @@ class DeepTutor:
                 for field in ("mastery_answer", "mastery_skip"):
                     if payload.get(field):
                         command[field] = payload[field]
+                if payload.get("mastery_answer"):
+                    # The native question already carries its rubric and sources.
+                    # If native scoring falls back to turn content, it must see
+                    # exactly what the student wrote, including on a page-linked turn.
+                    command.update(content=payload["mastery_answer"]["text"], reading_references=[],
+                                   reading_material_id=None, reading_material_revision=None, reading_viewport=None)
                 if "tools" in payload:
                     command["tools"] = payload["tools"]
                 if self.ref.get("session_id"):

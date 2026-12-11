@@ -23,6 +23,77 @@ import org.junit.Test
 /** Real isolated backend, with a real native learning attempt prepared on Web. */
 class AgentConversationAcceptanceTest {
     @get:Rule val screen = createAndroidComposeRule<MainActivity>()
+
+    /** Uses a previously graded course exercise in the isolated QA account. */
+    @Test fun followCourseRecommendation() {
+        val args = InstrumentationRegistry.getArguments()
+        val action = requireNotNull(args.getString("reviewAction"))
+        val id = requireNotNull(args.getString("reviewId"))
+        val ui = CurrentUi(screen)
+        ui.login(args); ui.chat()
+        val client = ViewModelProvider(screen.activity)[Client::class.java]
+        val previous = client.conversationId
+        val draft = "这条草稿属于主对话"
+        screen.onNode(hasContentDescription("向阿蓝提问") and hasSetTextAction()).performTextReplacement(draft)
+        hideKeyboard()
+        ui.click("跟进")
+        val review = hasTestTag("review-$id")
+        if (action != "history" && !action.startsWith("scheduled-")) {
+            screen.waitUntil(30_000) { screen.onAllNodes(review).fetchSemanticsNodes().isNotEmpty() }
+            capture("alan-review-offer.png")
+        }
+        when (action) {
+            "history" -> {
+                ui.click("练过的题")
+                screen.onNodeWithTag("review-history-$id").performClick()
+                ui.waitText(requireNotNull(args.getString("expectedGrade")))
+                ui.waitText("我的作答")
+                capture("alan-review-history.png")
+                ui.back()
+            }
+            "ignore", "schedule" -> {
+                screen.onNodeWithTag("review-options-$id").performClick()
+                if (action == "schedule") {
+                    ui.click("提醒我再练")
+                    capture("alan-review-reservation.png")
+                    ui.click("保存提醒")
+                } else ui.click("忽略这条推荐")
+                screen.waitUntil(30_000) { screen.onAllNodes(review).fetchSemanticsNodes().isEmpty() }
+            }
+            "open", "answer", "scheduled-open", "scheduled-answer" -> {
+                if (action == "open" && screen.onAllNodesWithTag("review-options-$id").fetchSemanticsNodes().isNotEmpty()) {
+                    screen.onNodeWithTag("review-options-$id").performClick()
+                    ui.click("提醒我再练")
+                    ui.waitText("保存提醒")
+                    capture("alan-review-reservation.png")
+                    ui.click("关闭")
+                }
+                if (action.startsWith("scheduled-")) {
+                    val scheduled = hasTestTag("scheduled-review-$id")
+                    screen.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(scheduled)
+                    screen.onNode(scheduled).performClick()
+                    ui.click("开始练习")
+                } else screen.onNode(review).performClick()
+                val input = hasSetTextAction() and hasText("写下答案或思路…")
+                screen.waitUntil(180_000) { screen.onAllNodes(input).fetchSemanticsNodes().isNotEmpty() }
+                capture("alan-review-question.png")
+                if (action.endsWith("answer")) {
+                    val answer = requireNotNull(args.getString("reviewAnswer"))
+                    screen.onNode(input).performTextReplacement(answer)
+                    hideKeyboard()
+                    screen.onNode(hasText("提交答案") and hasClickAction() and isEnabled()).performScrollTo().performClick()
+                    ui.waitText(requireNotNull(args.getString("expectedGrade")))
+                    capture("alan-review-grade.png")
+                }
+                ui.back()
+            }
+            else -> error("Unknown recommendation action")
+        }
+        ui.click("对话")
+        check(client.conversationId == previous) { "Opening the exercise switched the main conversation" }
+        screen.onNode(hasContentDescription("向阿蓝提问") and hasSetTextAction())
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(draft)))
+    }
     @Test fun readSelectedAgentResult() {
         val args=InstrumentationRegistry.getArguments()
         val ui=CurrentUi(screen);ui.login(args);ui.chat()
@@ -236,20 +307,73 @@ class AgentConversationAcceptanceTest {
         screen.waitUntil(30_000){screen.onAllNodes(hasStateDescription("公式已排版")).fetchSemanticsNodes().isNotEmpty()}
         capture("alan-agent-android-formula-navigation.png")
     }
+    @Test fun showsCheckedTeachingAnswer() {
+        val arguments = InstrumentationRegistry.getArguments()
+        val receipt = requireNotNull(arguments.getString("fixture"))
+        check(receipt.matches(Regex("[0-9a-f]{8}")))
+        val ui = CurrentUi(screen)
+        ui.login(arguments)
+        ui.chat()
+        val client = ViewModelProvider(screen.activity)[Client::class.java]
+        runBlocking { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { client.chooseConversation() } }
+        val question = "均温物体热阻为 2 K/W，热容为 15 J/K，求时间常数，用一行单独排版的公式写出单位相消。拿本人做过的一题来说明；没有相似的记录就直接算这道题。"
+        screen.onNode(hasContentDescription("向阿蓝提问") and hasSetTextAction()).performTextReplacement(question)
+        ui.icon("发送")
+        screen.waitUntil(120_000) {
+            screen.onAllNodesWithText("正在核对推导…").fetchSemanticsNodes().isNotEmpty() &&
+                screen.onAllNodesWithText(question).fetchSemanticsNodes().isNotEmpty()
+        }
+        capture("alan-transfer-$receipt-checking.png")
+        screen.waitUntil(100_000) {
+            !client.chatBusy && client.messages.any { it.text.contains("30") && it.text != question }
+        }
+        check(client.messages.last { it.text != question }.text.contains("30"))
+        screen.waitUntil(30_000) {
+            screen.onAllNodes(hasStateDescription("公式已排版") and hasContentDescription("30", substring = true)).fetchSemanticsNodes().isNotEmpty() &&
+                screen.onAllNodes(hasStateDescription("公式正在排版")).fetchSemanticsNodes().isEmpty()
+        }
+        capture("alan-transfer-$receipt-answer.png")
+    }
+
+    @Test fun wrapsLongCheckedFormulaOnReadback() {
+        val args = InstrumentationRegistry.getArguments()
+        val receipt = requireNotNull(args.getString("fixture"))
+        val conversation = requireNotNull(args.getString("conversation"))
+        val ui = CurrentUi(screen)
+        ui.login(args)
+        ui.chat()
+        val client = ViewModelProvider(screen.activity)[Client::class.java]
+        runBlocking { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { client.chooseConversation(conversation) } }
+        screen.waitUntil(30_000) {
+            screen.onAllNodes(hasStateDescription("公式已排版") and hasContentDescription("30", substring = true)).fetchSemanticsNodes().isNotEmpty() &&
+                screen.onAllNodes(hasStateDescription("公式正在排版")).fetchSemanticsNodes().isEmpty()
+        }
+        val display = captureMathLayout().objects().single { it.getBoolean("display") }
+        check(display.getInt("contentWidth") <= display.getInt("clientWidth")) { "Display formula extends beyond the viewport" }
+        capture("alan-transfer-$receipt-answer.png")
+    }
+
+    private fun hideKeyboard() = screen.activityRule.scenario.onActivity { activity ->
+        androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+            .hide(androidx.core.view.WindowInsetsCompat.Type.ime())
+    }
+
     private fun capture(name:String){
+        if (name.startsWith("alan-review-"))
+            screen.waitUntil(30_000) { screen.onAllNodes(hasStateDescription("公式正在排版")).fetchSemanticsNodes().isEmpty() }
         screen.waitForIdle()
         val inst=InstrumentationRegistry.getInstrumentation()
         val bitmap=checkNotNull(inst.uiAutomation.takeScreenshot())
         File(inst.targetContext.cacheDir,name).outputStream().use{check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))};bitmap.recycle()
     }
-    private fun captureMathLayout(){
+    private fun captureMathLayout():JSONArray{
         val inst=InstrumentationRegistry.getInstrumentation();val views=mutableListOf<WebView>()
         val tree=StringBuilder()
         fun visit(view:View){tree.append(view.javaClass.name).append(" ").append(view.width).append("x").append(view.height).append("\n");if(view is WebView)views.add(view);if(view is ViewGroup)for(i in 0 until view.childCount)visit(view.getChildAt(i))}
         inst.runOnMainSync{visit(screen.activity.window.decorView)}
         File(inst.targetContext.cacheDir,"alan-math-native-tree.txt").writeText(tree.toString())
         val results=JSONArray();val latch=CountDownLatch(views.size)
-        inst.runOnMainSync{for(view in views)view.evaluateJavascript("JSON.stringify({text:document.getElementById('formula').textContent.slice(0,100),width:innerWidth,height:innerHeight,contentHeight:document.getElementById('formula').scrollHeight,contentWidth:document.getElementById('formula').scrollWidth,clientWidth:document.getElementById('formula').clientWidth,rootFont:getComputedStyle(document.getElementById('formula')).fontSize,mathFont:document.querySelector('.katex')&&getComputedStyle(document.querySelector('.katex')).fontSize,mathHeight:document.querySelector('.katex')&&document.querySelector('.katex').getBoundingClientRect().height,dpr:devicePixelRatio})"){value->
+        inst.runOnMainSync{for(view in views)view.evaluateJavascript("JSON.stringify({text:document.getElementById('formula').textContent.slice(0,100),width:innerWidth,height:innerHeight,contentHeight:document.getElementById('formula').scrollHeight,contentWidth:document.getElementById('formula').scrollWidth,clientWidth:document.getElementById('formula').clientWidth,display:!!document.querySelector('.katex-display'),rootFont:getComputedStyle(document.getElementById('formula')).fontSize,mathFont:document.querySelector('.katex')&&getComputedStyle(document.querySelector('.katex')).fontSize,mathHeight:document.querySelector('.katex')&&document.querySelector('.katex').getBoundingClientRect().height,dpr:devicePixelRatio})"){value->
             val item=JSONObject(JSONTokener(value).nextValue() as String)
             item.put("nativeWidth",view.width);item.put("nativeHeight",view.height);item.put("density",view.resources.displayMetrics.density)
             item.put("scrollX",view.scrollX);item.put("scrollY",view.scrollY);item.put("webContentHeight",view.contentHeight);item.put("webScale",view.scale.toDouble());item.put("url",view.url)
@@ -262,6 +386,7 @@ class AgentConversationAcceptanceTest {
             val item=results.getJSONObject(i)
             check(item.getDouble("height")+1>=item.getDouble("contentHeight")+16){"Formula paragraph exceeds its native viewport"}
         }
+        return results
     }
     private fun completeAndCapture(name: String) {
         screen.waitUntil(90_000) {

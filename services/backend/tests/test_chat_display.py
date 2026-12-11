@@ -83,6 +83,10 @@ def test_internal_scroll_headline_is_not_displayed_on_reload():
     assert clean_reply("**解释**\n\n⟦ LC 共振｜状态：已完成｜锚点：LC ⟧") == "**解释**"
     assert clean_reply("答案\n<!-- 〚 internal | done 〛 -->") == "答案"
     assert clean_reply("表达式 ⟦x⟧ 的含义") == "表达式 ⟦x⟧ 的含义"
+    assert clean_reply("要继续吗？⟦ 建议｜已给出：两道题｜锚点：量纲 ⟧") == "要继续吗？"
+    assert clean_reply("要继续吗？⟦ 建议", streaming=True) == "要继续吗？"
+    assert clean_reply("⟦x⟧") == "⟦x⟧"
+    assert clean_reply("`例子⟦ 指标｜锚点：p ⟧`") == "`例子⟦ 指标｜锚点：p ⟧`"
 
 
 def test_native_reading_page_markers_stay_out_of_ordinary_answers_without_damaging_links_or_code():

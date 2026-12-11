@@ -22,6 +22,7 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 @Composable
 internal fun calmSearchColors() = TextFieldDefaults.colors(
@@ -34,7 +35,7 @@ internal fun calmSearchColors() = TextFieldDefaults.colors(
 internal fun CalmLearning(
     client: Client, notes: List<JSONObject>, recent: JSONObject?, error: String,
     searching: Boolean, query: String, onQuery: (String) -> Unit, onSearch: (Boolean) -> Unit,
-    refresh: () -> Unit, read: (JSONObject) -> Unit, calendar: () -> Unit, manage: (FileAssignment) -> Unit,
+    refresh: () -> Unit, read: (JSONObject) -> Unit, calendar: () -> Unit, exams: () -> Unit, manage: (FileAssignment) -> Unit,
 ) {
     var course by rememberSaveable { mutableStateOf("") }
     val courses = client.timetable.distinctBy { it.optString("term") + ":" + it.optString("course") }
@@ -44,8 +45,13 @@ internal fun CalmLearning(
         it.optString("term") == selected?.optString("term") && it.optString("course") == courseName
     }.map { it.optString("course_id") }.toSet()
     val now = System.currentTimeMillis() / 1000
-    val next = client.timetable.filter { !it.optBoolean("cancelled") && it.optLong("ends") > now }
-        .minByOrNull { it.optLong("starts") }
+    val timezone = TimeZone.getTimeZone(client.adviceSettings?.optString("timezone")?.takeIf{it.isNotBlank()} ?: "Asia/Shanghai")
+    val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).apply { timeZone=timezone }
+    val today = dayFormat.format(Date(now * 1000))
+    val scheduled = client.timetable.filter { !it.optBoolean("cancelled") }.sortedBy { it.optLong("starts") }
+    val todayLessons = scheduled.filter { dayFormat.format(Date(it.optLong("starts") * 1000)) == today }
+    val upcoming = scheduled.firstOrNull { it.optLong("ends") > now }
+    val shownLessons = todayLessons.ifEmpty { listOfNotNull(upcoming) }
     val list = rememberLazyListState()
     val keyboard = LocalSoftwareKeyboardController.current
     BackHandler(searching) { onSearch(false) }
@@ -90,16 +96,18 @@ internal fun CalmLearning(
                 } }
                 item {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { CalmLabel(if (next != null && next.optLong("starts") <= now) "正在上课" else "下一节课") }
+                        Box(Modifier.weight(1f)) { CalmLabel(if (todayLessons.isEmpty() && upcoming != null) "下一节课" else "今天") }
                         TextButton(onClick = calendar) { Text("本周课表", fontSize = 13.sp) }
                     }
                 }
-                if (next != null) item {
-                    CalmRow(next.optString("course"),
-                        SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(next.optLong("starts") * 1000)) + " · " + next.optString("location")) {
-                        course = next.optString("course_id")
-                    }
+                items(shownLessons, key = { it.getString("id") }) { lesson ->
+                    val format = SimpleDateFormat(if (todayLessons.isEmpty()) "M月d日 HH:mm" else "HH:mm", Locale.CHINA).apply { timeZone=timezone }
+                    val time = format.format(Date(lesson.optLong("starts") * 1000))
+                    val detail = listOf(time, lesson.optString("location")).filter { it.isNotBlank() }.joinToString(" · ")
+                    CalmRow(lesson.optString("course"), detail) { course = lesson.optString("course_id") }
                 }
+                if (shownLessons.isEmpty()) item { Text("暂无上课安排", color = CalmMuted) }
+                item { TextButton(onClick = exams) { Text("限时自测 ›") } }
                 item { CalmLabel("我的课程") }
                 items(courses) { c -> CalmRow(c.optString("course"), c.optString("term")) { course = c.optString("course_id") } }
                 item { TextButton(onClick = { onSearch(true) }) { Text("查找全部笔记与资料") } }
@@ -126,7 +134,7 @@ internal fun CalmLearning(
                         (query.isBlank() || n.optString("title").contains(query, true) || source?.optString("course")?.contains(query, true) == true)
                 }
                 items(matchingNotes) { n ->
-                    CalmRow(n.optString("title"), n.optJSONObject("source")?.optString("course") ?: "笔记") {
+                    CalmRow(n.optString("title"), n.optJSONObject("source")?.optString("course") ?: "笔记",icon="file") {
                         read(JSONObject(n.optJSONObject("source")?.toString() ?: "{}").put("note_id", n.optString("id")))
                     }
                 }
@@ -141,8 +149,8 @@ internal fun CalmLearning(
                     (course.isBlank() || it.courseId?.let { id -> id in groupedIds } == true) &&
                         (query.isBlank() || it.name.contains(query, true))
                 }) { a ->
-                    CalmRow(a.name, formatSize(a.size)) {
-                        read(JSONObject().put("asset_id", a.id).put("name", a.name).put("course", a.course).put("page", 1))
+                    CalmRow(a.name, formatSize(a.size),icon="file") {
+                        read(JSONObject().put("asset_id", a.id).put("name", a.name).put("course_id",a.courseId).put("course", a.course).put("page", 1))
                     }
                 }
                 item { TextButton(onClick = calendar) { Text("查看课堂与录音") } }

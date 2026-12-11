@@ -6,23 +6,24 @@ export type MasteryGrade = {question_id:string; is_correct:boolean|null; final?:
 export type ResearchOutline = {topic:string;sub_topics:{title:string;overview?:string}[];research_config?:Record<string,unknown>};
 export type Visualization = {schema_version:string;render_type:string;payload:{format:string;data:unknown};presentation?:{title?:string;description?:string;alt_text?:string}};
 export type Product = {mastery_question?:MasteryCard; mastery_grade?:MasteryGrade; mastery_closed?:{question_id:string}; research_outline?:ResearchOutline;visualization?:Visualization;research_report?:{partial?:boolean;failed_block_titles?:string[]}; [key:string]:unknown};
-export type AgentMessage = {id:string; role:string; text:string; run_id?:string; data:{products?:Product[]; kind?:string;title?:string;state?:string; context?:{knowledge_ids?:string[];knowledge_titles?:string[]}; files?:{id:string;name:string;size:number}[]; completed_skip?:{question_id:string}; receipts?:any[]}};
+export type ChatFile = {id:string; name:string; size:number};
+export type AgentMessage = {id:string; ordinal?:number; role:string; text:string; run_id?:string; data:{products?:Product[]; kind?:string;title?:string;state?:string; context?:{knowledge_ids?:string[];knowledge_titles?:string[]}; files?:ChatFile[]; mastery_answer?:{question_id:string;text:string}; completed_skip?:{question_id:string}; receipts?:any[]}};
 export type AgentRun = {id:string; conversation_id:string; engine:string; capability:string; state:string; answer:string; waiting?:{text:string; questions:Question[]}|null; error:string};
-export type Conversation = {id:string; title:string; updated:number; messages:AgentMessage[]; active_run:AgentRun|null};
-export type TurnOptions = {engine?:string; capability?:string; config?:Record<string,unknown>; source?:Record<string,unknown>; note_id?:string;knowledge_ids?:string[];research_from?:string; mastery_answer?:{question_id:string; text:string; answers?:Record<string,string>}; mastery_skip?:{question_id:string}};
+export type Conversation = {id:string; before?:number|null; title:string; updated:number; messages:AgentMessage[]; active_run:AgentRun|null};
+export type TurnOptions = {attachment_ids?:string[];engine?:string; capability?:string; config?:Record<string,unknown>; source?:Record<string,unknown>; note_id?:string;knowledge_ids?:string[];research_from?:string; mastery_answer?:{question_id:string; text:string; answers?:Record<string,string>}; mastery_skip?:{question_id:string}};
 export const terminal = (state:string) => ['completed','failed','cancelled','interrupted'].includes(state);
 
 export class AgentError extends Error { constructor(message:string, readonly status=0) {super(message);} }
 export async function agentCall<T>(path:string, init:RequestInit={}, signal?:AbortSignal):Promise<T> {
   const response=await fetch('/api/agent/'+path,{...init,signal,headers:{'Content-Type':'application/json','X-Learning-Client':'1',...init.headers}});
   if(!response.ok){const data=await response.json().catch(()=>({}));throw new AgentError(typeof data.detail==='string'?data.detail:'暂时无法处理，请稍后重试',response.status);}
-  return response.json();
+  return response.status===204 ? undefined as T : response.json();
 }
 const post=(body:unknown)=>({method:'POST',body:JSON.stringify(body)});
 const errorText=(error:unknown)=>error instanceof AgentError?error.message:'连接中断，执行记录会保留';
 
 /** The reader can detach; only the explicit cancel command stops native work. */
-export function useAgentConversation(active:boolean) {
+export function useAgentConversation(active:boolean, initialConversationId?:string) {
   const [conversation,setConversation]=useState<Conversation|null>(null);
   const [run,setRun]=useState<AgentRun|null>(null);
   const [partial,setPartial]=useState('');
@@ -31,16 +32,23 @@ export function useAgentConversation(active:boolean) {
   const [submitting,setSubmitting]=useState(false);
   const [retryable,setRetryable]=useState(false);
   const [phase,setPhase]=useState('');
-  const selected=useRef<string|null>(null), alive=useRef(true), epoch=useRef(0),running=useRef<AgentRun|null>(null);
+  const selected=useRef<string|null>(initialConversationId ?? null), alive=useRef(true), epoch=useRef(0),running=useRef<AgentRun|null>(null);
   running.current=run;
   const pending=useRef<{conversation:string; body:Record<string,unknown>}|null>(null);
   const lastCommand=useRef<{run:string; kind:string; body:Record<string,unknown>}|null>(null);
 
-  const apply=useCallback((value:Conversation)=>{setConversation(value);setRun(value.active_run);setPartial(old=>value.active_run?.id===running.current?.id&&old?old:value.active_run?.answer||'');},[]);
+  const apply=useCallback((value:Conversation,replace=false)=>{
+    setConversation(previous=>{
+      if(replace||previous?.id!==value.id||!value.messages.length)return value;
+      const first=value.messages[0].ordinal;
+      const older=previous.messages.filter(m=>first!==undefined&&m.ordinal!==undefined&&m.ordinal<first);
+      const before=older.length?previous.before:value.before;
+      return {...value,before,messages:[...older,...value.messages]};
+    });setRun(value.active_run);setPartial(old=>value.active_run?.id===running.current?.id&&old?old:value.active_run?.answer||'');},[]);
   const reload=useCallback(async()=>{
     const token=epoch.current;
     try{
-      const value=selected.current?await agentCall<Conversation>('conversations/'+selected.current):await agentCall<Conversation>('current',post({}));
+      const value=selected.current?await agentCall<Conversation>('conversations/'+selected.current+'?limit=60'):await agentCall<Conversation>('current?limit=60',post({}));
       if(!alive.current||token!==epoch.current)return;
       selected.current=value.id; apply(value);setConnecting(false);
     }catch(e){if(alive.current&&token===epoch.current){setError(errorText(e));setConnecting(false);}}
@@ -120,12 +128,12 @@ export function useAgentConversation(active:boolean) {
       setError(errorText(e));throw e;
     }finally{if(alive.current)setSubmitting(false);}
   };
-  const send=async(text:string,options:TurnOptions={})=>{
+  const send=async(text:string,options:TurnOptions={},files:ChatFile[]=[])=>{
     if(!conversation||submitting||pending.current||run&&!terminal(run.state))return false;
     const id=crypto.randomUUID();
     const request={conversation:conversation.id,body:{id,text,engine:'qwenpaw',capability:'chat',...options}};
     pending.current=request;
-    setConversation(value=>value?{...value,messages:[...value.messages,{id,role:'user',text,data:{}}]}:value);
+    setConversation(value=>value?{...value,messages:[...value.messages,{id,role:'user',text,data:{files}}]}:value);
     await submit(request);return true;
   };
   const command=async(kind:'reply'|'cancel',text='',answers:{questionId:string;text:string}[]=[])=>{
@@ -144,10 +152,18 @@ export function useAgentConversation(active:boolean) {
     const token=++epoch.current;setError('');
     try{
       if(!id){const value=await agentCall<Conversation>('conversations',post({id:crypto.randomUUID()}));id=value.id;}
-      const value=await agentCall<Conversation>('current',post({id}));
-      if(alive.current&&token===epoch.current){selected.current=value.id;apply(value);}
+      const value=await agentCall<Conversation>('current?limit=60',post({id}));
+      if(alive.current&&token===epoch.current){selected.current=value.id;apply(value,true);}
     }catch(e){if(alive.current)setError(errorText(e));}
   };
-  return {conversation,run,partial,error,setError,connecting,submitting,retryable,phase,reload,send,command,choose,
+  async function loadOlder(){
+    if(!conversation?.before)return;
+    const {id,before}=conversation;
+    const page=await agentCall<Conversation>('conversations/'+id+'?limit=60&before='+before);
+    setConversation(value=>value?.id===id&&value.before===before?{
+      ...value,before:page.before,messages:[...page.messages,...value.messages],
+    }:value);
+  }
+  return {conversation,run,partial,loadOlder,error,setError,connecting,submitting,retryable,phase,reload,send,command,choose,
     retry:async()=>{if(pending.current)await submit(pending.current);else await reload();}};
 }

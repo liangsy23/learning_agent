@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -52,6 +54,7 @@ data class ChatMessage(
     val receipts: List<CoEditItem> = emptyList(),
     val id: String = UUID.randomUUID().toString(),
     val runId: String = "",
+    val ordinal: Long = 0,
     val data: JSONObject = JSONObject(),
 ) {
     companion object {
@@ -64,6 +67,7 @@ data class ChatMessage(
                 text = row.getString("text"),
                 id = row.optString("id", UUID.randomUUID().toString()),
                 runId = row.optString("run_id"),
+                ordinal = row.optLong("ordinal"),
                 data = row.optJSONObject("data") ?: JSONObject(),
                 citations = if (refs == null) emptyList() else List(refs.length()) { i ->
                     val ref = refs.getJSONObject(i)
@@ -550,55 +554,71 @@ private fun MiniWaveform() {
 }
 
 @Composable
-internal fun LearningPreferences(client: Client, close: () -> Unit) {
-    var pref by rememberSaveable { mutableStateOf("") }
-    var loaded by rememberSaveable { mutableStateOf(false) }
-    val reload: () -> Unit = {
-        client.loadPreference {
-            pref = it
-            loaded = true
+internal fun LearningPreferences(client: Client, close: () -> Unit, openStudy: (JSONObject) -> Unit = {}) {
+    val scope=rememberCoroutineScope()
+    var data by remember { mutableStateOf<JSONObject?>(null) }
+    var editing by remember { mutableStateOf("") }
+    var draft by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    var discard by remember { mutableStateOf(false) }
+    fun closeOrConfirm() {
+        if(!busy) {
+            if(editing.isNotBlank()&&draft!=(data?.optString(editing)?:""))discard=true else close()
         }
     }
-    LaunchedEffect(Unit) { if (!loaded) reload() }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("关于你 · 学习记忆档案") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "记忆透明可控，助手会按你的偏好讲解与跟进：",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (client.preferenceBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (client.preferenceNotice.isNotBlank()) {
-                    Text(client.preferenceNotice, color = MaterialTheme.colorScheme.error)
+    fun work(block:suspend ()->Unit) {
+        if(busy)return
+        busy=true;error=""
+        scope.launch {
+            try { block() } catch(e:CancellationException){throw e}
+            catch(_:Exception){error="暂时无法更新，请重试。"}
+            finally {busy=false}
+        }
+    }
+    fun load()=work {data=client.apiCall("assistant/memory") as JSONObject}
+    LaunchedEffect(Unit){load()}
+    AlertDialog(onDismissRequest=::closeOrConfirm,title={Text("关于你")},text={
+        Column(Modifier.fillMaxWidth().heightIn(max=480.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement=Arrangement.spacedBy(8.dp)){
+            if(error.isNotEmpty())Text(error,color=MaterialTheme.colorScheme.error)
+            if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+            val profile=data
+            if(profile==null&&!busy)TextButton(onClick=::load){Text("重新读取")}
+            if(profile!=null){
+                listOf("style" to "讲解偏好","rhythm" to "学习节奏","notes" to "补充习惯与目标").forEach { (id,label) ->
+                    CalmDivider()
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                        Text(label,Modifier.weight(1f),fontWeight=FontWeight.Medium)
+                        TextButton(enabled=!busy&&(editing.isBlank()||editing==id),onClick={
+                            if(editing==id)work{
+                                val result=client.apiCall("assistant/memory","PATCH",JSONObject().put(id,draft)) as JSONObject
+                                for(field in listOf("style","rhythm","notes"))profile.put(field,result.getString(field))
+                                data=JSONObject(profile.toString());editing=""
+                            } else {draft=profile.optString(id);editing=id}
+                        }){Text(if(editing==id)"保存" else "编辑")}
+                    }
+                    if(editing==id)OutlinedTextField(draft,{draft=it.take(if(id=="rhythm")400 else 500)},enabled=!busy,
+                        label={Text(label)},minLines=2,modifier=Modifier.fillMaxWidth())
+                    else Text(profile.optString(id).ifBlank{"尚未设置"},color=CalmMuted)
                 }
-                OutlinedTextField(
-                    pref,
-                    { if (it.length <= 1200) pref = it },
-                    label = { Text("你希望助手怎样讲解？") },
-                    enabled = loaded && !client.preferenceBusy,
-                    minLines = 3,
-                    maxLines = 6,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AssistChip(
-                        onClick = { pref = "先给直观类比，再一步步展开公式推导" },
-                        label = { Text("+ 先直觉再推导") },
-                    )
+                CalmDivider()
+                val courses=profile.optJSONArray("courses")
+                if(courses!=null&&courses.length()>0) {
+                    Text("在修课程",fontWeight=FontWeight.Medium)
+                    Text(List(courses.length()){courses.getString(it)}.joinToString("、"),color=CalmMuted)
                 }
-                if (!loaded && !client.preferenceBusy) TextButton(onClick = reload) { Text("重试") }
+                Text("近期关注",fontWeight=FontWeight.Medium)
+                val doubts=profile.optJSONArray("doubts")?.objects().orEmpty()
+                val weak=profile.optJSONArray("weak_topics")
+                if(doubts.isEmpty()&&(weak?.length()?:0)==0)Text("课堂疑问和练习会在这里留下记录。",color=CalmMuted)
+                doubts.forEach{item->TextButton(enabled=editing.isBlank()&&!busy,onClick={close();openStudy(item)}) {
+                    Text(item.optString("course")+" · "+item.optString("quote").take(45),maxLines=2,overflow=TextOverflow.Ellipsis)
+                }}
+                if(weak!=null)for(i in 0 until weak.length())Text(weak.getString(i),fontSize=13.sp)
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { client.savePreference(pref, close) },
-                enabled = loaded && !client.preferenceBusy,
-            ) {
-                Text("保存偏好")
-            }
-        },
-        dismissButton = { TextButton(onClick = close) { Text("返回") } },
-    )
+        }
+    },confirmButton={TextButton(enabled=!busy,onClick=::closeOrConfirm){Text("关闭")}})
+    if(discard)AlertDialog(onDismissRequest={discard=false},title={Text("放弃未保存的修改？")},
+        confirmButton={TextButton(onClick=close){Text("放弃")}},dismissButton={TextButton(onClick={discard=false}){Text("继续编辑")}})
 }

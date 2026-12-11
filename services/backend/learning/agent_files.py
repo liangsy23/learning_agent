@@ -13,6 +13,26 @@ from .db import Asset, sessions
 from .agent_native import message_metadata
 
 LIMIT = 64 * 1024 * 1024
+SYSTEM_DOCUMENTS = {"agents.md", "bootstrap.md", "heartbeat.md", "identity.md", "learning.md",
+                    "memory.md", "profile.md", "soul.md", "tools.md", "user.md"}
+
+
+def runtime_document(relative):
+    path = PurePosixPath(relative.lower())
+    return (len(path.parts) == 1 and path.name in SYSTEM_DOCUMENTS
+            or path.parts and path.parts[0] in {"memory", "digest", "mem_metadata", "mem_session", "mem_agent", ".reme"})
+
+
+def visible_files(data, hidden):
+    files = data.get("files", [])
+    if not files or not hidden:
+        return data
+    return {**data, "files": [f for f in files if f.get("id") not in hidden]}
+
+
+def hidden_snapshot_ids(db, owner):
+    from sqlalchemy import select
+    return set(db.scalars(select(Asset.id).where(Asset.owner == owner, Asset.internal_snapshot.is_(True))))
 
 
 def causal_rows(detail, client_id=None):
@@ -140,7 +160,7 @@ async def capture_files(adapter, owner, detail, client_id=None):
     output = []
     for native_session, path in sources[:20]:
         relative = workspace_relative(path, next(iter(roots)))
-        if not relative:
+        if not relative or runtime_document(relative):
             continue
         async with adapter.http.stream("GET", "/api/workspace/file-download", params={"path": relative, "root": "workspace"}) as response:
             response.raise_for_status()

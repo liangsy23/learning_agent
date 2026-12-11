@@ -731,7 +731,7 @@ export function Classroom({ request, assets, active = true, openStudy }: {
         {[...new Map((lessons.rows || []).map(l => [l.course_id, l])).values()].map(l => <div className="row" key={l.course_id}>
           <span>{l.course} · {l.term}</span>
           <button type="button" className="plain" disabled={!!busy} onClick={() => {
-            if (!window.confirm(`删除《${l.course}》及其全部课次、课堂录音和相关提醒？已上传的课件和保存的笔记会保留。`)) return;
+            if (!window.confirm(`删除《${l.course}》及其全部课次、课堂录音和相关提醒？错题预约会取消，练习对话移入归档。课件和笔记会保留。`)) return;
             void run("delete-course", async () => { await request(`classroom/courses/${l.course_id}`, {method:"DELETE"}); await reload(); setCourseFilter(""); return "课程已删除"; });
           }}>删除课程</button>
         </div>)}

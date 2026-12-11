@@ -10,7 +10,8 @@ from sqlalchemy.dialects.postgresql import insert
 
 from .agent_schema import ACTIVE_STATES, commands, conversations, events, messages, native_sessions, runs
 from .db import Binding, sessions
-from .agent_native import public_products
+from .agent_native import public_products, verified_grade_event
+from .reply_style import clean_scroll_headline
 
 
 def now_ms():
@@ -34,21 +35,49 @@ def owned_run(db, owner, key, lock=False):
 
 
 def run_view(row):
-    return {k: row[k] for k in ("id", "conversation_id", "engine", "capability", "state", "created", "updated", "answer", "waiting", "error")}
+    view = {k: row[k] for k in ("id", "conversation_id", "engine", "capability", "state", "created", "updated", "answer", "waiting", "error")}
+    view["answer"] = clean_scroll_headline(view["answer"])
+    return view
 
 
-def conversation_view(db, owner, key):
+def conversation_view(db, owner, key, limit=None, before=None, at=None):
     row = owned_conversation(db, owner, key)
-    items = db.execute(select(messages).where(messages.c.conversation_id == row.id).order_by(messages.c.ordinal)).mappings()
+    query = select(messages).where(messages.c.conversation_id == row.id)
+    if before is not None:
+        query = query.where(messages.c.ordinal < before)
+    if at is not None:
+        query = query.where(messages.c.ordinal >= at)
+    if limit is None:
+        items = list(db.execute(query.order_by(messages.c.ordinal)).mappings())
+        older = False
+    else:
+        order = messages.c.ordinal if at is not None else messages.c.ordinal.desc()
+        page = list(db.execute(query.order_by(order).limit(limit + 1)).mappings())
+        older = len(page) > limit if at is None else bool(db.scalar(select(messages.c.id).where(
+            messages.c.conversation_id == row.id, messages.c.ordinal < at).limit(1)))
+        items = sorted(page[:limit], key=lambda message: message.ordinal)
     active = db.execute(select(runs).where(runs.c.conversation_id == row.id, runs.c.state.in_(ACTIVE_STATES))).mappings().first()
     projected = []
+    submissions = {}
+    hidden = None
     for message in items:
-        value = {k: message[k] for k in ("id", "role", "text", "data", "created", "run_id")}
+        value = {k: message[k] for k in ("id", "role", "text", "data", "created", "run_id", "ordinal")}
+        if value["data"].get("files"):
+            from .agent_files import hidden_snapshot_ids, visible_files
+            if hidden is None:
+                hidden = hidden_snapshot_ids(db, owner)
+            value["data"] = visible_files(value["data"], hidden)
+        if value["role"] == "assistant":
+            value["text"] = clean_scroll_headline(value["text"])
+        if value["role"] == "user" and value["run_id"] and value["data"].get("mastery_answer"):
+            submissions[value["run_id"]] = value["data"]["mastery_answer"]
         if value["data"].get("products"):
-            value["data"] = {**value["data"], "products": public_products([{"metadata": p} for p in value["data"]["products"]])}
+            value["data"] = {**value["data"], "products": public_products(
+                [{"metadata": p} for p in value["data"]["products"]], submissions.get(value["run_id"]))}
         projected.append(value)
     return dict(row) | {"messages": projected,
-                        "active_run": run_view(active) if active else None}
+                        "active_run": run_view(active) if active else None,
+                        "before": items[0].ordinal if older and items else None}
 
 
 def create_conversation(db, owner, key, title):
@@ -110,6 +139,8 @@ def enqueue(db, owner, conversation, key, text, engine, capability, payload, fin
         cancel_requested=False, lease=None, lease_until=0))
     context = {k: payload[k] for k in ("source", "note_id", "knowledge_ids", "knowledge_titles") if payload.get(k)}
     user_data = {"context": context} if context else {}
+    if payload.get("attachments"):
+        user_data["files"] = payload["attachments"]
     for name in ("mastery_answer", "mastery_skip"):
         if payload.get(name):
             user_data[name] = payload[name]
@@ -159,7 +190,8 @@ def persist(key, lease_token, kind=None, data=None, native_seq=None, **values):
         if native_seq is not None and native_seq <= row.native_seq:
             return
         if kind:
-            add_event(db, key, kind, data or {}, native_seq)
+            event_data = verified_grade_event(data, row.payload.get("mastery_answer")) if kind in ("product", "tool", "result") else data
+            add_event(db, key, kind, event_data or {}, native_seq)
         if kind == "waiting" and data.get("text"):
             identity = str(native_seq) if native_seq is not None else hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
             append_message(db, row.conversation_id, uuid5(NAMESPACE_URL, key + ":question:" + identity), "assistant", data["text"],
@@ -175,9 +207,13 @@ def finish(key, lease, state, answer="", error=""):
         row = db.execute(select(runs).where(runs.c.id == key, runs.c.lease == lease).with_for_update()).mappings().first()
         if not row:
             raise LeaseLost()
+        if row.payload.get("check_transfer") and row.cancel_requested:
+            state, answer, error = "cancelled", "", ""
         outputs = db.execute(select(events).where(events.c.run_id == key, events.c.kind.in_(("result", "product", "tool", "files"))).order_by(events.c.id)).mappings().all()
-        products = public_products([{"data": event.data} for event in outputs])
+        products = public_products([{"data": event.data} for event in outputs], row.payload.get("mastery_answer"))
         data = {"engine": row.engine, "capability": row.capability}
+        if state == "completed" and answer and row.payload.get("check_transfer"):
+            data["transfer_reviewed"] = True
         captured = {file["id"]: file for event in outputs if event.kind == "files" for file in event.data.get("files", [])}
         if captured:
             data["files"] = list(captured.values())
@@ -198,10 +234,16 @@ def finish(key, lease, state, answer="", error=""):
         if answer or products or receipts:
             append_message(db, row.conversation_id, uuid5(NAMESPACE_URL, key + ":assistant"), "assistant", answer,
                            data, run=key)
+        # DeepTutor persists the grade before generating tutor prose. A later
+        # interruption must not undo that committed learner action.
+        if products and row.payload.get("mastery_answer"):
+            from .followup_evidence import record_grade
+            record_grade(db, row, products)
         db.execute(update(runs).where(runs.c.id == key).values(state=state, answer=answer, error=error,
             waiting=None, updated=now_ms(), lease=None, lease_until=0))
         db.execute(update(conversations).where(conversations.c.id == row.conversation_id).values(updated=now_ms()))
-        if state == "completed" and row.native_ref and row.capability != "schedule":
+        local_assessment_reply = row.payload.get("assessment_rule") and not row.dispatched
+        if state == "completed" and row.native_ref and row.capability != "schedule" and not local_assessment_reply:
             latest = db.scalar(select(messages.c.ordinal).where(messages.c.conversation_id == row.conversation_id).order_by(messages.c.ordinal.desc()).limit(1)) or 0
             db.execute(update(native_sessions).where(native_sessions.c.id == row.native_ref).values(synced_order=latest))
         if state == "cancelled":

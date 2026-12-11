@@ -26,6 +26,13 @@ internal class Classes(val context: Context) {
     val identity
         get() = prefs.getString("identity", "") ?: ""
 
+    var automaticRecording: Boolean
+        get() = identity.isNotEmpty() && prefs.getString("automaticRecordingFor", null) == identity
+        set(enabled) {
+            prefs.edit().putString("automaticRecordingFor", if (enabled) identity else null).commit()
+            if (!enabled) Recorder.updateAutomaticWindow(null)
+        }
+
     init {
         manager.createNotificationChannel(
             NotificationChannel("classes", "上课提醒", NotificationManager.IMPORTANCE_HIGH)
@@ -95,6 +102,7 @@ internal class Classes(val context: Context) {
             val old = byId(rows())
             val next = byId(rows)
             val now = System.currentTimeMillis()
+            Recorder.captureState.value.automaticLesson?.let { Recorder.updateAutomaticWindow(if (automaticRecording) next[it] else null) }
             // A semester import can exceed Android's per-app alarm limit.
             val upcoming =
                 next.values
@@ -236,25 +244,41 @@ class LessonAlarm : BroadcastReceiver() {
         c.rearmCached(delivered = id)
         val item = c.lesson(id) ?: return
         if (item.getLong("starts") * 1000 > System.currentTimeMillis()) return
-        val confirm =
-            PendingIntent.getActivity(
-                context,
-                0,
-                Intent(context, ConfirmLesson::class.java).setData(intent.data),
-                PendingIntent.FLAG_IMMUTABLE,
-            )
-        c.manager.notify(
-            id,
-            1,
-            Notification.Builder(context, "classes")
-                .setSmallIcon(R.drawable.ic_alan_notification)
-                .setContentTitle(item.getString("course"))
-                .setContentText("上课时间到了，点此确认是否录音")
-                .setContentIntent(confirm)
-                .setAutoCancel(true)
-                .build(),
-        )
+        if (c.automaticRecording && Recorder.captureState.value.phase == CapturePhase.IDLE &&
+            context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            (Build.VERSION.SDK_INT < 30 || MainActivity.visible)) {
+            try {
+                context.startForegroundService(Recorder.automaticIntent(context, id))
+                return
+            } catch (_: RuntimeException) {
+                // The OS can revoke the foreground start exemption after this check.
+            }
+        }
+        promptRecording(c, item)
     }
+}
+
+internal fun promptRecording(c: Classes, item: JSONObject) {
+    val context = c.context
+    val id = item.getString("id")
+    val confirm =
+        PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, ConfirmLesson::class.java).setData(Uri.fromParts("lesson", id, null)),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+    c.manager.notify(
+        id,
+        1,
+        Notification.Builder(context, "classes")
+            .setSmallIcon(R.drawable.ic_alan_notification)
+            .setContentTitle(item.getString("course"))
+            .setContentText(if (c.automaticRecording) "自动录音未启动，点此手动开始" else "上课时间到了，点此确认是否录音")
+            .setContentIntent(confirm)
+            .setAutoCancel(true)
+            .build(),
+    )
 }
 
 internal class ClassSync(val c: Classes) {
@@ -302,6 +326,7 @@ internal class ClassSync(val c: Classes) {
             val rows = JSONArray(call("android", advice = true))
             val reminders = JSONArray(call("reminders/android", advice = true))
             for(i in 0 until reminders.length()) rows.put(reminders.getJSONObject(i))
+            var remindersUpdated=false
             for ((id, edition) in c.postAdvice(rows, identity)) {
                 val body =
                     JSONObject()
@@ -310,9 +335,12 @@ internal class ClassSync(val c: Classes) {
                         .toString()
                         .toRequestBody("application/json".toMediaType())
                 val reminder = reminders.objects().find { it.optString("id") == id }
-                if(reminder != null) call("reminders/$id/ack", JSONObject().put("edition", edition).toString().toRequestBody("application/json".toMediaType()), advice = true)
-                else call("$id/action", body, advice = true)
+                if(reminder != null){
+                    call("reminders/$id/ack", JSONObject().put("edition", edition).toString().toRequestBody("application/json".toMediaType()), advice = true)
+                    remindersUpdated=true
+                } else call("$id/action", body, advice = true)
             }
+            if(remindersUpdated)ReminderAlarms(c.context).replace(JSONArray(call("goals", advice=true)).objects())
         }
 
     companion object {

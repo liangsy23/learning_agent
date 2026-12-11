@@ -32,8 +32,8 @@ android {
         applicationId = providers.gradleProperty("alanApplicationId").getOrElse("dev.learning.agent.lan")
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.6.0-dev.4"
+        versionCode = 16
+        versionName = "0.6.0-dev.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     sourceSets.getByName("main").assets.srcDir("../../../shared")

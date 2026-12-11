@@ -24,8 +24,16 @@ import java.util.Date
 import java.util.TimeZone
 import java.util.UUID
 
+private fun repeatLabel(days: Int) = when (days) {
+    0 -> "仅一次"
+    1 -> "每天"
+    7 -> "每周"
+    14 -> "每两周"
+    else -> "每隔 $days 天"
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun AgentScheduledTasks(client: Client, open: (String) -> Unit) {
+@Composable internal fun AgentScheduledTasks(client: Client, open: (String) -> Unit, revision: Int) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var jobs by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -34,6 +42,8 @@ import java.util.UUID
     var title by remember { mutableStateOf("") }
     var text by remember { mutableStateOf("") }
     var due by remember { mutableLongStateOf(0) }
+    var repeatDays by remember { mutableIntStateOf(0) }
+    var repeatMenu by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var formId by remember { mutableStateOf(UUID.randomUUID().toString()) }
@@ -42,10 +52,15 @@ import java.util.UUID
     suspend fun refresh() { jobs = client.agentGet("schedules").objects() }
     fun status(job: JSONObject): String {
         val state = job.optJSONObject("state")?.optString("last_status").orEmpty()
+        val days = job.optJSONObject("schedule")?.optInt("repeat_every_days") ?: 0
         return when {
             state == "running" -> "正在处理"
-            state == "error" -> "这次运行未成功"
             !job.optBoolean("enabled") -> "已暂停"
+            state == "error" -> "这次运行未成功"
+            days > 0 -> {
+                val next = runCatching { Date.from(Instant.parse(job.getJSONObject("state").getString("next_run_at"))) }.getOrNull()
+                repeatLabel(days) + (next?.let { " · 下次 " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(it) } ?: "")
+            }
             state == "success" -> "已运行，查看结果"
             else -> runCatching { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date.from(Instant.parse(job.getJSONObject("schedule").getString("run_at")))) }.getOrDefault("已安排")
         }
@@ -71,31 +86,30 @@ import java.util.UUID
     fun edit(job: JSONObject?) {
         formId = UUID.randomUUID().toString(); selected = job
         title = job?.optString("title").orEmpty(); text = job?.optString("text").orEmpty()
-        due = runCatching { Instant.parse(job!!.getJSONObject("schedule").getString("run_at")).toEpochMilli() }.getOrDefault(0)
+        val next = job?.optJSONObject("state")?.optString("next_run_at")?.takeUnless { it.isBlank() || it == "null" }
+        due = runCatching { Instant.parse(next ?: job?.optJSONObject("schedule")?.optString("run_at")).toEpochMilli() }.getOrDefault(0)
+        repeatDays = job?.optJSONObject("schedule")?.optInt("repeat_every_days") ?: 0
+        repeatMenu = false
         editing = true; error = ""
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(revision) {
         while (true) {
             try { refresh() } catch (e: CancellationException) { throw e } catch (e: Exception) { error = "任务暂时无法读取，请稍后重试。" }
             delay(10000)
         }
     }
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(top=16.dp), horizontalArrangement=Arrangement.SpaceBetween) {
-            Text("安排阿蓝做的事", fontSize=18.sp, fontWeight=FontWeight.Medium, modifier=Modifier.padding(top=10.dp))
-            TextButton(onClick={edit(null)}) { Text("安排任务") }
-        }
-        if (jobs.isEmpty()) Text("把需要在指定时间处理的事交给阿蓝。", color=CalmMuted, fontSize=14.sp, modifier=Modifier.padding(vertical=16.dp))
         jobs.forEach { job ->
             Column(Modifier.fillMaxWidth().clickable { selected=job; editing=false; error="" }.padding(vertical=18.dp)) {
                 Text(job.optString("title"),fontSize=17.sp)
-                Text(status(job),color=CalmMuted,fontSize=14.sp,modifier=Modifier.padding(top=8.dp))
+                Text("阿蓝执行 · "+status(job),color=CalmMuted,fontSize=14.sp,modifier=Modifier.padding(top=8.dp))
             }
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
         }
         if (error.isNotBlank()) Text(error,color=MaterialTheme.colorScheme.error,fontSize=13.sp)
     }
-    if (selected != null || editing) ModalBottomSheet(onDismissRequest={if(!busy){selected=null;editing=false}},containerColor=MaterialTheme.colorScheme.surface) {
+    if (selected != null || editing) ModalBottomSheet(onDismissRequest={if(!busy){selected=null;editing=false}},
+        sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),containerColor=MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
             Text(if(editing) "安排任务" else selected!!.optString("title"),fontSize=21.sp,fontWeight=FontWeight.SemiBold)
             if (editing) {
@@ -105,15 +119,23 @@ import java.util.UUID
                     val cal=Calendar.getInstance().apply{if(due>0)timeInMillis=due}
                     DatePickerDialog(context,{_,y,m,d->cal.set(y,m,d);TimePickerDialog(context,{_,h,min->cal.set(Calendar.HOUR_OF_DAY,h);cal.set(Calendar.MINUTE,min);cal.set(Calendar.SECOND,0);cal.set(Calendar.MILLISECOND,0);due=cal.timeInMillis},cal.get(Calendar.HOUR_OF_DAY),cal.get(Calendar.MINUTE),true).show()},cal.get(Calendar.YEAR),cal.get(Calendar.MONTH),cal.get(Calendar.DAY_OF_MONTH)).show()
                 }){Text(if(due>0)DateFormat.getDateTimeInstance().format(Date(due)) else "选择执行时间")}
+                Box {
+                    TextButton(enabled=!busy,onClick={repeatMenu=true}) { Text("重复 · " + repeatLabel(repeatDays)) }
+                    DropdownMenu(expanded=repeatMenu,onDismissRequest={repeatMenu=false}) {
+                        listOf(0,1,7,14,repeatDays).distinct().forEach { days ->
+                            DropdownMenuItem(text={Text(repeatLabel(days))},onClick={repeatDays=days;repeatMenu=false})
+                        }
+                    }
+                }
                 Button(enabled=!busy&&title.isNotBlank()&&text.isNotBlank()&&due>System.currentTimeMillis(),onClick={
                     val cid=selected?.optString("conversation_id")?.takeIf{it.isNotBlank()}?:client.conversationId
-                    operation("schedules"+(selected?.let{"/${it.getString("id")}"}?:""),if(selected==null)"POST" else "PUT",JSONObject().put("id",formId).put("conversation_id",cid).put("title",title).put("text",text).put("run_at",Instant.ofEpochMilli(due).toString()).put("timezone",TimeZone.getDefault().id))
+                    operation("schedules"+(selected?.let{"/${it.getString("id")}"}?:""),if(selected==null)"POST" else "PUT",JSONObject().put("id",formId).put("conversation_id",cid).put("title",title).put("text",text).put("run_at",Instant.ofEpochMilli(due).toString()).put("timezone",TimeZone.getDefault().id).put("repeat_every_days",if(repeatDays==0) JSONObject.NULL else repeatDays))
                 }) { Text("保存任务") }
             } else selected?.let { job ->
                 Text(job.optString("text"),fontSize=16.sp)
-                Text(status(job),color=CalmMuted)
+                Text("阿蓝执行 · "+status(job),color=CalmMuted)
                 job.optString("conversation_id").takeIf{it.isNotBlank()&&it!="null"}?.let { cid -> TextButton(enabled=!busy,onClick={selected=null;open(cid)}){Text("查看对话与结果")} }
-                TextButton(enabled=!busy,onClick={edit(job)}){Text("修改任务与时间")}
+                TextButton(enabled=!busy&&job.optJSONObject("schedule")?.optString("type")!="cron",onClick={edit(job)}){Text("修改任务与时间")}
                 fun act(action:String){val key=job.getString("id")+":"+action;if(commandKey!=key){commandKey=key;commandId=UUID.randomUUID().toString()};operation("schedules/${job.getString("id")}/action","POST",JSONObject().put("id",commandId).put("conversation_id",job.optString("conversation_id").takeIf{it.isNotBlank()&&it!="null"}?:client.conversationId).put("action",action))}
                 TextButton(enabled=!busy,onClick={act(if(job.optBoolean("enabled"))"pause" else "resume")}){Text(if(job.optBoolean("enabled"))"暂停后续执行" else "继续任务")}
                 TextButton(enabled=!busy,onClick={act("delete")}){Text("取消后续执行")}

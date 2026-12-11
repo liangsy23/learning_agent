@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>课件原页</title>
+<link rel="stylesheet" href="/pdfjs/web/pdf_viewer.css">
+<style>
+html,body{margin:0;height:100%;font:14px system-ui,sans-serif;background:#f5f6f8;color:#333}
+body{display:flex;flex-direction:column}
+#reader{position:relative;flex:1;min-height:0}
+#viewerContainer{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain}
+#reader.has-outline #viewerContainer{left:190px}
+#outline{position:absolute;inset:0 auto 0 0;width:190px;overflow:auto;background:#fff;border-right:1px solid #e8eaed;z-index:2}
+#outline ul{margin:0;padding:5px 5px 5px 13px;list-style:none}
+#outline button,#outline span{color:#38404a;background:none;border:0;text-align:left;padding:6px;overflow-wrap:anywhere}
+#outline button{cursor:pointer}
+nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:5px 10px;background:white;border-bottom:1px solid #e8eaed}
+nav form{display:flex;align-items:center;gap:3px;margin-right:auto}
+#phrase{width:9rem;max-width:38vw;text-align:left;padding:4px 6px}
+#find-status{min-width:2.4em;font-size:12px;color:#647083}
+@media(max-width:520px){#reader.has-outline #viewerContainer{left:0}#outline{width:min(80vw,235px);box-shadow:4px 0 16px #1112}}
+nav a,nav button{color:#38404a;background:transparent;border:0;padding:5px;cursor:pointer}
+input{width:4ch;text-align:center;color:inherit;border:1px solid #dfe2e7;border-radius:4px}
+#status{position:absolute;top:50px;left:16px;background:white;padding:5px}
+</style>
+<nav aria-label="阅读选项">
+  <button id="outline-button" aria-controls="outline" aria-expanded="false" hidden>目录</button>
+  <form id="find">
+    <input id="phrase" type="search" aria-label="在课件中搜索" placeholder="搜索课件">
+    <button type="button" id="find-prev" aria-label="上一个匹配">↑</button>
+    <button aria-label="下一个匹配">↓</button>
+    <output id="find-status" aria-live="polite"></output>
+  </form>
+  <label>第 <input id="page" type="number" min="1" aria-label="跳到页码"> / <span id="total">…</span> 页</label>
+  <button id="smaller" aria-label="缩小">−</button><button id="larger" aria-label="放大">＋</button>
+  <button id="fit">适合宽度</button>
+  <a id="original" target="_blank" rel="noopener">打开原件</a>
+</nav>
+<div id="reader">
+  <aside id="outline" aria-label="课件目录" hidden></aside>
+  <div id="viewerContainer" tabindex="0"><div class="pdfViewer"></div></div>
+  <div id="status" role="status">正在读取课件…</div>
+</div>
+<script type="module" src="/course-pdf.js"></script>
+</html>

@@ -390,7 +390,6 @@ export function Advice({
               </label>
             </div>
             <div className="row">
-              <small className="muted">创建后将自动拆解为「回听核对 → 笔记沉淀 → 自测巩固」三步守护进度</small>
               <button type="submit" disabled={goalBusy}>
                 {goalBusy ? "正在添加…" : "交由助手跟进"}
               </button>
@@ -431,12 +430,12 @@ export function Advice({
                     {g.due_label ? `${g.due_label} · ` : ""}
                     {g.title}
                   </strong>
-                  <p className="muted followup-goal__sub">
+                  {g.steps.length>0?<p className="muted followup-goal__sub">
                     {g.course ? `${g.course} · ` : ""}已完成 {doneCount}/{g.steps.length} 步
                     {doneCount < g.steps.length
                       ? `（下一步：${g.steps.find((s) => !s.done)?.label}）`
                       : "（已全部达成！）"}
-                  </p>
+                  </p>:g.course?<p className="muted followup-goal__sub">{g.course}</p>:null}
                 </div>
                 <div className="step-dots" role="group" aria-label="步骤打卡进度">
                   {g.steps.map((st, idx) => (

@@ -14,12 +14,27 @@ function alanInline(parent,text) {
 }
 let alanGeneration=0,alanMeasurementQueued=false,alanResizeObserver;
 function alanMeasure(){const root=document.getElementById('formula');return Math.ceil(Math.max(root.scrollHeight,root.getBoundingClientRect().height)+18);}
+function alanFitDisplay(root){
+  const formula=root.querySelector('.katex-display > .katex');
+  if(!formula || !root.clientWidth)return;
+  formula.style.fontSize='';
+  formula.style.whiteSpace='';
+  if(root.scrollWidth<=root.clientWidth)return;
+  const scale=(root.clientWidth-1)/root.scrollWidth;
+  if(scale<.85){
+    // KaTeX keeps fractions and terms together and provides breaks at operators.
+    formula.style.whiteSpace='normal';
+  }else{
+    formula.style.fontSize=`${parseFloat(getComputedStyle(formula).fontSize)*scale}px`;
+  }
+}
 function alanScheduleMeasurement(){
   if(alanMeasurementQueued)return;
   alanMeasurementQueued=true;
   Promise.resolve(document.fonts?.ready).then(()=>requestAnimationFrame(()=>{
     alanMeasurementQueued=false;
     const root=document.getElementById('formula');
+    alanFitDisplay(root);
     const multiline=root.getBoundingClientRect().height>parseFloat(getComputedStyle(root).lineHeight)+1;
     if(window.AlanMath)window.AlanMath.measured(alanGeneration,alanMeasure(),multiline);
   }));

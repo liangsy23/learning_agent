@@ -4,7 +4,7 @@ export type Term = {id:string; name:string; starts_on:string|null; teaching_week
 export type Course = {id:string; name:string; term_id:string; term:string; teacher:string; location:string};
 export type Lesson = {id:string;course_id:string;course:string;term:string;starts:number;ends:number;cancelled:boolean;teacher:string;location:string;teaching_week:number|null;week_pattern:string;material_id:string|null;chapter:string};
 export type Note = {id:string;title:string;revision:number;content?:string;source:StudySource};
-export type Recording = {id:string;lesson_id:string;status:string;error:string|null;segments:{start_ms:number;end_ms:number;text:string}[]|null;evidence:{topic:string;segment:number;material_id?:string;chapter?:string}[]|null};
+export type Recording = {id:string;lesson_id:string;status:string;error:string|null;segments:{start_ms:number;end_ms:number;text:string}[]|null;evidence:{topic:string;segment:number;material_id?:string;chapter?:string}[]|null;question_segments?:number[];pending_marks_ms?:number[]};
 export type Activity = {id:string;kind:string;source:StudySource;created?:number;product:Record<string,any>;answer:any};
 export const toolNames:Record<string,string>={layers:'三层学习法',socratic:'苏格拉底式学习',quiz:'练习题',graph:'知识图谱'};
 export function apiSource(s:StudySource){return {course_id:s.course_id,asset_id:s.asset_id,recording_id:s.recording_id,segment:s.segment,page:s.page};}

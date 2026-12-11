@@ -1,12 +1,12 @@
 {
   "name": "learning-workspace",
-  "version": "0.7.0-dev.3",
+  "version": "0.7.0-dev.6",
   "private": true,
   "type": "module",
   "scripts": {
     "build:report": "node scripts/build-report.mjs",
-    "prebuild": "npm run build:report",
-    "predev": "npm run build:report",
+    "prebuild": "npm run build:report && node scripts/prepare-pdf.mjs",
+    "predev": "npm run build:report && node scripts/prepare-pdf.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build"
   },
@@ -15,6 +15,7 @@
     "katex": "0.16.47",
     "marked": "17.0.1",
     "mermaid": "12.4.1",
+    "pdfjs-dist": "6.5.438",
     "react": "19.1.1",
     "react-dom": "19.1.1",
     "react-markdown": "10.1.0",

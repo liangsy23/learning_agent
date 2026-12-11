@@ -14,3 +14,4 @@ dist/
 build/
 local.properties
 apps/web/public/report/
+apps/web/public/pdfjs/

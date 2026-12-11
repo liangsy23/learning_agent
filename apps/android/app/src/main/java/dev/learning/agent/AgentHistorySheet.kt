@@ -50,8 +50,13 @@ internal fun AgentHistorySheet(client: Client) {
             Text(if (importing) "导入原程序对话" else "对话记录", style = MaterialTheme.typography.titleLarge)
             if (!importing) {
                 TextButton(onClick = { action { client.chooseConversation(); client.chatHistoryOpen = false } }, enabled = !busy && !client.chatSubmitting) { Text("新建对话") }
-                Row { TextButton(onClick = { archived = false }, enabled = !busy) { Text("最近") };TextButton(onClick = { archived = true }, enabled = !busy) { Text("已归档") };TextButton(onClick = { importing = true }, enabled = !busy) { Text("导入原程序对话") } }
+                Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected=!archived, onClick={archived=false}, enabled=!busy, label={Text("最近")})
+                    FilterChip(selected=archived, onClick={archived=true}, enabled=!busy, label={Text("已归档")})
+                    TextButton(onClick={importing=true}, enabled=!busy){Text("导入对话")}
+                }
             } else {
+                TextButton(onClick={importing=false},enabled=!busy){Text("返回对话记录")}
                 Row { TextButton(onClick = { engine = "deeptutor";source = "" }, enabled = !busy) { Text("DeepTutor") }; TextButton(onClick = { engine = "qwenpaw";source = "" }, enabled = !busy) { Text("QwenPaw") } }
                 if (sources.size > 1) Row { sources.forEach { s -> TextButton(onClick = { source = s.getString("id") }, enabled = !busy) { Text(s.optString("title")) } } }
             }
@@ -62,7 +67,7 @@ internal fun AgentHistorySheet(client: Client) {
                     TextButton(onClick = { action {
                         val id = if (importing) (client.apiCall("agent/native/import", "POST", JSONObject().put("engine", engine).put("source_id", source).put("native_id", row.getString("id")).put("id", UUID.randomUUID().toString())) as JSONObject).getString("id") else row.getString("id")
                         client.chooseConversation(id); client.chatHistoryOpen = false
-                    } }, enabled = !busy && (importing || !archived) && !client.chatSubmitting, modifier = Modifier.weight(1f)) { Text(row.optString("title", "未命名对话")) }
+                    } }, enabled = !busy && (importing || !archived) && !client.chatSubmitting, modifier = Modifier.weight(1f)) { Text(row.optString("title", "未命名对话"),modifier=Modifier.fillMaxWidth()) }
                     if (!importing) TextButton(onClick = { action {
                         client.apiCall("agent/conversations/${row.getString("id")}", "PATCH", JSONObject().put("archived", !archived));load()
                     } }, enabled = !busy) { Text(if (archived) "恢复" else "归档") }

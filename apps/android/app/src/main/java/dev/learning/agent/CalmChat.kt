@@ -7,6 +7,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
@@ -44,14 +47,34 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
     val list = rememberLazyListState()
     var query by rememberSaveable { mutableStateOf("") }
     var add by remember { mutableStateOf(false) }
+    var speech by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<String?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     val clipboard = LocalClipboardManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val following by remember { derivedStateOf { !list.canScrollBackward } }
-    val visibleMessages = remember(client.messages, query) {
-        client.messages.filter { query.isBlank() || it.text.contains(query, true) }.asReversed()
+    var searchMatches by remember { mutableStateOf(emptyList<org.json.JSONObject>()) }
+    var focused by remember { mutableStateOf("") }
+    var searchError by remember { mutableStateOf("") }
+    var contextPage by remember { mutableStateOf<List<ChatMessage>?>(null) }
+    val visibleMessages = (contextPage?:client.messages).asReversed()
+    LaunchedEffect(query,client.conversationId,client.chatSearchOpen) {
+        if(query.isBlank()||client.conversationId.isBlank()||!client.chatSearchOpen){searchMatches=emptyList();return@LaunchedEffect}
+        kotlinx.coroutines.delay(200)
+        try {
+            searchMatches=(client.apiCall("agent/conversations/${client.conversationId}/search",
+                query="q" to query.trim().take(200)) as org.json.JSONArray).objects()
+        } catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(_:Exception){searchMatches=emptyList()}
+    }
+    LaunchedEffect(client.conversationId){contextPage=null;focused=""}
+    LaunchedEffect(focused,contextPage) {
+        if(focused.isNotBlank()){
+            val index=visibleMessages.indexOfFirst{it.id==focused}
+            if(index>=0)list.requestScrollToItem(index)
+        }
     }
 
     LaunchedEffect(client.messages.size, client.partial, client.chatBusy) {
@@ -61,20 +84,39 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
     }
 
     fun send() {
-        if (client.chatDraft.isBlank() || client.chatBusy || !client.chatLoaded || client.chatRunning || client.chatNeedsRefresh) return
+        if (!client.canSendChatDraft || client.chatBusy || !client.chatLoaded || client.chatRunning || client.chatNeedsRefresh) return
         keyboard?.hide()
         focus.clearFocus()
-        query = ""
+        query = "";contextPage=null;focused=""
         list.requestScrollToItem(0)
         client.ask()
     }
 
     Column(Modifier.fillMaxSize()) {
+        AssessmentNotice(client)
         if (client.chatSearchOpen) TextField(
             query, { query = it }, placeholder = { Text("搜索对话…") }, singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             shape = RoundedCornerShape(18.dp), colors = calmSearchColors(),
         )
+        if(client.chatSearchOpen&&query.isNotBlank())Column(Modifier.heightIn(max=168.dp).verticalScroll(rememberScrollState()).padding(horizontal=16.dp)){
+            if(searchError.isNotBlank())Text(searchError,color=MaterialTheme.colorScheme.error)
+            else if(searchMatches.isEmpty())Text("暂无匹配消息",color=CalmMuted)
+            searchMatches.forEach { item ->
+                TextButton(onClick={scope.launch {
+                    val id=item.getString("id")
+                    try {
+                        if(visibleMessages.none{it.id==id}){
+                            val page=client.apiCall("agent/conversations/${client.conversationId}/messages/$id/context") as org.json.JSONObject
+                            contextPage=page.getJSONArray("messages").objects().map(ChatMessage::from)
+                        }
+                        query="";client.chatSearchOpen=false;focused=id
+                    } catch(e:kotlinx.coroutines.CancellationException){throw e}
+                    catch(_:Exception){searchError="这段对话暂时无法读取"}
+                }}){Text(item.getString("text").take(135),maxLines=2,overflow=TextOverflow.Ellipsis)}
+            }
+        }
+        if(contextPage!=null)TextButton(onClick={contextPage=null;focused="";list.requestScrollToItem(0)}){Text("回到最新消息")}
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 state = list, reverseLayout = true, modifier = Modifier.fillMaxSize(),
@@ -88,7 +130,7 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
                 }
                 if (client.chatBusy && client.chatLoaded && query.isBlank()) item {
                     if (client.partial.isNotBlank()) CalmBubble(client.partial, false) { selected = it }
-                    else Text("正在思考…", fontSize = 14.sp, color = CalmMuted,
+                    else Text(if (client.checkingExplanation) "正在核对推导…" else "正在思考…", fontSize = 14.sp, color = CalmMuted,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
                 }
                 if (client.chatWaiting && query.isBlank()) item {
@@ -98,7 +140,7 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
                 }
                 items(visibleMessages, key = { it.id }) { message ->
                     if (!(client.chatWaiting && message.data.optString("kind") == "question" && message.runId == client.activeAgentRun?.optString("id")))
-                    CalmBubble(if (message.data.optJSONArray("products")?.objects()?.any { it.has("visualization")||it.has("research_report") } == true) "" else message.text, message.role == "user", extra = {
+                    CalmBubble(if (message.data.optJSONArray("products")?.objects()?.any { it.has("visualization")||it.has("research_report") } == true) "" else message.text, message.role == "user", highlighted = focused==message.id, extra = {
                         message.data.optJSONArray("products")?.objects()?.forEach { product ->
                             product.optJSONObject("mastery_question")?.let { card -> AgentMasteryCard(client, card) }
                             product.optJSONObject("research_outline")?.let { outline -> AgentResearchOutline(client, message, outline) }
@@ -107,6 +149,24 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
                             if (product.optJSONObject("research_report")?.optBoolean("partial") == true) Text("部分研究未完成，可补充资料后继续。", color = CalmMuted)
                         }
                         if(message.data.optString("kind")=="scheduled_result")Text(message.data.optString("title","安排的工作")+" · "+when(message.data.optString("state")){"success"->"运行结果";"error"->"运行未成功";"cancelled"->"已停止";else->"运行结果"},fontSize=12.sp,color=CalmMuted)
+                        val products=message.data.optJSONArray("products")?.objects().orEmpty()
+                        val visuals=products.count{ it.has("visualization") }
+                        val report=products.any{ it.has("research_report") }
+                        if(visuals>0||report){
+                            val action:(Int?)->Unit={index->scope.launch{
+                                try{
+                                    val body=org.json.JSONObject()
+                                    if(index!=null)body.put("visualization",index)
+                                    val source=client.chatContext?.optionalText("course_id")
+                                    if(source!=null)body.put("course_id",source)
+                                    val result=client.apiCall("agent/conversations/${client.conversationId}/messages/${message.id}/collect","POST",body) as org.json.JSONObject
+                                    openFile((result.optJSONObject("source")?:org.json.JSONObject()).put("note_id",result.getString("id")))
+                                }catch(e:kotlinx.coroutines.CancellationException){throw e}
+                                catch(_:Exception){searchError="学习成果暂时无法保存"}
+                            }}
+                            if(report)TextButton(onClick={action(null)}){Text("收进资料库")}
+                            repeat(visuals){index->TextButton(onClick={action(index)}){Text(if(visuals>1)"保存图 "+(index+1)+" 到资料库" else "收进资料库")}}
+                        }
                         message.data.optJSONArray("files")?.objects()?.forEach { file ->
                             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                                 TextButton(onClick={openFile(org.json.JSONObject().put("asset_id",file.getString("id")).put("name",file.getString("name")))},modifier=Modifier.weight(1f)){Text(file.getString("name"))}
@@ -114,6 +174,11 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
                             }
                         }
                     }) { selected = it }
+                }
+                if(contextPage==null&&client.olderChatBefore>0)item {
+                    TextButton(enabled=!client.olderChatBusy,onClick=client::loadOlderChat){
+                        Text(if(client.olderChatBusy)"正在读取…" else "查看更早消息")
+                    }
                 }
             }
             androidx.compose.animation.AnimatedVisibility(
@@ -127,6 +192,7 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
                 }
             }
         }
+        if(searchError.isNotBlank()&&!client.chatSearchOpen)Text(searchError,Modifier.padding(horizontal=20.dp),color=MaterialTheme.colorScheme.error,fontSize=13.sp)
         if (client.chatNotice.isNotBlank()) Row(
             Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -148,6 +214,32 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
             TextButton(onClick={client.chatKnowledgeOpen=true},modifier=Modifier.weight(1f)){Text(client.knowledgeTitles.firstOrNull()?:"学习资料",fontSize=12.sp,maxLines=1)}
             CalmIcon("close","移除学习资料"){client.knowledgeIds=emptyList();client.knowledgeTitles=emptyList()}
         }
+        if (client.chatAttachmentIds.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 148.dp).verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)) {
+                for (id in client.chatAttachmentIds) {
+                    val file = client.files.firstOrNull { it.id == id }
+                    val uploadTask = client.fileUploads.firstOrNull { it.id == id }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(file?.name ?: uploadTask?.name ?: "附件", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val status = uploadTask?.error ?: when {
+                                file != null -> null
+                                uploadTask != null -> "正在上传…"
+                                else -> "文件已移除"
+                            }
+                            if (status != null) Text(status, fontSize = 12.sp, color = CalmMuted)
+                        }
+                        if (uploadTask?.state == FileUploadState.FAILED) {
+                            TextButton(onClick = { client.retryFile(context.contentResolver, id) }) { Text("重试") }
+                        }
+                        if ((file != null || uploadTask == null || uploadTask.state == FileUploadState.FAILED) && !client.chatNeedsRefresh) {
+                            CalmIcon("close", "从消息移除附件") { client.removeChatAttachment(id) }
+                        }
+                    }
+                }
+            }
+        }
         // A raised, borderless surface works on every supported Android version.
         // Blur is deliberately not applied to the input or the message text.
         Surface(
@@ -156,6 +248,16 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             Row(Modifier.padding(horizontal = 4.dp, vertical = 5.dp), verticalAlignment = Alignment.Bottom) {
+                if ((client.chatDraft.isNotBlank() || client.chatAttachmentIds.isNotEmpty()) &&
+                    client.chatLoaded && !client.chatWaiting && !client.chatBusy && !client.chatNeedsRefresh &&
+                    client.chatAttachmentIds.size < 5
+                ) {
+                    CalmIcon("file", "添加附件") {
+                        keyboard?.hide()
+                        focus.clearFocus()
+                        add = true
+                    }
+                }
                 BasicTextField(
                     value = client.chatDraft,
                     onValueChange = { if (it.length <= 16000) client.chatDraft = it },
@@ -169,10 +271,10 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
                         inner()
                     },
                 )
-                val canSend = client.chatLoaded && !client.chatRunning && !client.chatNeedsRefresh && client.chatDraft.isNotBlank()
+                val canSend = client.chatLoaded && !client.chatRunning && !client.chatNeedsRefresh && client.canSendChatDraft
                 val action = when {
                     client.chatBusy && client.chatLoaded -> "stop"
-                    client.chatDraft.isBlank() -> "plus"
+                    client.chatDraft.isBlank() && client.chatAttachmentIds.isEmpty() -> "plus"
                     else -> "up"
                 }
                 val fill by animateColorAsState(when {
@@ -202,22 +304,56 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
             }
         }
     }
-    if (add) ModalBottomSheet(onDismissRequest = { add = false }, containerColor = Color.White) {
-        Column(Modifier.padding(24.dp)) {
-            Text("添加", style = MaterialTheme.typography.titleLarge)
-            TextButton(onClick = { add = false; record() }) { Text("课堂录音") }
-            TextButton(onClick = { add = false; upload() }) { Text("上传学习资料") }
-            TextButton(onClick = { add = false; client.chatKnowledgeOpen = true }) { Text("选择学习资料") }
-            agentModes.forEach { (id, label) -> TextButton(onClick = { client.chatMode = id; add = false }) { Text(label) } }
-            if (client.chatWaiting) TextButton(onClick = { add = false; client.stopChat() }) { Text("结束本次学习") }
-            Spacer(Modifier.height(20.dp))
+    if (add) {
+        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val tools = listOf(
+            Triple("添加图片或文件", "file", upload),
+            Triple("选学习资料", "book") { client.chatKnowledgeOpen = true },
+            Triple("课堂录音", "mic", record),
+            Triple("英语口述", "chat") { speech = true },
+        )
+        ModalBottomSheet(onDismissRequest = { add = false }, sheetState = sheet, containerColor = Color.White) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
+                .padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                tools.chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { (label, icon, run) ->
+                            FilledTonalButton(onClick = { add = false; run() }, Modifier.weight(1f)) {
+                                CalmGlyph(icon, Modifier.size(19.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(label)
+                            }
+                        }
+                    }
+                }
+                Text("学习方式", color = CalmMuted, fontSize = 13.sp)
+                agentModes.entries.chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { (id, label) ->
+                            FilterChip(selected = client.chatMode == id, onClick = { client.chatMode = id; add = false },
+                                label = { Text(label) }, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
         }
+    }
+    if (speech) SpeechPractice(client, { speech = false }) { reviewed ->
+        list.requestScrollToItem(0)
+        client.ask(org.json.JSONObject().put("engine","qwenpaw").put("capability","chat")
+            .put("config",org.json.JSONObject().put("speaking_practice",true)), utterance = reviewed)
     }
     if (client.chatHistoryOpen) AgentHistorySheet(client)
     if (client.chatKnowledgeOpen) AgentKnowledgeSheet(client)
     if (selected != null) ModalBottomSheet(onDismissRequest = { selected = null }, containerColor = Color.White) {
         Column(Modifier.padding(24.dp)) {
             TextButton(onClick = { clipboard.setText(AnnotatedString(selected!!)); selected = null }) { Text("复制") }
+            TextButton(onClick = {
+                val source = org.json.JSONObject().put("note_id","new").put("draft_title","学习笔记")
+                    .put("draft_content",selected.orEmpty().take(64000))
+                client.chatContext?.let { ctx -> if(!ctx.isNull("course_id"))source.put("course_id",ctx.getString("course_id")) }
+                selected=null;openFile(source)
+            }) { Text("补入笔记") }
             TextButton(onClick = { selected = null }) { Text("关闭") }
             Spacer(Modifier.height(20.dp))
         }
@@ -225,13 +361,13 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
 }
 
 @Composable
-private fun CalmBubble(text: String, mine: Boolean, extra: (@Composable () -> Unit)? = null, onLongPress: (String) -> Unit) {
+private fun CalmBubble(text: String, mine: Boolean, highlighted:Boolean=false, extra: (@Composable () -> Unit)? = null, onLongPress: (String) -> Unit) {
     val clipboard = LocalClipboardManager.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val bubbleWidth = if (mine) Modifier.widthIn(max = maxWidth * .87f) else Modifier.fillMaxWidth()
         Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
             Surface(
-                color = if (mine) Color(0xFFEAF0FC) else Color(0xFFF6F6F7),
+                color = if(highlighted)Color(0xFFDAE8FF) else if (mine) Color(0xFFEAF0FC) else Color(0xFFF6F6F7),
                 shape = RoundedCornerShape(22.dp),
                 modifier = bubbleWidth.pointerInput(text) { detectTapGestures(onLongPress = { onLongPress(text) }) }
                     .semantics { customActions = listOf(CustomAccessibilityAction("复制消息") {

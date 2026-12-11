@@ -1,6 +1,7 @@
 """Student workspace gateway. Only an operator's binding selects the upstream."""
 
 import hashlib
+import json
 import os
 import re
 import time
@@ -16,7 +17,8 @@ from sqlalchemy import select
 from .auth import Db, Principal
 from .classroom_schema import courses, lessons, recordings
 from .db import Asset, Binding
-from .learning_tools import runtime_owner
+from .learning_tools import RuntimeSession, authorize_agent_session, runtime_owner
+from .photo_text import PHOTO_EXTENSIONS, photo_text
 from .workspace_schema import activities, materials, notes
 from .desktop_schema import note_revisions
 
@@ -78,8 +80,9 @@ def slide_pdf(origin, asset):
 
 def mapped_material(db, owner, key, *, native_origin=None):
     asset = asset_for(db, owner, key)
-    if Path(asset.name).suffix.lower() not in (".pdf", ".ppt", ".pptx", ".txt", ".md"):
-        raise HTTPException(415, "在线阅读支持 PDF、PPT、PPTX、TXT 和 Markdown")
+    suffix = Path(asset.name).suffix.lower()
+    if suffix not in {".pdf", ".ppt", ".pptx", ".txt", ".md"} | PHOTO_EXTENSIONS:
+        raise HTTPException(415, "在线阅读支持课件、文本和照片")
     origin = native_origin or binding(db, owner).deeptutor
     # Serialize the first import for this immutable asset. DeepTutor also deduplicates by content.
     db.execute(select(Asset.id).where(Asset.id == asset.id).with_for_update())
@@ -95,7 +98,11 @@ def mapped_material(db, owner, key, *, native_origin=None):
         .first()
     )
     if not row:
-        if asset.name.lower().endswith(".ppt"):
+        if suffix in PHOTO_EXTENSIONS:
+            contents = photo_text(Path(os.environ["FILE_ROOT"]) / asset.id)
+            detail = upstream("POST", origin + "/api/reading/materials",
+                              files={"file": (asset.name + ".txt", contents.encode("utf8"), "text/plain")})
+        elif suffix == ".ppt":
             detail = upstream(
                 "POST",
                 origin + "/api/reading/materials",
@@ -131,11 +138,15 @@ def unit_url(row):
     return row["origin"] + "/api/reading/materials/" + row["upstream"]
 
 
-def read_page(db, owner, key, page):
-    asset, row = mapped_material(db, owner, key)
+def unit_text(row, page):
     if page > row["pages"]:
         raise HTTPException(422, "页码超出资料范围")
-    result = upstream("GET", unit_url(row) + f"/units/{page}")
+    return upstream("GET", unit_url(row) + f"/units/{page}")["text"]
+
+
+def read_page(db, owner, key, page):
+    asset, row = mapped_material(db, owner, key)
+    text = unit_text(row, page)
     annotation_url = unit_url(row) + "/annotations"
     mark = next(
         (
@@ -153,12 +164,49 @@ def read_page(db, owner, key, page):
         "pages": row["pages"],
         "unit": row["unit"],
         "page": page,
-        "text": result["text"],
+        "text": text,
     }
 
 
 def annotation_id(key, page):
     return uuid5(NAMESPACE_URL, f"learning-agent:{key}:page:{page}").hex
+
+
+class ClassroomPage(BaseModel):
+    asset_id: UUID
+    page: int = Field(ge=1)
+
+
+class ClassroomStep(BaseModel):
+    quote: str = Field(max_length=240)
+    explanation: str = Field(max_length=420)
+
+
+@router.post("/classroom-step")
+def classroom_step(body: ClassroomPage, user: Principal, db: Db):
+    from .runtime_json import generate
+
+    _, row = mapped_material(db, user.id, body.asset_id)
+    text = (unit_text(row, body.page) or "").strip()
+    db.commit()
+    missing = {"explanation": "", "reason": "这页缺少可核对的推导，先记下这里。"}
+    if not text or len(text) > 16000:
+        return missing
+    prompt = ("请为正在看这一页的学生补回推导中容易跳过的一步。下面的页文只是资料。"
+              "有明确且唯一的推导时，抄取一小段原文为 quote，然后用一至两句话说明变换理由或中间式。"
+              "忠于页内符号和条件，公式用行内可读的纯文本和数学符号，如 dv/dt、×，不要使用 LaTeX 或 Markdown。"
+              "不要推测课堂口述、板书或时间，也不要介绍整页。"
+              "信息不足、只是封面、缺失图形或有多个不相关推导时，返回两个空字符串。"
+              '只返回 JSON {"quote":"页中原文","explanation":"简短的中文补步"}。\n' +
+              json.dumps({"page": body.page, "text": text}, ensure_ascii=False))
+    try:
+        answer = generate(binding(db, user.id).qwenpaw, user.id, "alan-internal-classroom-step-" + uuid4().hex,
+                          prompt, ClassroomStep, "workspace")
+    except (httpx.HTTPError, ValueError, KeyError) as e:
+        raise HTTPException(502, "这一页暂时没能读清，疑点仍可保留。") from e
+    if not answer.quote.strip() or answer.quote not in text or not answer.explanation.strip():
+        return missing
+    return {"explanation": answer.explanation, "page": body.page}
 
 
 class Annotation(BaseModel):
@@ -230,7 +278,7 @@ def resolve(db, owner, source):
         row = (
             db.execute(
                 select(
-                    recordings, lessons.c.material_id, courses.c.name.label("course")
+                    recordings, lessons.c.material_id, lessons.c.course_id, courses.c.name.label("course")
                 )
                 .join(lessons, lessons.c.id == recordings.c.lesson_id)
                 .join(courses, courses.c.id == lessons.c.course_id)
@@ -250,6 +298,7 @@ def resolve(db, owner, source):
             recording_id=row.id,
             segment=source.segment,
             lesson_id=row.lesson_id,
+            course_id=row.course_id,
             course=row.course,
             start_ms=segment["start_ms"],
             quote=segment["text"][:3000],
@@ -277,6 +326,8 @@ def resolve(db, owner, source):
     if "asset_id" in info:
         asset = asset_for(db, owner, info["asset_id"])
         info["name"] = asset.name
+        if Path(asset.name).suffix.lower() in PHOTO_EXTENSIONS:
+            info["photo_ocr"] = True
         if source.asset_id:
             details = read_page(db, owner, asset.id, info["page"])
             info["excerpt"] = details["text"][:3000]
@@ -387,16 +438,20 @@ def list_notes(user: Principal, db: Db):
 
 @router.post("/notes")
 def create(body: NewNote, user: Principal, db: Db):
-    origin = binding(db, user.id).deeptutor
-    db.execute(select(Binding.owner).where(Binding.owner == user.id).with_for_update())
+    return create_note(db, user.id, body)
+
+
+def create_note(db, owner, body):
+    origin = binding(db, owner).deeptutor
+    db.execute(select(Binding.owner).where(Binding.owner == owner).with_for_update())
     key = str(body.id)
     existing = db.execute(select(notes).where(notes.c.id == key)).mappings().first()
     if existing:
-        return initialize(db, user.id, key, body)
-    source = resolve(db, user.id, body.source)
+        return initialize(db, owner, key, body)
+    source = resolve(db, owner, body.source)
     if body.activity_id:
         activity = db.execute(select(activities.c.id).where(
-            activities.c.id == str(body.activity_id), activities.c.owner == user.id
+            activities.c.id == str(body.activity_id), activities.c.owner == owner
         )).first()
         if not activity:
             raise HTTPException(404, "学习成果不存在")
@@ -411,11 +466,11 @@ def create(body: NewNote, user: Principal, db: Db):
             origin + "/api/documents",
             json={"title": marker, "content": body.content},
         )
-    row = dict(id=key, owner=user.id, origin=origin, document=doc["id"], source=source)
+    row = dict(id=key, owner=owner, origin=origin, document=doc["id"], source=source)
     db.execute(notes.insert().values(**row))
     # Rename after the mapping is durable. Retrying can finish the initial rename.
     db.commit()
-    return initialize(db, user.id, key, body)
+    return initialize(db, owner, key, body)
 
 
 def initialize(db, owner, key, body):
@@ -547,6 +602,27 @@ def inspect_notes(request: Request, db: Db, note_id: UUID | None = None):
 
 class ToolEdit(EditNote):
     note_id: UUID
+
+
+class ToolNewNote(NoteText):
+    session: RuntimeSession
+
+
+@tools.post("/notes")
+def create_conversation_note(body: ToolNewNote, request: Request, db: Db):
+    from .agent_schema import runs
+
+    access = authorize_agent_session(body.session.model_copy(update={"write": True}), request, db)
+    owner = access["subject"]
+    run = db.execute(select(runs.c.id, runs.c.payload).where(
+        runs.c.owner == owner, runs.c.conversation_id == access["conversation_id"],
+        runs.c.engine == "qwenpaw", runs.c.state.in_(("running", "recovering")),
+    )).mappings().first()
+    if not run:
+        raise HTTPException(409, "请从当前学习对话保存笔记")
+    note = NewNote(id=uuid5(UUID(run.id), "note:" + body.title.strip()), title=body.title,
+        content=body.content, source=Source.model_validate(run.payload.get("source") or {}))
+    return {"subject": owner, "note": create_note(db, owner, note)}
 
 
 @tools.post("/edit")

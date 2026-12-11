@@ -58,6 +58,19 @@ async def report(call, arguments):
     return ToolResult.text(json.dumps(data,ensure_ascii=False))
 
 
+async def create_note(call, arguments):
+    session = {"user_id": call.identity.user_id, "session_id": call.identity.session_id,
+               "agent_id": os.environ.get("LEARNING_AGENT_ID", "default"), "channel": call.identity.channel}
+    async with httpx.AsyncClient(trust_env=False, timeout=30) as client:
+        response = await client.post(os.environ["LEARNING_BACKEND"] + "/internal/runtime/workspace/notes",
+            headers={"Authorization": "Bearer " + os.environ["TOOL_TICKET"]}, json={**arguments, "session": session})
+        response.raise_for_status()
+        data = response.json()
+    if data.pop("subject") != os.environ["LEARNING_SUBJECT"]:
+        raise ValueError("Unexpected callback owner")
+    return ToolResult.text(json.dumps(data, ensure_ascii=False))
+
+
 def classroom_tool(path, name, description, properties, required=(), write=False):
     async def query(call, arguments):
         async with httpx.AsyncClient(trust_env=False, timeout=15) as client:
@@ -129,6 +142,10 @@ class Plugin:
         )
 
         text = {"type": "string"}
+        context.register_tool(ToolSpec("learning_create_note",
+            "学生明确要求记下或新建笔记时，将整理好的标题和正文保存到本人资料库。当前学习资料会自动关联。成功后才说明已保存。",
+            {"type": "object", "properties": {"title": text, "content": text}, "required": ["title", "content"],
+             "additionalProperties": False}, create_note, enabled=True))
         context.register_tool(
             classroom_tool(
                 "workspace/notes",
@@ -186,6 +203,21 @@ class Plugin:
             "用户明确要求提醒时，设置本人的一次性提醒。when 为带时区的 ISO 日期时间，如 2026-12-04T19:00:00+08:00。缺少必要时间先询问用户。",
             {"title":{"type":"string"},"when":{"type":"string"}},
             ("title","when"), write=True,
+        ))
+        context.register_tool(classroom_tool(
+            "plan", "learning_plan", "读取本人的跟进事项、提醒时间、截止说明、当前当地时间和休息状态。",
+            {},
+        ))
+        context.register_tool(classroom_tool(
+            "plan/reschedule", "learning_reschedule",
+            "学生确认改期后修改同一事项。先读 learning_plan 核对事项和原提醒（没有原提醒则 expected_time 填0）。when 需要包含时区。",
+            {"goal_id": text, "expected_time": {"type": "integer", "minimum": 0}, "when": text},
+            ("goal_id", "expected_time", "when"), write=True,
+        ))
+        context.register_tool(classroom_tool(
+            "plan/rest", "learning_rest",
+            "学生明确要求暂停学习提醒若干天时设置休息，保留事项；仅在学生明确要求恢复时用 0。主动聊天照常。",
+            {"days": {"type": "integer", "minimum": 0, "maximum": 366}}, ("days",), write=True,
         ))
 
 

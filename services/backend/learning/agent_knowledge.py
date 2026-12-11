@@ -3,8 +3,9 @@ import asyncio
 import contextlib
 import hashlib
 import os
+import re
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import httpx
 from fastapi import APIRouter, HTTPException
@@ -15,7 +16,8 @@ from sqlalchemy.dialects.postgresql import insert
 from .agent_knowledge_schema import knowledge
 from .agent_store import now_ms, fingerprint_for
 from .auth import Db, Principal
-from .db import Asset, sessions
+from .db import Asset, Binding, sessions
+from .classroom_schema import courses
 from .workspace import binding, asset_for
 
 router = APIRouter(prefix="/api/agent/knowledge", tags=["agent"])
@@ -51,7 +53,9 @@ def collection_view(db, owner, row):
 
 @router.get("")
 def list_collections(user: Principal, db: Db):
-    return [collection_view(db, user.id, row) for row in db.execute(select(knowledge).where(knowledge.c.owner == user.id).order_by(knowledge.c.updated.desc())).mappings()]
+    return [collection_view(db, user.id, row) for row in db.execute(select(knowledge).where(
+        knowledge.c.owner == user.id, ~knowledge.c.native_name.startswith("alan-file-", autoescape=True)
+    ).order_by(knowledge.c.updated.desc())).mappings()]
 
 
 @router.post("", status_code=202)
@@ -79,6 +83,79 @@ def create_collection(body: CollectionInput, user: Principal, db: Db):
     return collection_view(db, user.id, row)
 
 
+def search_key(text):
+    return re.sub(r"[^a-z0-9\u3400-\u9fff]", "", text.casefold())
+
+
+def automatic_index(db, asset, *, prioritize=False):
+    """Each file has an independent index. Moving it keeps the index; deleting it revokes access."""
+    if (asset.internal_snapshot or not asset.size
+            or Path(asset.name).suffix.lower() not in {".pdf", ".md", ".txt", ".docx", ".pptx"}):
+        return None
+    bound = db.get(Binding, asset.owner)
+    if not bound:
+        return None
+    origin = bound.deeptutor
+    key = str(uuid5(NAMESPACE_URL, f"alan-file:{origin}:{asset.owner}:{asset.id}"))
+    stamp = now_ms()
+    db.execute(insert(knowledge).values(
+        id=key, owner=asset.owner, origin=origin, native_name="alan-file-" + key,
+        title=asset.name[:160], assets=[{"id": asset.id, "name": asset.name, "size": asset.size}],
+        fingerprint=fingerprint_for(key, {"asset": asset.id, "origin": origin}), state="queued",
+        error="", progress={}, created=stamp, updated=stamp, lease_until=0,
+    ).on_conflict_do_nothing())
+    if prioritize:
+        db.execute(update(knowledge).where(knowledge.c.id == key, knowledge.c.state == "failed",
+            knowledge.c.updated < stamp - 15 * 60_000).values(state="queued", error="", lease=None, lease_until=0, updated=stamp))
+    return key
+
+
+def mentioned_course(db, owner, text):
+    query = search_key(text)
+    matches = [(len(key), row.id) for row in db.execute(
+        select(courses.c.id, courses.c.name).where(courses.c.owner == owner)
+    ) if len(key := search_key(row.name)) >= 2 and key in query]
+    if not matches:
+        return None
+    longest = max(length for length, course in matches)
+    chosen = [course for length, course in matches if length == longest]
+    return chosen[0] if len(chosen) == 1 else None
+
+
+def automatic_sources(db, owner, text, source):
+    if source and (source.asset_id or source.recording_id):
+        return [], None
+    files = list(db.scalars(select(Asset).where(Asset.owner == owner, Asset.internal_snapshot.is_(False))
+                            .order_by(Asset.name, Asset.id)))
+    query = search_key(text)
+    named = []
+    for asset in files:
+        stem = search_key(Path(asset.name).stem)
+        full = search_key(asset.name)
+        # Numeric names may coincide with pages or problem numbers. Require the
+        # extension, or an explicit filename boundary for compound names.
+        numeric_reference = len(stem) >= 3 and re.search(
+            r"(?<![\d(])" + re.escape(Path(asset.name).stem) + r"(?![\d)])", text)
+        if full and full in query or len(stem) >= 3 and (not stem.isdecimal() and stem in query or numeric_reference):
+            named.append((len(stem), asset))
+    if named:
+        if source and source.course_id:
+            same_course = [(length, asset) for length, asset in named if asset.course_id == str(source.course_id)]
+            if same_course:
+                named = same_course
+        longest = max(length for length, asset in named)
+        matches = [asset for length, asset in named if length == longest]
+        if len(matches) == 1:
+            return matches, None
+        return [], "有几份同名资料，请告诉我课程，或在资料库里点开你要问的那一份。"
+
+    course_id = (source.course_id if source else None) or mentioned_course(db, owner, text)
+    if not course_id:
+        return [], None
+    return [a for a in files if a.course_id == str(course_id)
+            and Path(a.name).suffix.lower() in {".pdf", ".md", ".txt", ".docx", ".pptx"}][:6], None
+
+
 def selected_collections(db, owner, keys):
     rows = [owned_collection(db, owner, key) for key in dict.fromkeys(keys)]
     if any(r.state != "ready" or not available(db, owner, r) for r in rows):
@@ -88,7 +165,7 @@ def selected_collections(db, owner, keys):
 
 def claim():
     with sessions.begin() as db:
-        row = db.execute(select(knowledge).where(knowledge.c.state.in_(("queued", "indexing")), knowledge.c.lease_until < now_ms()).order_by(knowledge.c.created).with_for_update(skip_locked=True).limit(1)).mappings().first()
+        row = db.execute(select(knowledge).where(knowledge.c.state.in_(("queued", "indexing")), knowledge.c.lease_until < now_ms()).order_by(knowledge.c.native_name.startswith('alan-file-', autoescape=True), knowledge.c.created).with_for_update(skip_locked=True).limit(1)).mappings().first()
         if not row:
             return None
         lease = str(uuid4())
@@ -140,6 +217,13 @@ async def index_collection(row, lease):
                         return
             else:
                 known.raise_for_status()
+                detail = known.json()
+                if detail.get("status") in {"error", "failed"}:
+                    retried = await client.post("/api/knowledge-bases/" + name + "/retry")
+                    if retried.status_code != 409:
+                        retried.raise_for_status()
+                    if not persist(key, lease, task_id=(retried.json() or {}).get("task_id")):
+                        return
             for _ in range(1200):
                 with sessions() as db:
                     if not available(db, row["owner"], row):

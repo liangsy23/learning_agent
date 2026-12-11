@@ -1,6 +1,7 @@
 """Small compatibility extensions for the pinned native research pipeline."""
 from functools import wraps
 import re
+from types import SimpleNamespace
 
 RESEARCH_SYSTEM_POLICY = (
     "阿蓝研究规则：保持用户确认的范围，避免重复论点。搜索摘要只是线索，关键外部结论应在研究执行阶段用web_fetch实际读取原文；"
@@ -20,6 +21,75 @@ def bounded_evidence(text, limit):
     room = max(0, limit - len(marker))
     head = room * 2 // 3
     return text[:head] + marker + (text[-(room-head):] if room > head else "")
+
+
+def report_length_request(topic):
+    """Inspect the request and later student clarifications, excluding appended source text."""
+    parts = topic.split("学生在拟定提纲时的补充要求：")
+    for part in reversed(parts):
+        request = part.strip().split("\n\n", 1)[0].split("研究质量要求：", 1)[0]
+        numeric = re.search(r"(?:不超过|最多|限|控制在|用)\s*(\d{1,5})\s*(汉字|字|词|words?)(?!以上)"
+                            r"|(\d{1,5})\s*(汉字|字|词|words?)\s*(?:以内|以下|上限)"
+                            r"|(?:at most|under|up to|word limit\s*:\s*|in)\s*(\d{1,5})\s+(words?)", request, re.I)
+        if numeric:
+            value, unit = next((n,u) for n,u in zip(numeric.groups()[::2],numeric.groups()[1::2]) if n)
+            if int(value)>0:
+                return int(value), "words" if unit.lower().startswith("word") or unit == "词" else "characters"
+        if re.search(r"(?:不要|不需要|不用|并非要).{0,5}(?:短报告|简报|简短.{0,3}报告)|(?:写|给|要|做).{0,6}(?:详细|详尽|完整长).{0,4}报告", request):
+            continue
+        if re.search(r"(?:简短|精简|简明|简要|短).{0,4}(?:报告|研究小结)|(?:报告|篇幅).{0,6}(?:简短|精简)|写一份简报", request):
+            return 900, "characters"
+        if re.search(r"\b(?:brief|concise|short)\s+(?:research\s+)?report\b", request, re.I):
+            return 180, "words"
+    return None
+
+
+def report_length(markdown, unit):
+    visible = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", markdown)
+    visible = re.sub(r"</?(?:details|summary|ol|li|span)\b[^>]*>", "", visible, flags=re.I)
+    return len(visible.split()) if unit == "words" else len(re.sub(r"\s", "", visible))
+
+
+async def write_brief(pipeline, writer, budget, *, topic, blocks, citations, stream, client):
+    limit, unit = budget
+    selection = SimpleNamespace(block_ids=tuple(rb.block.block_id for rb in blocks))
+    evidence = writer._render_section_evidence(section=selection, blocks=blocks, citations=citations)
+    meta = writer._build_simple_trace_meta(call_id_root="alan-research-brief", label="撰写短报告",
+        stage="reporting", call_kind="llm_final_response", trace_role="response", trace_group="stage",
+        report_part="brief", requested_limit=limit, length_unit=unit)
+    instructions = ("Write one complete concise research report in the language requested by the student. "
+        "Output SECTION on its own first line, followed by the report in Markdown. "
+        f"Keep the entire report within {limit} {unit}, aiming below 80% of that allowance. "
+        "Answer the decision first. Cover the confirmed research questions with the actual evidence, "
+        "units, and the primary source title plus exact page next to each group of source values "
+        "(including the page for any calculation inputs). Distinguish typical values "
+        "from guaranteed limits and describe the known gaps. Preserve supplied [CIT-...] ids only for "
+        "evidence actually used. Avoid restating the question, repeating the conclusion, and adding "
+        "an introduction or tutorial for its own sake.")
+    messages = writer._build_system_user_messages(instructions,
+        "Student request and source materials:\n"+topic+"\n\nActual research blocks:\n"+evidence)
+    for _ in range(pipeline.DEFAULT_REPORT_STEP_MAX_ATTEMPTS):
+        step = await writer._run_labeled_step(client=client, messages=messages, tool_schemas=None,
+            protocol=pipeline._PROTOCOL_REPORT_SECTION, stream=stream, stage="reporting",
+            iter_meta=meta, max_tokens=writer._budgets["report_section"]["max_tokens"],
+            reasoning_effort="none", final_meta=None)
+        raw = (step.text or "").strip()
+        if not raw or step.label != pipeline.LABEL_SECTION or step.stream_idle_timeout or pipeline.finish_was_truncated(step.finish_reason or ""):
+            messages.append({"role":"user","content":"Write the complete short report again with the SECTION label."})
+            continue
+        body = writer._normalise_report_markdown(raw, citations)
+        ids = pipeline._citation_ids_in_first_appearance(body, citations)
+        numbers = {cid:i for i,cid in enumerate(ids,start=1)}
+        body = writer._linkify_report_citations(body, citations, citation_numbers=numbers)
+        references = writer._render_reference_list(citations, citation_ids=ids, citation_numbers=numbers)
+        final = "\n\n".join(p for p in (body, references) if p).strip()
+        length = report_length(final, unit)
+        if length <= limit:
+            await stream.content(final,source=pipeline.SOURCE,stage="reporting",metadata={**meta,"trace_kind":"llm_chunk","length":length})
+            return final
+        messages.extend([{"role":"assistant","content":"SECTION\n"+raw},
+                         {"role":"user","content":f"That draft was {length} {unit}; rewrite within {limit} including citations. Retain evidence and key calculations."}])
+    raise pipeline.IncompleteReportError("短报告未能在约定篇幅内完整写成，可重试。")
 
 
 def render_report_evidence(section, blocks, citations, source_preview):
@@ -74,6 +144,16 @@ def render_report_evidence(section, blocks, citations, source_preview):
 
 
 def install_research_reading(pipeline):
+    write_report = pipeline.ResearchPipeline._write_report
+    if not getattr(write_report, "alan_brief_report", False):
+        @wraps(write_report)
+        async def respect_length(self, **kwargs):
+            budget = report_length_request(kwargs["topic"])
+            if budget:
+                return await write_brief(pipeline, self, budget, **kwargs)
+            return await write_report(self, **kwargs)
+        respect_length.alan_brief_report = True
+        pipeline.ResearchPipeline._write_report = respect_length
     pipeline.RESEARCH_BLOCK_TOOL_ALLOWLIST |= {"web_fetch"}
     pipeline.CITABLE_TOOLS |= {"web_fetch"}
     original = pipeline.ResearchPipeline._summarise_tool_result

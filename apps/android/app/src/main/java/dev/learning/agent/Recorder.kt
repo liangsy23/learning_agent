@@ -27,6 +27,8 @@ internal data class CaptureState(
     val notice: String? = null,
     val recordingId: String? = null,
     val markCount: Int = 0,
+    val lastMarkMs: Long? = null,
+    val automaticLesson: String? = null,
 )
 
 class ConfirmLesson : Activity() {
@@ -85,11 +87,23 @@ class ConfirmLesson : Activity() {
 class Recorder : Service() {
     companion object {
         private const val MANUAL_START = "dev.learning.agent.START_CLASS_RECORDING"
+        private const val AUTO_START = "dev.learning.agent.AUTO_CLASS_RECORDING"
         private const val STOP = "stop"
         val activeCourse = androidx.compose.runtime.mutableStateOf<String?>(null)
         private val capture = MutableStateFlow(CaptureState())
         internal val captureState = capture.asStateFlow()
         @Volatile private var current: File? = null
+        @Volatile private var automaticEndMs = Long.MAX_VALUE
+
+        fun automaticIntent(context: Context, lesson: String) =
+            Intent(context, Recorder::class.java).setAction(AUTO_START).setData(android.net.Uri.fromParts("lesson", lesson, null))
+
+        internal fun updateAutomaticWindow(lesson: org.json.JSONObject?) {
+            val id = capture.value.automaticLesson ?: return
+            val now = System.currentTimeMillis()
+            automaticEndMs = if (lesson != null && lesson.optString("id") == id && !lesson.optBoolean("cancelled") &&
+                lesson.optLong("starts") * 1000 <= now) lesson.getLong("ends") * 1000 else now
+        }
 
         fun startIntent(context: Context) = Intent(context, Recorder::class.java).setAction(MANUAL_START)
 
@@ -104,8 +118,8 @@ class Recorder : Service() {
             val key = c.identity.takeIf(String::isNotEmpty) ?: return false
             val elapsed = (SystemClock.elapsedRealtime() - started).coerceAtLeast(0L)
             val total = RecordingStore(c.directory(key)).addMark(recId, elapsed)
-            if (total > 0) {
-                capture.update { it.copy(markCount = total) }
+            if (total > state.markCount) {
+                capture.update { it.copy(markCount = total, lastMarkMs = elapsed) }
                 return true
             }
             return false
@@ -168,15 +182,17 @@ class Recorder : Service() {
         if (running || current != null) return START_NOT_STICKY
         val c = Classes(this)
         val manual = intent?.action == MANUAL_START
+        val automatic = intent?.action == AUTO_START
         val (identity, lesson) = synchronized(Classes::class.java) {
             c.identity to if (manual) c.activeLesson() else c.lesson(intent?.data?.schemeSpecificPart)
         }
-        if (identity.isEmpty() || (!manual && lesson == null)) {
+        if (identity.isEmpty() || (!manual && lesson == null) || (automatic && !c.automaticRecording)) {
             capture.value = CaptureState(notice = "无法开始录音，请检查登录和课表")
             stopSelf(startId)
             return START_NOT_STICKY
         }
         val course = lesson?.getString("course") ?: "临时课堂"
+        SpeechMicrophone.interrupt()
         val row = LocalRecording(
             id = UUID.randomUUID().toString(),
             lessonId = lesson?.getString("id"),
@@ -191,7 +207,9 @@ class Recorder : Service() {
                 stopIntent(this),
                 PendingIntent.FLAG_IMMUTABLE,
             )
-        capture.value = CaptureState(CapturePhase.STARTING, course = course, recordingId = row.id)
+        automaticEndMs = if (automatic) lesson!!.getLong("ends") * 1000 else Long.MAX_VALUE
+        capture.value = CaptureState(CapturePhase.STARTING, course = course, recordingId = row.id,
+            automaticLesson = if (automatic) row.lessonId else null)
         val f = try {
             startForeground(
                 4110,
@@ -216,6 +234,7 @@ class Recorder : Service() {
             open(dir, row)
         } catch (_: Exception) {
             capture.value = CaptureState(notice = "无法开始录音，请检查麦克风权限和储存空间")
+            if (automatic && lesson != null) promptRecording(c, lesson)
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -235,6 +254,7 @@ class Recorder : Service() {
                         else -> "录音太短，未保存"
                     }
                     capture.value = CaptureState(notice = notice)
+                    if (automatic && recorded.isFailure && lesson != null && c.lesson(row.lessonId) != null) promptRecording(c, lesson)
                     RecordingStore.updated()
                     try {
                         if (saved.getOrNull() == true && row.lessonId != null && c.identity == identity) c.jobs()
@@ -289,7 +309,11 @@ class Recorder : Service() {
                 val buf = ByteArray(size)
                 var total = 44L
                 while (running && total + size <= 512L * 1024 * 1024) {
-                    val n = mic.read(buf, 0, size)
+                    val until = automaticEndMs
+                    val bytes = if (until == Long.MAX_VALUE) size else
+                        minOf(size.toLong(), (until - System.currentTimeMillis()).coerceAtLeast(0) * 32).toInt()
+                    if (bytes == 0) break
+                    val n = mic.read(buf, 0, bytes)
                     check(n > 0)
                     out.write(buf, 0, n)
                     total += n

@@ -178,8 +178,10 @@ def delete_course(course_id: UUID, user: Principal, db: Db):
     from .advice_schema import jobs, outbox, deliveries
     from .workspace_schema import activities
     from .workspace_schema import notes
+    from .followup_api import retire_course_reviews
     lock_owner(db, user.id)
     course = owned(db, courses, course_id, user.id, True)
+    retire_course_reviews(db, user.id, course.id)
     ids = list(db.scalars(select(lessons.c.id).where(lessons.c.course_id == course.id, lessons.c.owner == user.id)))
     recs = list(db.scalars(select(recordings.c.id).where(recordings.c.lesson_id.in_(ids), recordings.c.owner == user.id)))
     job_ids = select(jobs.c.id).where(jobs.c.lesson_id.in_(ids), jobs.c.owner == user.id)
@@ -360,18 +362,16 @@ def summaries(user: Principal, db: Db):
     ]
     if not rows:
         return rows
-    pending_by_rec: dict[str, list[int]] = {r["id"]: [] for r in rows}
-    for rec_id, ms in db.execute(
-        select(personal_evidence.c.recording_id, personal_evidence.c.segment).where(
+    by_id = {r["id"]: r for r in rows}
+    fields = {"pending_ms": "pending_marks_ms", "student_question": "question_segments"}
+    for rec_id, kind, offset in db.execute(
+        select(personal_evidence.c.recording_id, personal_evidence.c.kind, personal_evidence.c.segment).where(
             personal_evidence.c.owner == user.id,
-            personal_evidence.c.kind == "pending_ms",
-            personal_evidence.c.recording_id.in_(pending_by_rec),
-        )
+            personal_evidence.c.kind.in_(fields),
+            personal_evidence.c.recording_id.in_(by_id),
+        ).order_by(personal_evidence.c.segment)
     ):
-        pending_by_rec[rec_id].append(ms)
-    for r in rows:
-        if pending_by_rec.get(r["id"]):
-            r["pending_marks_ms"] = sorted(pending_by_rec[r["id"]])
+        by_id[rec_id].setdefault(fields[kind], []).append(offset)
     return rows
 
 

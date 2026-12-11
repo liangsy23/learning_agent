@@ -1,0 +1,16 @@
+.timed-exam { max-width: 46rem; }
+.timed-exam form > button { justify-self: start; }
+.exam-recent { margin-block: 24px; }
+.exam-recent > button { display:grid; gap:5px; width:100%; text-align:left; padding:12px 0; border-bottom:1px solid var(--line); }
+.exam-recent small { color:var(--muted); }
+.timed-exam header { display:flex; align-items:baseline; justify-content:space-between; gap:1rem; }
+.timed-exam header span { flex:none; white-space:nowrap; color:var(--muted); }
+.timed-exam label { display:block; margin:12px 0; }
+.timed-exam input,.timed-exam textarea { display:block; width:100%; margin-top:5px; padding:9px 12px; }
+.timed-exam input[type="number"] { width:7rem; }
+.timed-exam details { margin:16px 0; }
+.timed-exam summary { cursor:pointer; }
+.timed-exam details>button { display:block; padding:8px 0; text-align:left; }
+.timed-exam>button { margin:8px 12px 8px 0; }
+.exam-question { padding:16px 0; border-bottom:1px solid var(--line); }
+.exam-question>small,.timed-exam [role="status"] { color:var(--muted); }

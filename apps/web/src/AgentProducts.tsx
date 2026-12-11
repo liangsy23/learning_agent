@@ -2,14 +2,30 @@ import {useState,useRef,useEffect} from 'react';
 import {CalmIcon} from './CalmIcon';
 import ChatMarkdown from './ChatMarkdown';
 import {agentCall,type MasteryCard,type MasteryGrade,type Question,type ResearchOutline,type Visualization} from './AgentClient';
+import {ReportFrame,ReportSharing} from './ReportSharing';
 
-export function NativeReport({conversation,message}:{conversation:string;message:string}){
+export function NativeReport({conversation,message,collect}:{conversation:string;message:string;collect?:()=>void}){
  const [open,setOpen]=useState(false),[document,setDocument]=useState<unknown>(null),[error,setError]=useState('');
- const dialog=useRef<HTMLDialogElement>(null),frame=useRef<HTMLIFrameElement>(null);
+ const dialog=useRef<HTMLDialogElement>(null),[sharing,setSharing]=useState(false);
+ const [fileId,setFileId]=useState(''),[revision,setRevision]=useState<{id:string;document:unknown}|null>(null);
+ const [previewError,setPreviewError]=useState('');
  const route=`conversations/${conversation}/messages/${message}/report`;
- async function show(){try{setError('');setDocument(await agentCall(route));setOpen(true);}catch(e){setError((e as Error).message);}}
+ async function show(){try{setError('');setSharing(false);setFileId('');setDocument(await agentCall(route));setOpen(true);}catch(e){setError((e as Error).message);}}
  useEffect(()=>{if(open)dialog.current?.showModal();else dialog.current?.close();},[open]);
- return <section className="agent-visual"><button type="button" className="agent-visual-open" onClick={()=>void show()}><CalmIcon name="book"/><span><strong>研究报告</strong><small>打开完整报告</small></span><span aria-hidden="true">↗</span></button>{error&&<p role="alert">{error}</p>}<dialog ref={dialog} className="agent-visual-dialog" onCancel={()=>setOpen(false)}><header><strong>研究报告</strong><a href={'/api/agent/'+route+'?download=true'} download>保存</a><button type="button" onClick={()=>setOpen(false)}>关闭</button></header>{open&&<iframe ref={frame} title="研究报告" src="/report/index.html" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerPolicy="no-referrer" onLoad={()=>frame.current?.contentWindow?.postMessage({type:'alan-report',document},'*')}/>}</dialog></section>;
+ useEffect(()=>{
+   setPreviewError('');
+   if(!open||!fileId)return;
+   const controller=new AbortController();
+   agentCall(route+'/versions/'+encodeURIComponent(fileId),{},controller.signal)
+     .then(doc=>{if(!controller.signal.aborted)setRevision({id:fileId,document:doc})})
+     .catch(e=>{if(!controller.signal.aborted)setPreviewError((e as Error).message)});
+   return()=>controller.abort();
+ },[route,fileId,open]);
+ const preview=fileId?(revision?.id===fileId?revision.document:null):document;
+ return <section className="agent-visual"><button type="button" className="agent-visual-open" onClick={()=>void show()}><CalmIcon name="book"/><span><strong>研究报告</strong><small>打开完整报告</small></span><span aria-hidden="true">↗</span></button>{collect&&<button type="button" className="desktop-save-answer" onClick={collect}>收进资料库</button>}{error&&<p role="alert">{error}</p>}
+  <dialog ref={dialog} className="agent-visual-dialog" onCancel={()=>setOpen(false)}><header><strong>研究报告</strong><button type="button" aria-expanded={sharing} onClick={()=>{setSharing(!sharing);setFileId('')}}>分享</button><a href={fileId?'/api/files/'+encodeURIComponent(fileId):'/api/agent/'+route+'?download=true'} download>保存</a><button type="button" onClick={()=>setOpen(false)}>关闭</button></header>
+   {open&&sharing&&<ReportSharing key={route} route={route} selected={fileId} onSelect={setFileId} previewReady={!!preview}/>}
+   {open&&(preview?<ReportFrame key={fileId} document={preview}/>:<p role="status">{previewError||'正在打开所选版本…'}</p>)}</dialog></section>;
 }
 
 export function Clarification({questions,disabled,onReply}:{questions:Question[];disabled:boolean;onReply:(text:string,answers:{questionId:string;text:string}[])=>void}){
@@ -28,13 +44,13 @@ export function ResearchPlan({outline,disabled,onConfirm}:{outline:ResearchOutli
   return <section className="agent-research-plan"><strong>研究范围</strong><p>{outline.topic}</p>{editing?items.map((item,i)=><label key={i}>方向 {i+1}<input aria-label={'研究方向 '+(i+1)} value={item.title} onChange={e=>setItems(old=>old.map((v,n)=>n===i?{...v,title:e.target.value}:v))}/></label>):<ol>{items.map((item,i)=><li key={i}>{item.title}</li>)}</ol>}<div className="agent-card-actions"><button type="button" className="agent-card-submit" disabled={disabled||items.some(i=>!i.title.trim())} onClick={()=>onConfirm(items)}>开始研究</button><button type="button" className="plain" disabled={disabled} onClick={()=>setEditing(v=>!v)}>{editing?'收起编辑':'调整范围'}</button></div></section>;
 }
 
-export function NativeVisualization({value,conversation,message,index}:{value:Visualization;conversation:string;message:string;index:number}){
+export function NativeVisualization({value,conversation,message,index,collect}:{value:Visualization;conversation:string;message:string;index:number;collect?:()=>void}){
   const [open,setOpen]=useState(false),dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{if(open)dialog.current?.showModal();else dialog.current?.close();},[open]);
   if(!['html','svg'].includes(value.render_type))return <p>这项成果的预览格式尚未接入。</p>;
   const url=`/api/agent/conversations/${conversation}/messages/${message}/visualizations/${index}`;
   const title=value.presentation?.title||'交互式学习图';
-  return <section className="agent-visual"><button type="button" className="agent-visual-open" aria-label="打开交互图" onClick={()=>setOpen(true)}><CalmIcon name="sparkles"/><span><strong>{title}</strong><small>打开交互图</small></span><span aria-hidden="true">↗</span></button><dialog ref={dialog} className="agent-visual-dialog" onCancel={()=>setOpen(false)}><header><strong>{title}</strong><a href={url+'?download=true'} download>保存</a><button type="button" onClick={()=>setOpen(false)}>关闭</button></header>{open&&<iframe title={title} src={url} sandbox="allow-scripts" referrerPolicy="no-referrer"/>}</dialog></section>;
+  return <section className="agent-visual"><button type="button" className="agent-visual-open" aria-label="打开交互图" onClick={()=>setOpen(true)}><CalmIcon name="sparkles"/><span><strong>{title}</strong><small>打开交互图</small></span><span aria-hidden="true">↗</span></button>{collect&&<button type="button" className="desktop-save-answer" onClick={collect}>收进资料库</button>}<dialog ref={dialog} className="agent-visual-dialog" onCancel={()=>setOpen(false)}><header><strong>{title}</strong><a href={url+'?download=true'} download>保存</a><button type="button" onClick={()=>setOpen(false)}>关闭</button></header>{open&&<iframe title={title} src={url} sandbox="allow-scripts" referrerPolicy="no-referrer"/>}</dialog></section>;
 }
 
 export function MasteryQuestion({card,grade,disabled,answered,onAnswer,onSkip}:{card:MasteryCard;grade?:MasteryGrade;disabled:boolean;answered:boolean;onAnswer:(text:string,answers?:Record<string,string>)=>void;onSkip:()=>void}){

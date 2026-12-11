@@ -94,10 +94,12 @@ def current_agent_conversation(body: RuntimeSession, request: Request, db: Db):
     from .agent_native import public_products
     cid = access["conversation_id"]
     rows = db.execute(select(messages).where(messages.c.conversation_id == cid).order_by(messages.c.ordinal.desc()).limit(30)).mappings().all() if cid else []
+    from .agent_files import hidden_snapshot_ids
+    hidden = hidden_snapshot_ids(db, owner) if any(r.data.get("files") for r in rows) else set()
     from .agent_context import handoff_message, report_catalog
     output, budget = [], 32000
     for row in rows:
-        entry = handoff_message(row)
+        entry = handoff_message(row, hidden)
         size = len(str(entry))
         if size > budget:
             break
@@ -135,6 +137,35 @@ def lesson_query(owner):
         .join(terms, courses.c.term_id == terms.c.id)
         .where(lessons.c.owner == owner)
     )
+
+
+def previous_class_marks(db, run):
+    if run["capability"] != "chat" or not any(word in run["text"] for word in
+            ("上节课", "上堂课", "上一讲", "上次课", "课前回顾", "上次的疑点", "上次标", "上节实验")):
+        return None
+    from .followup_evidence import course_source
+    scope = course_source(db, run["owner"], run["payload"].get("source"))
+    if not scope:
+        return None
+    owner, course = run["owner"], scope["course_id"]
+    previous = db.execute(select(lessons.c.id, lessons.c.chapter).where(
+        lessons.c.owner == owner, lessons.c.course_id == course, ~lessons.c.cancelled,
+        lessons.c.ends <= run["created"] // 1000)
+        .order_by(lessons.c.ends.desc(), lessons.c.id).limit(1)).first()
+    result = {"course": db.scalar(select(courses.c.name).where(courses.c.id == course, courses.c.owner == owner)),
+              "previous_scheduled_class": previous.chapter if previous else None, "marked_passages": []}
+    if previous:
+        query = select(recordings.c.segments, personal_evidence.c.segment).select_from(
+            recordings.join(personal_evidence, personal_evidence.c.recording_id == recordings.c.id)).where(
+                recordings.c.owner == owner, recordings.c.lesson_id == previous.id,
+                personal_evidence.c.owner == owner, personal_evidence.c.kind == "student_question"
+            ).order_by(recordings.c.id, personal_evidence.c.segment).limit(6)
+        for segments, index in db.execute(query):
+            if 0 <= index < len(segments or []):
+                result["marked_passages"].append({
+                    "marked_quote": segments[index]["text"][:650], "start_ms": segments[index]["start_ms"],
+                    "preceding_quote": segments[index - 1]["text"][:450] if index else ""})
+    return result
 
 
 def describe(row):

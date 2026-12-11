@@ -46,6 +46,7 @@ def test_classroom_capture(accounts, client, monkeypatch):
         "marks_ms": [500],
     }
     assert client.put(path, json=meta).json()["received"] == 0
+    assert client.get(base + "/recordings").json()[0]["pending_marks_ms"] == [500]
     chunk = 1024 * 1024
     assert (
         client.put(path + "/chunk?offset=0", content=data[:chunk]).json()["received"]
@@ -77,13 +78,15 @@ def test_classroom_capture(accounts, client, monkeypatch):
 
     monkeypatch.setattr(class_worker, "transcribe", transcribe)
     monkeypatch.setattr(class_worker, "analyze", lambda segments, asset, chapter: [])
-    assert class_worker.work_once()
+    assert not class_worker.work_once(str(uuid4()))
+    assert class_worker.work_once(path.rsplit("/", 1)[-1])
     assert client.get(base + "/recordings").json()[0]["status"] == "transcribed"
     assert class_worker.work_once()
     ready = client.get(base + "/recordings").json()[0]
     assert (ready["status"], ready["segments"], ready["evidence"]) == ("ready", transcript, [])
     assert client.post(path + "/process").json() == {"status": "ready"}
-    assert ready["pending_marks_ms"] == [] if "pending_marks_ms" in ready else True
+    assert ready.get("pending_marks_ms", []) == []
+    assert ready["question_segments"] == [0]
     from learning.classroom_schema import personal_evidence
     from learning.db import sessions
     from sqlalchemy import select

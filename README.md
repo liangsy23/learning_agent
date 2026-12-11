@@ -1,12 +1,12 @@
 # 阿蓝 · Learning Agent
 
-本轮原生能力整合源码保存在 [huangzhenghao 分支](https://github.com/liangsy23/learning_agent/tree/huangzhenghao)。这是开发中的候选版本；本次仅上传源码与验收记录，部署另行处理。
+[huangzhenghao 分支](https://github.com/liangsy23/learning_agent/tree/huangzhenghao)包含本轮学习流程、阅读工作台与主对话附件的源码。
 
-当前线上发布版本为 Web 0.6.2、后端 0.6.0、Android 0.5.4，开发与服务器部署以本目录为准。产品名为阿蓝，品牌素材见 [品牌说明](docs/brand/README.md)。线上入口为 https://learn.huangzhenghao.xyz，发布记录见 [preject_log.md](preject_log.md)。电脑端功能及边界见 [桌面工作空间](docs/desktop-workspace.md)。
+当前线上运行 **Web 0.7.0-dev.6** 和 **后端 0.7.0-dev.10**，配套 Android 构建为 **0.6.0-dev.7 / code16**。手机测试使用本地构建的 APK，服务地址可在登录页编辑。[线上入口](https://learn.huangzhenghao.xyz) · [发布记录](preject_log.md) · [品牌说明](docs/brand/README.md) · [桌面工作空间](docs/desktop-workspace.md)
 
-DeepTutor / QwenPaw 原生核心能力整合正在开发：见 [实施与对照验收计划](docs/upstream-integration-acceptance-plan.md)、[能力矩阵与实际进度](docs/upstream-capability-matrix.md) 和 [可复用验收工具](acceptance/upstream-parity/README.md)。开发分支已接入真实原生会话、题卡、资料检索、文件成果、研究阅读和调度，并进行隔离验收；生产尚未更新。不能将子场景通过理解为全部原生功能已经发布。
+DeepTutor 和 QwenPaw 提供资料阅读、练习、研究与任务调度。本次线上验收覆盖了课前推荐、资料库和同一条消息的图片与文档理解。完整能力及历史候选的验证进度见[能力矩阵](docs/upstream-capability-matrix.md)、[候选构建记录](docs/integration-release-candidate.md)和[验收工具](acceptance/upstream-parity/README.md)。
 
-当前整合候选为 Backend **0.7.0-dev.7**、Web **0.7.0-dev.3**、Android **0.6.0-dev.4 / code13**。[候选构建与交付说明](docs/integration-release-candidate.md)列出真实构建、覆盖升级、部署配置和未通过项。候选 APK 需连接配套候选后端；线上旧服务不能用于验收本轮新 Agent 能力。APK 的服务地址仍可编辑。
+开发验收可从[学生连续学习场景手册](acceptance/student-journeys/scenarios.md)和[全栈执行计划与续跑台账](docs/student-journey-execution-plan.md)进入。
 
 ## 线上体验与自行部署
 

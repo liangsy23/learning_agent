@@ -28,6 +28,14 @@ def test_native_download_is_confined_to_api_reported_workspace():
         assert workspace_relative(value,"/work/qa") is None
 
 
+def test_maintenance_writes_are_private_and_explicit_exports_are_deliverable():
+    from learning.agent_files import runtime_document
+    for path in ("PROFILE.md", "MEMORY.md", "memory/2026-12-08.md", "digest/learning-preferences.md", "mem_session/store.json"):
+        assert runtime_document(path)
+    for path in ("reports/PROFILE.md", "exports/我的学习偏好.md", "2026-12-08.md", "physics-memory.md"):
+        assert not runtime_document(path)
+
+
 def spawn_detail(**args):
     return {"messages":[
         {"id":"u","role":"user","type":"message","metadata":{"alan_turn_id":"run"}},

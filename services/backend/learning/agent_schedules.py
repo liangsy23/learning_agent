@@ -1,4 +1,7 @@
 """Native QwenPaw scheduling, with the same owned execution ledger as chat."""
+import logging
+
+import httpx
 from datetime import datetime
 from typing import Literal
 from uuid import UUID, NAMESPACE_URL, uuid5
@@ -26,6 +29,7 @@ class ScheduleInput(BaseModel):
     text: str = Field(min_length=1, max_length=8000)
     run_at: datetime
     timezone: str = Field(default="Asia/Shanghai", min_length=1, max_length=100)
+    repeat_every_days: int | None = Field(default=None, ge=1)
 
     @field_validator("run_at")
     @classmethod
@@ -110,9 +114,14 @@ async def schedule_history(key: UUID, user: Principal, db: Db):
         await adapter.close()
 
 
-def queue_schedule(db, owner, body, key=None):
+def queue_schedule(db, owner, body, key=None, *, followup_only=False):
     data = body.model_dump(mode="json")
+    if isinstance(body, ScheduleInput) and "repeat_every_days" not in body.model_fields_set:
+        # Preserve old request fingerprints and distinguish a legacy edit from explicitly stopping repeats.
+        data.pop("repeat_every_days")
     payload = {"schedule": data, "schedule_job": str(key or body.id), "schedule_action": "save" if isinstance(body, ScheduleInput) else body.action, "schedule_creating": key is None}
+    if followup_only:
+        payload["followup_only"] = True
     text = f"安排任务：{body.title}" if isinstance(body, ScheduleInput) else {"pause": "暂停任务", "resume": "继续任务", "delete": "结束任务"}[body.action]
     fingerprint = fingerprint_for(body.conversation_id, payload)
     run, _ = enqueue(db, owner, body.conversation_id, body.id, text, "qwenpaw", "schedule", payload, fingerprint)
@@ -170,9 +179,17 @@ async def execute_schedule(adapter, run, ref, dispatch):
             raise NativeRejected("已有原生任务使用此标识，请刷新后重新创建")
         if run["dispatched"]:
             raise NativeFailure("尚不能确认任务是否已保存，请核对任务列表后再操作")
-        spec = {"id": key, "name": body["title"], "enabled": True,
-            "schedule": {"type": "once", "run_at": body["run_at"], "timezone": body["timezone"]},
-            "task_type": "agent", "request": {"input": [{"type": "message", "role": "user", "content": [{"type": "text", "text": "这是一项用户已安排的工作。执行前调用 learning_conversation 读取同一会话的最新更正，避免使用旧参数。只执行下面这项工作，遵守用户给定的文件与资料边界：\n\n" + body["text"]}]}]},
+        previous = (existing or {}).get("schedule") or {}
+        schedule = {**previous, "type": "once", "run_at": body["run_at"], "timezone": body["timezone"]}
+        if previous.get("type") == "cron":
+            raise NativeRejected("这个任务使用原生自定义时间规则，请在原生任务设置中修改")
+        if "repeat_every_days" in body:
+            schedule["repeat_every_days"] = body["repeat_every_days"]
+        spec = {"id": key, "name": body["title"], "enabled": existing.get("enabled", True) if existing else True,
+            "schedule": schedule,
+            "task_type": "agent", "request": {"input": [{"type": "message", "role": "user", "content": [{"type": "text", "text": "这是一项用户已安排的工作。执行前调用 learning_conversation 读取同一会话的最新更正，避免使用旧参数。"
+                "该工具不可用且所需信息不足时，说明缺少什么，不搜索运行时的内部记录。需要交付文件时用 write_file 或 edit_file 保存，"
+                "这样学生能在阿蓝打开实际成果。只执行下面这项工作，遵守用户给定的文件与资料边界：\n\n" + body["text"]}]}]},
             "dispatch": {"type": "channel", "channel": "console", "target": {"user_id": ref["user_id"], "session_id": ref["session_id"]}, "silent": True},
             "runtime": {"max_concurrency": 1, "timeout_seconds": 180, "misfire_grace_seconds": 120, "tool_safety": False},
             "save_result_to_inbox": True, "meta": {"alan_operation": run["id"], "alan_conversation": run["conversation_id"], "alan_request": body["text"]}}
@@ -253,7 +270,12 @@ async def sync_schedule_results():
     with sessions() as db:
         owners = list(db.execute(select(Binding.owner)).scalars())
     for owner in owners:
-        for result in await collect_schedule_results(owner):
+        try:
+            results = await collect_schedule_results(owner)
+        except (httpx.HTTPError, NativeFailure, NativeRejected, HTTPException) as error:
+            logging.getLogger(__name__).warning("unable to sync a schedule account type=%s", type(error).__name__)
+            continue
+        for result in results:
             with sessions.begin() as db:
                 cid = result["conversation_id"]
                 if not db.scalar(select(conversations.c.id).where(conversations.c.id == cid, conversations.c.owner == owner).with_for_update(skip_locked=True)):

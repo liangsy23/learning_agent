@@ -20,7 +20,7 @@ export function CalmApp({user,request,leave}:{user:{id:string;name:string};reque
  const [source,setSource]=useState<StudySource|null>(()=>{const p=new URLSearchParams(location.search);return p.get('note')?{note_id:p.get('note')!}:p.get('asset')?{asset_id:p.get('asset')!,page:Number(p.get('page'))||1}:null});
  const [context,setContext]=useState<ActiveContext|null>(null),[split,setSplit]=useState(false),[course,setCourse]=useState<string|null>(null);
  const [panel,setPanel]=useState(''),[memory,setMemory]=useState(false),[fileScope,setFileScope]=useState<any>(null);
- const [error,setError]=useState(''),[query,setQuery]=useState(''),[search,setSearch]=useState(false),[uploading,setUploading]=useState(false);
+ const [error,setError]=useState(''),[query,setQuery]=useState(''),[search,setSearch]=useState(false);
  const [recent,setRecent]=useState<any>(null),[prompt,setPrompt]=useState<any>(null),[sync,setSync]=useState(0);
  const [menu,setMenu]=useState(false);const navSeq=useRef(0);
  async function refresh(){
@@ -34,8 +34,7 @@ export function CalmApp({user,request,leave}:{user:{id:string;name:string};reque
  useEffect(()=>{const pop=()=>{setTab(location.pathname==='/advice'?'follow':location.pathname==='/courses'?'learn':'chat');setSource(null);setPanel('')};window.addEventListener('popstate',pop);return()=>window.removeEventListener('popstate',pop)},[]);
  function navigate(next:string){setTab(next);setMenu(false);setPanel('');setSource(null);setSplit(false);history.pushState(null,'',next==='learn'?'/courses':next==='follow'?'/advice':'/')}
  function open(s:StudySource){setSource(s);setSplit(false);setPanel('');setMenu(false)}
- function ask(s:StudySource,text='') {const wide=matchMedia('(min-width: 1000px)').matches;setContext({course:s.course,note_id:s.note_id,note_title:notes.find(n=>n.id===s.note_id)?.title,asset_id:s.asset_id,asset_name:s.name,page:s.page,recording_id:s.recording_id});setTab('chat');setSplit(wide);if(!wide)setSource(null);setPrompt({seq:++navSeq.current,text:text||'请帮我讲解一下这里的内容。'});}
- async function upload(file:File){setUploading(true);setError('');try{const a=await request('files?name='+encodeURIComponent(file.name),{method:'POST',body:file});await refresh();open({asset_id:a.id,name:a.name,page:1})}catch(e){setError((e as Error).message)}finally{setUploading(false)}}
+ function ask(s:StudySource,text='') {const wide=matchMedia('(min-width: 1000px)').matches;setContext({course:s.course,course_id:s.course_id,note_id:s.note_id,note_title:notes.find(n=>n.id===s.note_id)?.title,asset_id:s.asset_id,asset_name:s.name,page:s.page,recording_id:s.recording_id});setTab('chat');setSplit(wide);if(!wide)setSource(null);setPrompt({seq:++navSeq.current,text:text||'请帮我讲解一下这里的内容。'});}
  const courseRows=new Map<string,{ids:string[];name:string;term:string}>();
  for(const l of lessons){const key=l.term+'\u0000'+l.course.trim();if(!courseRows.has(key))courseRows.set(key,{ids:[],name:l.course,term:l.term});const c=courseRows.get(key)!;if(!c.ids.includes(l.course_id))c.ids.push(l.course_id)}
  const selected=[...courseRows.values()].find(c=>c.ids.includes(course||''));
@@ -49,7 +48,7 @@ export function CalmApp({user,request,leave}:{user:{id:string;name:string};reque
   <aside className="calm-rail"><div className="calm-brand"><Brand/></div><nav aria-label="主导航">{[['chat','chat','对话'],['learn','book','学习'],['follow','check','跟进']].map(([id,ic,title])=><button key={id} aria-current={tab===id?'page':undefined} onClick={()=>navigate(id)}><CalmIcon name={ic}/><span>{title}</span></button>)}</nav><button className="calm-account" onClick={()=>setMenu(!menu)}>{user.name} ···</button></aside>
   <main className="calm-main">
    <div className="calm-chat-pane" hidden={tab!=='chat'||!!source&&!split}>
-    <Assistant active={tab==='chat'} compact={split} adviceCount={0} openStudy={open} viewAdvice={()=>navigate('follow')} activeContext={context} onClearContext={()=>setContext(null)} externalPrompt={prompt} onUploadFile={upload} uploadingFile={uploading} onOpenMemory={()=>setMemory(true)} onRecord={()=>setPanel('record')} onMenu={()=>setMenu(!menu)} onWorkspaceMutated={()=>{setSync(x=>x+1);void refresh()}} />
+    <Assistant active={tab==='chat'} compact={split} adviceCount={0} openStudy={open} viewAdvice={()=>navigate('follow')} activeContext={context} onClearContext={()=>setContext(null)} externalPrompt={prompt} onOpenMemory={()=>setMemory(true)} onRecord={()=>setPanel('record')} onMenu={()=>setMenu(!menu)} onWorkspaceMutated={()=>{setSync(x=>x+1);void refresh()}} />
    </div>
    {tab==='learn'&&!source&&<section className="calm-section">
     <header className="calm-head">{(selected||panel)&&icon('back','返回学习',()=>{setCourse(null);setPanel('');setQuery('')})}<h1>{label}</h1><div className="calm-head-actions">{!panel&&<button onClick={()=>setPanel('record')}>录音</button>}{icon('search','搜索课程与资料',()=>setSearch(!search))}{icon('more','管理学习资料',()=>setMenu(!menu))}</div></header>
@@ -76,7 +75,7 @@ export function CalmApp({user,request,leave}:{user:{id:string;name:string};reque
     </div>}
     </div>
    </section>}
-   {tab==='follow'&&!source&&<CalmFollowups request={request} onMenu={()=>setMenu(!menu)} onAsk={(text,conversationId)=>{navigate('chat');setPrompt({seq:++navSeq.current,text,conversationId})}}/>}
+   {tab==='follow'&&!source&&<CalmFollowups request={request} openStudy={open} onMenu={()=>setMenu(!menu)} onAsk={(text,conversationId)=>{navigate('chat');setPrompt({seq:++navSeq.current,text,conversationId})}}/>}
    {source&&<div className="calm-reader-pane"><CalmReader key={source.note_id||source.asset_id||source.recording_id} request={request} source={source} userKey={user.id} sync={sync} onChange={s=>setSource(s)} onClose={()=>{setSource(null);setSplit(false);void refresh()}} onAsk={ask} onSaved={refresh}/></div>}
   </main>
   <nav className="calm-mobile-nav" aria-label="主导航" hidden={!!source&&!split}>{[['chat','chat','对话'],['learn','book','学习'],['follow','check','跟进']].map(([id,ic,title])=><button key={id} aria-current={tab===id?'page':undefined} onClick={()=>navigate(id)}><CalmIcon name={ic}/><span>{title}</span></button>)}</nav>

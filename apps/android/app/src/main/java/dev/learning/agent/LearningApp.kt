@@ -77,11 +77,11 @@ private val tabs = listOf(Page.CHAT, Page.ADVICE, Page.COURSES)
 private val previewable = setOf("pdf", "ppt", "pptx", "txt", "md")
 
 @Composable
-internal fun LearningApp(client: Client, openAdvice: Boolean, onAdviceOpened: () -> Unit) {
+internal fun LearningApp(client: Client, adviceTarget: String?, onAdviceOpened: () -> Unit) {
     MaterialTheme(colorScheme = learningColors) {
         Surface(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             if (!client.signedIn) Login(client)
-            else CalmSignedIn(client, openAdvice, onAdviceOpened)
+            else CalmSignedIn(client, adviceTarget, onAdviceOpened)
         }
     }
 }
@@ -351,7 +351,7 @@ private fun SignedInApp(client: Client, openAdvice: Boolean, onAdviceOpened: () 
             }
         }
     }
-    if (preferenceOpen) LearningPreferences(client) { preferenceOpen = false }
+    if (preferenceOpen) LearningPreferences(client, close={preferenceOpen = false})
     if (recordingDetails) RecordingDetails(client, capture, recordings) { recordingDetails = false }
 }
 
@@ -522,8 +522,8 @@ private fun FilesPage(client: Client, upload: () -> Unit, openWorkspace: (JSONOb
 }
 
 internal fun formatSize(bytes: Long): String = when {
-    bytes >= 1024 * 1024 -> "%.1f MiB".format(bytes.toDouble() / (1024 * 1024))
-    bytes >= 1024 -> "%.1f KiB".format(bytes.toDouble() / 1024)
+    bytes >= 1024 * 1024 -> "%.1f MB".format(bytes.toDouble() / (1024 * 1024))
+    bytes >= 1024 -> "%.1f KB".format(bytes.toDouble() / 1024)
     else -> "$bytes B"
 }
 
@@ -548,7 +548,34 @@ internal fun SettingsPage(client: Client, back: () -> Unit, canLogout: Boolean, 
         hasNotifications = granted
         if (granted) client.retryRecordings()
     }
+    val classes = remember(context) { Classes(context) }
+    var automatic by remember { mutableStateOf(classes.automaticRecording) }
+    var chooseMode by remember { mutableStateOf(false) }
+    var micNotice by remember { mutableStateOf(false) }
+    fun setAutomatic(value: Boolean) {
+        classes.automaticRecording = value
+        automatic = classes.automaticRecording
+        micNotice = false
+    }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) setAutomatic(true) else micNotice = true
+    }
+    if (chooseMode) AlertDialog(onDismissRequest = { chooseMode = false },
+        title = { Text("课堂录音方式") },
+        text = { Text("按课表录音会在上课时开始、下课时结束。手机限制后台麦克风时，你会收到手动开始的提醒。") },
+        confirmButton = { TextButton(onClick = {
+            chooseMode = false
+            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) setAutomatic(true)
+            else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }) { Text("按课表录音") } },
+        dismissButton = { TextButton(onClick = { chooseMode = false; setAutomatic(false) }) { Text("每节课确认") } })
     var showOrigin by remember { mutableStateOf(false) }
+    var confirmLogout by remember { mutableStateOf(false) }
+    if (confirmLogout) AlertDialog(
+        onDismissRequest={confirmLogout=false}, title={Text("退出当前账号？")},
+        confirmButton={TextButton(enabled=canLogout,onClick={confirmLogout=false;client.logout()}){Text("退出登录")}},
+        dismissButton={TextButton(onClick={confirmLogout=false}){Text("取消")}},
+    )
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     CalmSecondaryPage("设置", back, status) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 16.dp, bottom = 28.dp)) {
@@ -571,7 +598,8 @@ internal fun SettingsPage(client: Client, back: () -> Unit, canLogout: Boolean, 
             CalmSettingRow("准时提醒", if (hasExactAlarms) "已开启" else "未开启") {
                 if (Build.VERSION.SDK_INT >= 31) alarmSettings.launch(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + context.packageName)))
             }
-            Text("用于提醒你开始课堂录音。", fontSize = 12.sp, color = CalmMuted, modifier = Modifier.padding(top = 10.dp))
+            CalmSettingRow("课堂录音方式", if (automatic) "按课表录音" else "每节课确认") { chooseMode = true }
+            if (micNotice) Text("需要麦克风权限才能按课表录音。", fontSize = 12.sp, color = CalmMuted)
             CalmLabel("应用")
             CalmSettingRow("服务连接", Uri.parse(client.origin).host ?: client.origin) { showOrigin = !showOrigin }
             if (showOrigin) Text(client.origin, fontSize = 12.sp, color = CalmMuted, modifier = Modifier.padding(vertical = 12.dp))
@@ -582,7 +610,7 @@ internal fun SettingsPage(client: Client, back: () -> Unit, canLogout: Boolean, 
             CalmDivider()
             if (client.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (client.notice.isNotBlank()) Text(client.notice, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
-            TextButton(onClick = client::logout, enabled = !client.busy && canLogout,
+            TextButton(onClick = { confirmLogout = true }, enabled = !client.busy && canLogout,
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier.fillMaxWidth().padding(top = 28.dp).heightIn(min = 48.dp)) { Text("退出登录") }
             if (!canLogout) Text("停止录音后可退出账号。", fontSize = 12.sp, color = CalmMuted, modifier = Modifier.padding(top = 4.dp))
