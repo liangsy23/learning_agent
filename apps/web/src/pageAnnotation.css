@@ -1,0 +1,12 @@
+.calm-ask .page-annotation-button{margin-right:auto}
+.page-annotation label{display:grid;gap:8px;margin:4px 0 14px;font-size:14px}
+.page-annotation textarea{display:block;box-sizing:border-box;width:100%;resize:vertical;font:inherit;font-size:16px;
+  line-height:1.6;border:1px solid #d7dfeb;padding:11px 13px;border-radius:11px;min-height:120px;background:white;color:#183252}
+.page-annotation p,.page-annotation blockquote{font-size:14px;line-height:1.7;overflow-wrap:anywhere}
+.page-annotation blockquote{max-height:23vh;overflow:auto;white-space:pre-wrap;margin:10px 0;padding:10px 14px;
+  border-left:3px solid #6d91e6;background:#f3f7fc}
+.page-annotation button:not(header button){border-radius:10px;padding:10px 14px;min-height:42px;margin:3px 7px 0 0;
+  color:#245abc;background:#ecf2ff}
+.page-annotation button.desktop-primary{background:#245abd;color:white}
+.page-annotation button:disabled{opacity:.55}
+.page-annotation [role=alert]{color:#a2492d}

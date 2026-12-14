@@ -45,11 +45,10 @@ internal fun AgentHistorySheet(client: Client) {
     fun action(task: suspend () -> Unit) { scope.launch { busy = true;error = "";try { task() }
         catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.localizedMessage ?: "操作失败" } finally { busy = false } } }
     LaunchedEffect(importing, engine, source, archived) { load() }
-    ModalBottomSheet(onDismissRequest = { client.chatHistoryOpen = false }) {
+    StudyDrawer(left=true,close={client.chatHistoryOpen=false}) {
         Column(Modifier.fillMaxWidth().padding(20.dp).heightIn(max = 640.dp)) {
             Text(if (importing) "导入原程序对话" else "对话记录", style = MaterialTheme.typography.titleLarge)
             if (!importing) {
-                TextButton(onClick = { action { client.chooseConversation(); client.chatHistoryOpen = false } }, enabled = !busy && !client.chatSubmitting) { Text("新建对话") }
                 Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     FilterChip(selected=!archived, onClick={archived=false}, enabled=!busy, label={Text("最近")})
                     FilterChip(selected=archived, onClick={archived=true}, enabled=!busy, label={Text("已归档")})

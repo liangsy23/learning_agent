@@ -1,0 +1,25 @@
+.worked-example {--worked-blue:#244c87; color:#213450; overflow-wrap:anywhere; line-height:1.72}
+.worked-example p {margin:0}
+.worked-example p+p {margin-top:6px}
+.worked-problem {margin:4px 0 14px}
+.worked-progress {display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap;font-size:13px;color:#506787}
+.calm-app .worked-progress button,.calm-app .worked-alert button {
+  border:0;background:transparent;color:#2459b7;font-size:14px;cursor:pointer;
+  min-height:40px;padding:6px 7px;border-radius:10px
+}
+.calm-app .worked-progress button:hover {background:#f1f6ff}
+.worked-result {padding:10px 0;border-top:1px solid #e2eaf4}
+.worked-result summary {display:flex;align-items:baseline;gap:9px;list-style:none;cursor:pointer;min-height:34px;color:var(--worked-blue);font-size:15px}
+.worked-result summary::-webkit-details-marker {display:none}
+.worked-result summary>span:first-child {display:inline-grid;place-items:center;color:#fff;background:#315997;border-radius:50%;line-height:1;width:22px;height:22px;font-variant-numeric:tabular-nums;font-size:13px;flex-shrink:0}
+.worked-result summary::after {content:"＋";margin-left:auto}
+.worked-result[open] summary::after {content:"−"}
+.worked-result[open]>summary {margin-bottom:6px}
+.worked-reason,.worked-tip {border-inline-start:3px solid #acbfdb;margin:10px 0 0;padding-inline-start:12px;font-size:15px;color:#435778}
+.worked-current,.worked-check {margin:5px 0 8px;padding:15px 17px;border-radius:15px;background:#f2f6fd}
+.worked-current .practice-footer {margin-top:12px}
+.worked-check {background:#eef8f5;color:#254f48}
+.worked-check strong {font-size:14px;margin-bottom:7px;display:block}
+.worked-alert {font-size:14px;color:#90450c}
+.worked-example :is(button,summary):focus-visible {outline:3px solid #84aaec;outline-offset:2px}
+@media (max-width:540px){.worked-current,.worked-check{padding:12px} .worked-result summary{font-size:14px}}

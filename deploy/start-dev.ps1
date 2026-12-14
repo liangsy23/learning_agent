@@ -181,6 +181,10 @@ try {
         $updates.POSTGRES_PASSWORD = New-Secret
     }
     if (!$settings.COOKIE_SECURE) { $updates.COOKIE_SECURE = 'false' }
+    if (!$CoreOnly -and ($settings.CLASS_MODEL_KEY -or $updates.CLASS_MODEL_KEY) -and
+        !$settings.DEEPTUTOR_BRIDGE_KEY -and !$env:DEEPTUTOR_BRIDGE_KEY) {
+        $updates.DEEPTUTOR_BRIDGE_KEY = New-Secret
+    }
     if (!$settings.CLASS_MODEL_NAME -and !$updates.CLASS_MODEL_NAME) { $updates.CLASS_MODEL_NAME = 'deepseek-chat' }
     if (!$settings.SPEECH_RESOURCE_ID -and !$updates.SPEECH_RESOURCE_ID) { $updates.SPEECH_RESOURCE_ID = 'volc.seedasr.sauc.duration' }
     if ($PSBoundParameters.ContainsKey('LanAddress')) {
@@ -259,6 +263,9 @@ try {
     } else {
         Write-Host 'Core mode: login, timetable and files are available. Use -ApiConfig to enable model integrations.'
     }
+    # Chat and local text extraction share the worker. Start it after plugin
+    # installation and account binding, even when speech is disabled.
+    Start-Services $compose @('agent-worker')
     if ($speechEnabled) {
         Start-Services $compose @('classroom-worker')
     } else {

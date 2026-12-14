@@ -35,6 +35,8 @@ TOOL_LABELS = {
     "learning_material_page": ("正在翻阅课程课件原页", "已翻阅课程课件对应页"),
     "learning_edit_note": ("正在协同更新你的学习笔记", "已协同更新学习笔记"),
     "learning_create_note": ("正在保存笔记", "已保存笔记"),
+    "learning_assign_note": ("正在整理笔记归属", "已更新笔记课程归属"),
+    "learning_delete_note": ("正在清理重复笔记", "已删除指定笔记"),
     "learning_annotate_page": ("正在为你写入课件批注", "已写入课件本页批注"),
     "memory_search": ("正在回忆你的学习偏好与习惯", "已结合你的个人学习记忆"),
 }
@@ -44,6 +46,8 @@ STUDY_TOOLS = {
     "learning_material_page",
     "learning_edit_note",
     "learning_create_note",
+    "learning_assign_note",
+    "learning_delete_note",
     "learning_annotate_page",
     "memory_search",
     "learning_lessons",
@@ -373,7 +377,13 @@ def extract_turn_artifacts(message):
             payload = json.loads(data.get("output") or "{}")
         except (ValueError, TypeError):
             continue
-        if name in ("learning_create_note", "learning_edit_note") and isinstance(payload.get("note"), dict):
+        if not isinstance(payload, dict):
+            continue
+        if name in ("learning_set_reminder", "learning_reschedule"):
+            reminder = payload.get("reminder")
+            if isinstance(reminder, dict) and isinstance(reminder.get("id"), str) and type(reminder.get("remind_at")) is int:
+                receipts.append({"kind": "reminder", "goal_id": reminder["id"], "edition": reminder["remind_at"]})
+        elif name in ("learning_create_note", "learning_edit_note") and isinstance(payload.get("note"), dict):
             note = payload["note"]
             content = str(note.get("content") or "")
             lines = [ln.strip() for ln in content.splitlines() if ln.strip()]

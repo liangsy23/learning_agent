@@ -15,12 +15,34 @@ const findStatus = document.querySelector('#find-status');
 const outline = document.querySelector('#outline');
 const outlineButton = document.querySelector('#outline-button');
 const reader = document.querySelector('#reader');
+const fullDownload = params.get('full') === '1';
+let task;
+window.addEventListener('pagehide', event => {
+  if (!event.persisted) void task?.destroy().catch(() => {});
+});
+function showFailure() {
+  status.hidden = false;
+  status.textContent = '暂时无法预览。可以打开原件，或';
+  const retry = document.createElement('button');
+  retry.textContent = fullDownload ? '重试' : '重新载入整份课件';
+  retry.onclick = () => {
+    const next = new URL(location.href);
+    next.searchParams.set('full', '1');
+    next.searchParams.set('page', ready ? viewer.currentPageNumber : desired);
+    location.replace(next);
+  };
+  status.append(retry);
+}
 let lastWidth = 0;
+let resizeFrame = 0;
 new ResizeObserver(([entry]) => {
-  const width = entry.contentRect.width;
+  const width = Math.round(entry.contentRect.width);
   if (!ready || !width || width === lastWidth || viewer.currentScaleValue !== 'page-width') return;
   lastWidth = width;
-  viewer.currentScaleValue = 'page-width';
+  cancelAnimationFrame(resizeFrame);
+  resizeFrame = requestAnimationFrame(() => {
+    if (ready && viewer.currentScaleValue === 'page-width') viewer.currentScaleValue = 'page-width';
+  });
 }).observe(container);
 
 function find(previous, repeat) {
@@ -97,10 +119,20 @@ input.addEventListener('change', () => go(input.valueAsNumber));
 input.addEventListener('keydown', e => {if(e.key === 'Enter') input.blur();});
 document.querySelector('#smaller').onclick = () => viewer.decreaseScale();
 document.querySelector('#larger').onclick = () => viewer.increaseScale();
+const rendered = new Set();
+const reportReady = page => parent.postMessage({type:'course-pdf-ready',page},location.origin);
 bus.on('pagechanging', e => {
   if(!ready) return;
   input.value = String(e.pageNumber);
   parent.postMessage({type:'course-pdf-page',page:e.pageNumber},location.origin);
+  if(rendered.has(e.pageNumber))reportReady(e.pageNumber);
+});
+bus.on('pagerendered', event => {
+  if (event.error && event.pageNumber === viewer.currentPageNumber) showFailure();
+  if (!event.error) {
+    rendered.add(event.pageNumber);
+    if(ready && event.pageNumber === viewer.currentPageNumber)reportReady(event.pageNumber);
+  } else rendered.delete(event.pageNumber);
 });
 bus.on('pagesinit', () => {
   viewer.currentScaleValue = 'page-width';
@@ -113,9 +145,14 @@ try {
   if (!/^[a-f0-9-]{36}$/i.test(asset || '')) throw new Error('no asset');
   const url = '/api/workspace/materials/' + asset + '/pdf';
   document.querySelector('#original').href = url;
+  document.querySelector('#original').hidden = false;
   GlobalWorkerOptions.workerSrc='/pdfjs/build/pdf.worker.min.js';
-  const doc = await getDocument({url,cMapUrl:'/pdfjs/cmaps/',cMapPacked:true,standardFontDataUrl:'/pdfjs/standard_fonts/',
-    wasmUrl:'/pdfjs/wasm/',iccUrl:'/pdfjs/iccs/',isEvalSupported:false}).promise;
+  // Do not race a full stream against hundreds of small range requests.
+  // Unseekable responses (including converted slides) still load as a whole.
+  task = getDocument({url,cMapUrl:'/pdfjs/cmaps/',cMapPacked:true,standardFontDataUrl:'/pdfjs/standard_fonts/',
+    disableAutoFetch:true,disableStream:!fullDownload,disableRange:fullDownload,rangeChunkSize:1024*1024,
+    wasmUrl:'/pdfjs/wasm/',iccUrl:'/pdfjs/iccs/',isEvalSupported:false});
+  const doc = await task.promise;
   links.setDocument(doc);
   viewer.setDocument(doc);
   void doc.getOutline().then(entries => {
@@ -125,5 +162,6 @@ try {
     }
   }).catch(() => {});
 } catch {
-  status.textContent = '这份课件暂时无法预览，可以打开原件。';
+  if (task) showFailure();
+  else status.textContent = '这份课件的链接无效，请从资料库重新打开。';
 }

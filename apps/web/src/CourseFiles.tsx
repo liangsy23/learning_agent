@@ -5,6 +5,7 @@ export type CourseAsset = {
   id: string;
   name: string;
   size: number;
+  role?: "courseware" | "attachment";
   course_id?: string | null;
   course?: string | null;
   term?: string | null;

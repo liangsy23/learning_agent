@@ -1,0 +1,200 @@
+.concept-progress {display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;font-size:14px;margin-inline-end:auto}
+.concept-explorer .map-mark {display:block; font-size:12px; font-weight:550; color:#984911; background:#fff1df; padding:2px 7px; border-radius:7px; margin:4px auto 0; max-width:100%; white-space:normal}
+.concept-explorer .map-mark[data-solved=true] {color:#176951; background:#e1f4eb}
+.concept-nearby {display:flex; flex-wrap:wrap; gap:7px}
+.calm-app .concept-nearby button {
+  color:#24497d; background:#f5f8fe; border:1px solid #dce6f6; border-radius:10px;
+  text-align:left; cursor:pointer; font-size:14px; min-height:40px; padding:6px 11px;
+  overflow-wrap:anywhere; white-space:normal; line-height:1.5;
+}
+.calm-app .concept-nearby button:hover {background:#e5efff;border-color:#9bbbf0}
+.calm-app .concept-nearby button span {font-size:13px; color:#516684}
+.calm-app .concept-nearby button span:first-child{margin-right:5px}
+.calm-app .concept-nearby button:focus-visible {outline:3px solid #79a9ea;outline-offset:1px}
+.concept-progress:empty {display:none}
+.concept-progress span {color:#254c89;background:#e8f0ff;border-radius:8px;padding:3px 9px}
+.calm-app .concept-progress button {border:none;background:transparent;color:#245dcc;cursor:pointer;padding:6px 0;min-height:36px}
+.concept-explorer {
+  --map-ink:#172e50;
+  --map-muted:#526785;
+  --map-blue:#265fc9;
+  --map-line:#a5bfe7;
+  --map-gap:14px;
+  color:var(--map-ink);
+  min-width:0;
+  width:100%;
+  container-type:inline-size;
+}
+.concept-toolbar,.concept-count {display:flex;flex-wrap:wrap;align-items:center;gap:5px 12px;justify-content:space-between;font-size:.85rem}
+.calm-app .concept-toolbar label {display:flex;flex-direction:row;min-width:0;max-width:100%;gap:6px;align-items:center;color:var(--map-muted)}
+.concept-toolbar label>span {flex:none}
+.calm-app .concept-toolbar select {
+  border:1px solid #dbe4f0;
+  height:37px;
+  font-size:.86rem;
+  border-radius:9px;
+  color:var(--map-ink);
+  padding:0 10px;
+  min-width:0;
+  max-width:min(42ch,60cqw);
+  text-overflow:ellipsis;
+  background:#fff;
+}
+.calm-app :is(.concept-count,.concept-toolbar) button {
+  min-height:36px;
+  min-width:38px;
+  color:var(--map-blue);
+  font-weight:500;
+  font-size:inherit;
+  padding:5px 7px;
+  border-radius:9px;
+}
+.calm-app .concept-count button {font-size:1.16rem}
+.calm-app :is(.concept-count,.concept-toolbar) button:hover {background:#edf4ff}
+.concept-atlas {
+  background-color:#f6f9fe;
+  background-image:radial-gradient(#91a9d130 .85px,transparent .95px);
+  background-size:14px 14px;
+  padding:16px;
+  margin:12px 0;
+  border-radius:16px;
+  max-height:min(54vh,540px);
+  overflow:auto;
+  scrollbar-width:thin;
+  overscroll-behavior:auto;
+}
+.concept-forest {display:grid;gap:22px}
+.concept-forest[data-columns=true] {grid-template-columns:repeat(2,minmax(0,1fr))}
+dialog.concept-recall {width:min(630px,94vw);max-width:94vw;max-height:88dvh;overflow:auto;
+  margin:auto;background:white;color:var(--map-ink);border:1px solid #dce6f6;box-shadow:0 24px 80px #27497d1c;
+  border-radius:24px;padding:clamp(18px,4vw,32px);overscroll-behavior:contain;line-height:1.7}
+dialog.concept-recall::backdrop {background:#f1f5fc}
+dialog.concept-recall .concept-toolbar {color:#48658a;border-bottom:1px solid #e7ecf5;padding-bottom:13px;margin-bottom:12px;font-weight:550}
+dialog.concept-recall .concept-fact {display:grid;justify-items:center;gap:14px;text-align:center;
+  background:#f5f8fe;border-radius:17px;padding:24px 16px;font-size:1.12rem;overflow-wrap:anywhere}
+dialog.concept-recall .concept-fact strong:first-child {color:white;background:#254c86;border-radius:12px;padding:9px 16px}
+dialog.concept-recall .concept-fact>span::before {content:"↓  "}
+dialog.concept-recall .concept-fact strong:last-child {color:#1d416e;background:#fff;border:1px solid #c5d9f5;border-radius:12px;padding:9px 16px}
+.calm-app dialog.concept-recall button.concept-cover {background:#fff;min-height:48px;cursor:pointer;font-size:1rem}
+dialog.concept-recall .practice-footer {justify-content:center}
+body:has(dialog.concept-recall[open]) {overflow:hidden}
+.concept-tree {display:flex;flex-direction:column;align-items:center;min-width:0;width:100%}
+.calm-app .concept-forest button {
+  min-width:0;max-width:100%;line-height:1.47;overflow-wrap:anywhere;white-space:normal;
+  font-size:.91rem;display:block;cursor:pointer;color:var(--map-ink);
+}
+.calm-app .concept-forest .concept-node {
+  padding:10px 14px;border:1px solid #c9d9f0;border-radius:13px;background:white;font-weight:550;
+  min-height:43px;max-width:min(26ch,calc(100% - 12px));z-index:1;
+}
+.calm-app .concept-forest .concept-node[data-emphasis=end],.calm-app .concept-forest .concept-node:hover {
+  background:#e3eeff;color:#124798;border-color:#5082d5;
+}
+.calm-app .concept-forest .concept-node[data-emphasis=start] {
+  color:white;background:#244b82;border-color:transparent;box-shadow:0 4px 10px #2042751a;
+}
+.concept-fork {display:flex;align-items:stretch;width:100%;padding-top:12px;position:relative}
+.concept-route {flex-basis:0;min-width:0;position:relative;display:flex;flex-direction:column;align-items:center}
+.concept-route::before {content:"";position:absolute;height:1.5px;background:var(--map-line);top:0;left:0;right:0}
+.concept-route:first-child::before {left:50%}
+.concept-route:last-child::before {right:50%}
+.concept-fork::before,.concept-transition::before {content:"";width:1.5px;position:absolute;left:50%;top:0;height:12px;background:var(--map-line)}
+.calm-app .concept-forest .concept-transition {
+  min-height:51px;position:relative;width:100%;padding:7px 6px 10px;background:transparent;
+  font-size:.83rem;color:#496183;display:grid;justify-items:center;align-content:center;
+}
+.concept-transition::before {height:100%}
+.concept-variant {display:grid;place-items:center;position:relative;min-height:51px;font-size:.8rem;color:#516484}
+.concept-variant::before {content:"";position:absolute;height:100%;left:50%;border-left:1.5px dashed #8298b7}
+.concept-variant span {position:relative;background:#f6f9fe;padding:0 5px}
+.concept-transition i {position:absolute;bottom:1px;left:calc(50% - 3px);width:8px;height:8px;
+  border:solid var(--map-line);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.concept-transition span,.concept-transition .map-mark {z-index:1;background:#f6f9fe;padding:2px 6px;border-radius:6px}
+.concept-transition[aria-pressed=true],.concept-transition:hover {--map-line:#417bdf}
+.concept-transition[aria-pressed=true] span,.concept-transition:hover span {color:#124798;background:#deebff;font-weight:600}
+.concept-forest .map-mark {margin:0 auto;line-height:1.3}
+@container (max-width:490px) {
+  .concept-forest {display:none}
+}
+@container (min-width:490.01px) {
+  .concept-forest + .concept-tree-fallback {display:none}
+}
+.concept-trail {display:flex;align-items:center;min-height:125px;justify-content:center;gap:0}
+.calm-app .concept-trail button {font-size:.92rem;line-height:1.48;overflow-wrap:anywhere;white-space:normal;border-radius:12px}
+.calm-app .concept-trail .trail-step {flex:1.7 1 0;min-width:0;border:1px solid #cbdaf2;background:#fff;padding:14px 9px;font-weight:550;color:#284361}
+.calm-app .concept-trail .trail-step[data-emphasis=start] {color:white;background:#24497d;border-color:#24497d;box-shadow:0 4px 10px #2042751a}
+.calm-app .concept-trail .trail-step[data-emphasis=end],.calm-app .concept-trail .trail-step:hover {background:#e4eeff;color:#154ca4;border-color:#5c8fea}
+.calm-app .concept-trail .trail-link {display:grid;align-content:center;gap:6px;min-height:60px;flex:1 1 0;min-width:0;padding:0 0 13px;border-radius:4px;color:var(--map-muted);font-size:.81rem}
+.trail-link span {padding:2px 4px}
+.trail-link i {background:var(--map-line);height:1.5px;position:relative}
+.trail-link i:after {content:"";position:absolute;right:1px;top:-3px;width:8px;height:8px;border:solid var(--map-line);border-width:2px 2px 0 0;transform:rotate(45deg)}
+.calm-app .concept-trail .trail-link[aria-pressed=true],.calm-app .concept-trail .trail-link:hover {--map-line:#3774db;color:#154ca4;font-weight:600}
+.calm-app button.concept-cover {border:1px dashed #779cdf;background:#f2f7ff;padding:6px 14px;color:#2459ab;border-radius:10px;white-space:normal}
+.concept-fact {align-items:center}
+@container (max-width:540px) {
+  .concept-trail {flex-direction:column}
+  .calm-app .concept-trail .trail-step {flex:none;min-width:58%;padding:8px}
+  .calm-app .concept-trail .trail-link {display:flex;flex-direction:row-reverse;align-items:center;gap:10px;min-height:46px;flex:none;width:100%;padding:0;justify-content:center}
+  .trail-link i {height:36px;width:1.5px}
+  .trail-link i:after {top:auto;bottom:1px;right:-3px;transform:rotate(135deg)}
+}
+.concept-branch {display:grid;grid-template-columns:minmax(100px,28%) minmax(0,1fr);align-items:center}
+.concept-branch+.concept-branch {margin-top:20px}
+.calm-app .concept-branch button {position:relative;overflow-wrap:anywhere;white-space:normal;line-height:1.5;font-size:.94rem}
+.calm-app .concept-branch .concept-root {
+  display:grid;
+  place-items:center;
+  min-width:0;
+  border-radius:13px;
+  min-height:50px;
+  padding:11px;
+  font-weight:600;
+  color:white;
+  background:#264c89;
+  box-shadow:0 3px 8px #3455861a;
+}
+.calm-app .concept-branch .concept-root:hover {background:#193d76}
+.concept-root:after {content:"";position:absolute;left:100%;width:var(--map-gap);height:1.5px;top:50%;background:var(--map-line)}
+.concept-leaves {min-width:0;margin-left:var(--map-gap)}
+.calm-app button.concept-connection {
+  display:grid;
+  align-items:center;
+  justify-content:stretch;
+  width:100%;
+  grid-template-columns:minmax(0,.92fr) minmax(0,1fr);
+  padding:6px 0;
+  color:var(--map-ink);
+}
+.concept-connection:before {position:absolute;content:"";left:0;width:1.5px;top:0;bottom:0;background:var(--map-line)}
+.concept-connection:first-child:before {top:50%}
+.concept-connection:last-child:before {bottom:50%}
+.concept-verb {display:grid;place-items:center;position:relative;min-width:0;padding:0 8px;color:var(--map-muted);font-size:.82rem}
+.concept-verb span {position:relative;background:#f6f9fe;z-index:1;padding:4px 6px;max-width:100%;border-radius:6px}
+.concept-verb:before {content:"";position:absolute;top:50%;left:0;width:100%;height:1.5px;background:var(--map-line)}
+.concept-verb i {position:absolute;right:1px;top:calc(50% - 3px);border:solid var(--map-line);border-width:2px 2px 0 0;transform:rotate(45deg);width:8px;height:8px}
+.is-incoming .concept-verb i {right:auto;left:1px;transform:rotate(-135deg)}
+.concept-child {min-width:0;width:100%;min-height:44px;display:grid;place-items:center;max-width:100%;font-weight:500;padding:9px;border-radius:12px;border:1px solid #cddbed;background:white}
+.concept-connection[aria-pressed=true],.concept-connection:hover {--map-line:#6595ed}
+.concept-connection[aria-pressed=true] .concept-child,.concept-connection:hover .concept-child {border-color:var(--map-blue);background:#e5efff;color:#1649a6}
+.concept-connection[aria-pressed=true] .concept-verb span {background:#dfeaff;color:#1649a6;font-weight:600}
+.concept-detail {display:grid;gap:9px;scroll-margin:16px 0;outline:none}
+.concept-count {color:var(--map-muted);font-variant-numeric:tabular-nums}
+.concept-detail .concept-fact {display:flex;gap:7px;flex-wrap:wrap;font-size:1.03rem;line-height:1.6;margin-bottom:9px}
+.concept-fact span {color:var(--map-muted)}
+.concept-explorer .concept-evidence,.concept-missing {font-size:.88rem;color:var(--map-muted);margin-top:8px}
+.concept-evidence summary {cursor:pointer;line-height:2.2}
+.concept-evidence blockquote {margin:6px 0;padding:2px 14px;border-left:3px solid var(--map-line);white-space:pre-wrap}
+.concept-detail .practice-footer {margin-top:2px}
+@container (max-width:445px){
+  .concept-atlas {padding:12px;max-height:42vh}
+  .concept-branch {display:flex;align-items:stretch;flex-direction:column;--map-gap:12px}
+  .calm-app .concept-branch .concept-root {align-self:flex-start;min-height:42px;max-width:100%;padding-block:7px}
+  .concept-root:after {display:none}
+  .concept-connection:first-child:before {top:0}
+  .concept-verb {padding:0 9px}
+  .concept-verb span {font-size:.79rem;padding:2px 4px}
+  .concept-child {padding:7px}
+  .calm-app .concept-branch button {font-size:.88rem}
+  .concept-toolbar label>span{display:none}
+  .calm-app .concept-toolbar select {max-width:57cqw}
+}

@@ -21,6 +21,7 @@ from .catalog import router as catalog_router
 from .advice_api import router as advice_router
 from .followup_api import router as followup_router
 from .study_suggestions import router as study_suggestions_router
+from .study_week import router as study_week_router
 from .schedule_intents import router as schedule_intent_router
 from .assessment_scope import router as assessment_router
 from .planning_tools import router as planning_router
@@ -40,9 +41,10 @@ from .classroom import owned, router as classroom_router
 from .classroom_schema import courses, lessons, terms
 from .db import Asset, Binding, Session, User
 from .learning_tools import router as tools_router
+from .study_decision import router as study_tools_router
 from .learning_tools import runtime_owner
 
-app = FastAPI(title="Learning Backend", version="0.7.0-dev.10")
+app = FastAPI(title="Learning Backend", version="0.7.0-dev.15")
 app.include_router(classroom_router)
 app.include_router(catalog_router)
 app.include_router(assistant_router)
@@ -58,11 +60,13 @@ app.include_router(advice_router)
 app.include_router(assessment_router)
 app.include_router(followup_router)
 app.include_router(study_suggestions_router)
+app.include_router(study_week_router)
 app.include_router(schedule_intent_router)
 app.include_router(planning_router)
 app.include_router(exams_router)
 app.include_router(voice_router)
 app.include_router(tools_router)
+app.include_router(study_tools_router)
 app.include_router(workspace.router)
 app.include_router(reading_router)
 app.include_router(reminder_tools)
@@ -192,8 +196,21 @@ def file_metadata(owner):
     )
 
 
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+
+
+def asset_role(name: str) -> str:
+    return "attachment" if Path(name).suffix.lower() in IMAGE_SUFFIXES else "courseware"
+
+
+def format_asset_row(row) -> dict:
+    item = dict(row)
+    item["role"] = asset_role(item.get("name") or "")
+    return item
+
+
 def asset_view(db, asset):
-    return dict(
+    return format_asset_row(
         db.execute(file_metadata(asset.owner).where(Asset.id == asset.id)).mappings().one()
     )
 
@@ -229,7 +246,7 @@ def file_assignment(db, owner, course_id, lesson_id):
 @app.get("/api/files")
 def files(user: Principal, db: Db):
     return [
-        dict(row)
+        format_asset_row(row)
         for row in db.execute(
             file_metadata(user.id).where(Asset.internal_snapshot.is_(False)).order_by(Asset.name, Asset.id)
         ).mappings()
@@ -301,6 +318,8 @@ async def upload(
         staged.replace(store / asset.id)
         from .agent_knowledge import automatic_index
         automatic_index(db, asset)
+        from .library_index import enqueue
+        enqueue(db, asset)
         db.commit()
     finally:
         staged.unlink(missing_ok=True)

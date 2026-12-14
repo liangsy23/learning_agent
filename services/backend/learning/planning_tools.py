@@ -61,7 +61,7 @@ def requested_exam_result(db, run):
     """Read the student's actual sealed paper when they ask about their recent marking."""
     text = run["text"]
     if not (re.search(r"卷|考试|模考|自测", text)
-            and re.search(r"失分|扣分|丢分|哪里没做对|错在哪|批改|哪.{0,4}错|成绩|几分|复盘", text)):
+            and re.search(r"失分|扣分|丢分|哪里没做对|错在哪|批改|哪.{0,4}错|成绩|几分|复盘|一分(?:也|都)?没|[零0]\s*分|没拿到分", text)):
         return None
     now = run["created"] // 1000
     recent = select(exams).where(exams.c.owner == run["owner"], exams.c.started_at <= now)
@@ -75,10 +75,11 @@ def requested_exam_result(db, run):
     row = db.execute(recent.order_by(exams.c.started_at.desc()).limit(1)).mappings().first()
     if not row or row.state != "graded" or not row.result:
         return None
+    original = (run.get("payload") or {}).get("study_action", {}).get("kind") == "paper_zero"
     return {"topic":row.topic[:200], "score":row.result["total"], "maximum":row.result["max_points"],
-        "marked_answers":[{"question":q["prompt"][:280], "student_answer":answer[:450],
+        "marked_answers":[{"question":q["prompt"][:280], "student_answer":answer if original else answer[:450],
             "points":item["points"], "maximum":item["max_points"], "feedback":item["feedback"][:350]}
-            for q,answer,item in zip(row.paper,row.answers,row.result["items"])][:12]}
+            for q,answer,item in zip(row.paper,row.answers,row.result["items"])][:None if original else 12]}
 
 
 @router.get("")

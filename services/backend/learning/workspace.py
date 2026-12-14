@@ -56,13 +56,47 @@ class Source(BaseModel):
 
 
 def asset_for(db, owner, key):
-    asset = db.scalar(select(Asset).where(Asset.id == str(key), Asset.owner == owner))
+    asset = db.scalar(select(Asset).where(Asset.id == str(key), Asset.owner == owner,
+                                          Asset.internal_snapshot.is_(False)))
     if not asset:
         raise HTTPException(404, "资料不存在")
     return asset
 
 
-def slide_pdf(origin, asset):
+def slide_pdf(origin, asset, db=None):
+    if db is not None and asset.name.lower().endswith((".ppt", ".pptx")):
+        from .library_index import cached_preview, documents
+        if data := cached_preview(db, asset):
+            return data
+        if db.scalar(select(documents.c.state).where(documents.c.asset_id == asset.id)) == "rendering":
+            raise HTTPException(409, "旧版幻灯片正在后台转换，完成后可以打开原页。原文件仍可下载。")
+    return convert_slide(origin, asset)
+
+
+def background_slide(origin, asset):
+    """The slow lane is private to an existing, owner-bound DeepTutor bridge.
+    Older runtimes can still use the standard, short preview path.
+    """
+    token = os.getenv("DEEPTUTOR_BRIDGE_KEY")
+    if not token:
+        return convert_slide(origin, asset)
+    with (Path(os.environ["FILE_ROOT"]) / asset.id).open("rb") as stream:
+        if stream.read(8) != bytes.fromhex("d0cf11e0a1b11ae1"):
+            return convert_slide(origin, asset)
+        stream.seek(0)
+        with httpx.Client(trust_env=False, timeout=httpx.Timeout(630, connect=10)) as client:
+            response = client.post(origin.rstrip("/") + "/internal/alan/slides",
+                headers={"Authorization": "Bearer " + token, "Content-Type": "application/vnd.ms-powerpoint"},
+                content=stream)
+    if response.status_code in (404, 405):
+        return convert_slide(origin, asset)
+    response.raise_for_status()
+    if not response.content.startswith(b"%PDF-"):
+        raise HTTPException(502, "课件预览格式有误")
+    return response.content
+
+
+def convert_slide(origin, asset):
     with (
         (Path(os.environ["FILE_ROOT"]) / asset.id).open("rb") as file,
         httpx.Client(trust_env=False, timeout=100) as client,
@@ -79,6 +113,7 @@ def slide_pdf(origin, asset):
 
 
 def mapped_material(db, owner, key, *, native_origin=None):
+    from .library_index import binary_slides
     asset = asset_for(db, owner, key)
     suffix = Path(asset.name).suffix.lower()
     if suffix not in {".pdf", ".ppt", ".pptx", ".txt", ".md"} | PHOTO_EXTENSIONS:
@@ -102,14 +137,14 @@ def mapped_material(db, owner, key, *, native_origin=None):
             contents = photo_text(Path(os.environ["FILE_ROOT"]) / asset.id)
             detail = upstream("POST", origin + "/api/reading/materials",
                               files={"file": (asset.name + ".txt", contents.encode("utf8"), "text/plain")})
-        elif suffix == ".ppt":
+        elif binary_slides(asset):
             detail = upstream(
                 "POST",
                 origin + "/api/reading/materials",
                 files={
                     "file": (
                         asset.name + ".pdf",
-                        slide_pdf(origin, asset),
+                        slide_pdf(origin, asset, db),
                         "application/pdf",
                     )
                 },
@@ -144,26 +179,44 @@ def unit_text(row, page):
     return upstream("GET", unit_url(row) + f"/units/{page}")["text"]
 
 
-def read_page(db, owner, key, page):
-    asset, row = mapped_material(db, owner, key)
-    text = unit_text(row, page)
-    annotation_url = unit_url(row) + "/annotations"
-    mark = next(
-        (
-            a["note"]
-            for a in upstream("GET", annotation_url)
-            if a["annotation_id"] == annotation_id(asset.id, page)
-        ),
-        "",
-    )
+def page_mark(asset, row, page):
+    mark = ""
+    if row:
+        if page > row["pages"]:
+            raise HTTPException(422, "页码超出资料范围")
+        key = annotation_id(asset.id, page)
+        annotations = upstream("GET", unit_url(row) + "/annotations")
+        mark = next((a["note"] for a in annotations if a["annotation_id"] == key), "")
     return {
         "annotation": mark,
         "annotation_version": hashlib.sha256(mark.encode()).hexdigest(),
         "asset_id": asset.id,
         "name": asset.name,
+        "page": page,
+    }
+
+
+def existing_mark(db, owner, key, page):
+    """Looking for a badge must not import the whole document or lock its row.
+
+    Before any import there can be no annotation for this immutable asset id.
+    Writing still resolves the real page and checks the revision under the lock.
+    """
+    asset = asset_for(db, owner, key)
+    origin = binding(db, owner).deeptutor
+    row = db.execute(select(materials).where(
+        materials.c.asset_id == asset.id, materials.c.owner == owner, materials.c.origin == origin
+    )).mappings().first()
+    return page_mark(asset, row, page)
+
+
+def read_page(db, owner, key, page):
+    asset, row = mapped_material(db, owner, key)
+    text = unit_text(row, page)
+    return {
+        **page_mark(asset, row, page),
         "pages": row["pages"],
         "unit": row["unit"],
-        "page": page,
         "text": text,
     }
 
@@ -335,7 +388,9 @@ def resolve(db, owner, source):
 
 
 @router.get("/materials/{key}")
-def material(key: UUID, user: Principal, db: Db, page: int = Query(1, ge=1)):
+def material(key: UUID, user: Principal, db: Db, page: int = Query(1, ge=1), annotation_only: bool = False):
+    if annotation_only:
+        return existing_mark(db, user.id, key, page)
     data = read_page(db, user.id, key, page)
     db.commit()
     return data
@@ -346,7 +401,7 @@ def original_pdf(key: UUID, user: Principal, db: Db):
     asset = asset_for(db, user.id, key)
     path = Path(os.environ["FILE_ROOT"]) / asset.id
     if asset.name.lower().endswith((".ppt", ".pptx")):
-        pdf = slide_pdf(binding(db, user.id).deeptutor, asset)
+        pdf = slide_pdf(binding(db, user.id).deeptutor, asset, db)
         return Response(
             pdf,
             media_type="application/pdf",
@@ -376,6 +431,7 @@ class NewNote(NoteText):
     id: UUID
     source: Source = Field(default_factory=Source)
     activity_id: UUID | None = None
+    edge_index: int | None = Field(default=None, ge=0, strict=True)
 
 
 class EditNote(NoteText):
@@ -410,6 +466,32 @@ def document_url(row):
     return row["origin"] + "/api/documents/" + row["document"]
 
 
+# Only actual markup, never a range from "x < 3" through a later "y > 0".
+_HTML_TAG = re.compile(
+    r"</?(?:p|h[1-6]|div|br|hr|b|i|em|s|u|strong|del|ins|sup|sub|span|pre|code|"
+    r"blockquote|a|img|table|thead|tbody|tr|th|td|ol|ul|li|details|summary|mark)"
+    r"(?:[ \t]+[a-z_:][-a-z0-9_:.]*(?:=(?:\"[^\"\r\n]*\"|'[^'\r\n]*'|[^\s<>]+))?)*[ \t]*/?>",
+    re.IGNORECASE,
+)
+_MD_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]+\)")
+_MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]+\)")
+_MD_NOISE = re.compile(r"^\s*(?:#{1,6}\s+|[-*+]\s+|>\s+|---+$)", re.MULTILINE)
+_MD_INLINE = re.compile(r"\*\*|__|~~|`{1,3}|\$\$|\\\[|\\\]|\\\(|\\\)|\$")
+_MULTI_SPACE = re.compile(r"\s+")
+
+
+def clean_preview(text: str | None, limit: int = 160) -> str:
+    if not text:
+        return ""
+    value = _MD_IMAGE.sub(" ", str(text))
+    value = _MD_LINK.sub(r"\1", value)
+    value = _HTML_TAG.sub(" ", value)
+    value = _MD_NOISE.sub(" ", value)
+    value = _MD_INLINE.sub("", value)
+    value = _MULTI_SPACE.sub(" ", value).strip()
+    return value[:limit]
+
+
 def note_list(db, owner):
     origin = binding(db, owner).deeptutor
     docs = upstream("GET", origin + "/api/documents")["documents"]
@@ -419,16 +501,21 @@ def note_list(db, owner):
             select(notes).where(notes.c.owner == owner, notes.c.origin == origin)
         ).mappings()
     }
-    return [
+    items = [
         {
             "id": rows[d["id"]].id,
             "title": d["title"],
             "revision": d["revision"],
             "source": rows[d["id"]].source,
+            "excerpt": clean_preview(d.get("preview") or ""),
+            "updated_at": d.get("updated_at"),
+            "created_at": d.get("created_at"),
         }
         for d in docs
         if d["id"] in rows
     ]
+    items.sort(key=lambda item: float(item.get("updated_at") or item.get("created_at") or 0), reverse=True)
+    return items
 
 
 @router.get("/notes")
@@ -441,21 +528,37 @@ def create(body: NewNote, user: Principal, db: Db):
     return create_note(db, user.id, body)
 
 
-def create_note(db, owner, body):
+def create_note(db, owner, body, *, course_override=None):
     origin = binding(db, owner).deeptutor
     db.execute(select(Binding.owner).where(Binding.owner == owner).with_for_update())
     key = str(body.id)
     existing = db.execute(select(notes).where(notes.c.id == key)).mappings().first()
     if existing:
         return initialize(db, owner, key, body)
-    source = resolve(db, owner, body.source)
+    activity = None
     if body.activity_id:
-        activity = db.execute(select(activities.c.id).where(
+        activity = db.execute(select(activities).where(
             activities.c.id == str(body.activity_id), activities.c.owner == owner
-        )).first()
+        )).mappings().first()
         if not activity:
             raise HTTPException(404, "学习成果不存在")
+    if body.edge_index is not None and (not activity or activity.kind != "graph"
+            or body.edge_index >= len(activity.product.get("edges", []))):
+        raise HTTPException(422, "这条图谱关系不存在")
+    if activity:
+        from .practice import location
+        # Use the original learning object even when a different reader is now open.
+        source = location(activity.source)
+        if source.get("asset_id"):
+            asset_for(db, owner, source["asset_id"])
         source["activity_id"] = activity.id
+        source.pop("edge_index", None)
+        if body.edge_index is not None:
+            source["edge_index"] = body.edge_index
+    else:
+        source = resolve(db, owner, body.source)
+    if course_override is not None:
+        source.update(course_id=course_override.id, course=course_override.name)
     # Recover an upstream creation if the API stopped before committing its mapping.
     marker = "learning-agent/" + key
     docs = upstream("GET", origin + "/api/documents")["documents"]
@@ -604,8 +707,33 @@ class ToolEdit(EditNote):
     note_id: UUID
 
 
+def _resolve_course_for_owner(db, owner, course_id: UUID | None, course_name: str | None):
+    if course_id:
+        row = db.execute(select(courses).where(
+            courses.c.id == str(course_id), courses.c.owner == owner
+        )).mappings().first()
+        if not row:
+            raise HTTPException(404, "课程不存在")
+        return row
+    cleaned = (course_name or "").strip()
+    if not cleaned:
+        return None
+    owned_courses = db.execute(select(courses).where(courses.c.owner == owner)).mappings().all()
+    exact = [c for c in owned_courses if c.name.strip().casefold() == cleaned.casefold()]
+    if len(exact) == 1:
+        return exact[0]
+    partial = [c for c in owned_courses if cleaned.casefold() in c.name.casefold() or c.name.casefold() in cleaned.casefold()]
+    if len(partial) == 1:
+        return partial[0]
+    if len(partial) > 1:
+        raise HTTPException(409, "匹配到多门课程，请提供更准确的课程名或课程编号")
+    raise HTTPException(404, "未找到对应的课程")
+
+
 class ToolNewNote(NoteText):
     session: RuntimeSession
+    course_id: UUID | None = None
+    course: str | None = Field(default=None, max_length=120)
 
 
 @tools.post("/notes")
@@ -620,9 +748,52 @@ def create_conversation_note(body: ToolNewNote, request: Request, db: Db):
     )).mappings().first()
     if not run:
         raise HTTPException(409, "请从当前学习对话保存笔记")
+    chosen_course = _resolve_course_for_owner(db, owner, body.course_id, body.course)
     note = NewNote(id=uuid5(UUID(run.id), "note:" + body.title.strip()), title=body.title,
         content=body.content, source=Source.model_validate(run.payload.get("source") or {}))
-    return {"subject": owner, "note": create_note(db, owner, note)}
+    return {"subject": owner, "note": create_note(db, owner, note, course_override=chosen_course)}
+
+
+class ToolAssignNote(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note_id: UUID
+    course_id: UUID | None = None
+    course: str | None = Field(default=None, max_length=120)
+
+
+@tools.post("/notes/assign")
+def tool_assign_note(body: ToolAssignNote, request: Request, db: Db):
+    owner = runtime_owner(request, db)
+    row = lookup(db, owner, body.note_id)
+    source = dict(row.source)
+    chosen = _resolve_course_for_owner(db, owner, body.course_id, body.course)
+    if chosen is not None:
+        source.update(course_id=chosen.id, course=chosen.name)
+    else:
+        source.pop("course_id", None)
+        source.pop("course", None)
+    db.execute(notes.update().where(notes.c.id == row.id).values(source=source))
+    db.commit()
+    return {"subject": owner, "note": {"id": row.id, "source": source}}
+
+
+class ToolDeleteNote(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note_id: UUID
+
+
+@tools.post("/notes/delete")
+def tool_delete_note(body: ToolDeleteNote, request: Request, db: Db):
+    owner = runtime_owner(request, db)
+    row = lookup(db, owner, body.note_id)
+    try:
+        upstream("DELETE", document_url(row))
+    except HTTPException as exc:
+        if exc.status_code != 404:
+            raise
+    db.execute(notes.delete().where(notes.c.id == row.id))
+    db.commit()
+    return {"subject": owner, "deleted": row.id}
 
 
 @tools.post("/edit")

@@ -1,5 +1,15 @@
 export function CalmIcon({name}:{name:string}) {
  const paths:Record<string,React.ReactNode>={
+ user:<><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 5 0 0 1 16 0v2"/></>,
+ camera:<><path d="M3 7h5l2-3h4l2 3h5v13H3Z"/><circle cx="12" cy="13" r="4"/></>,
+ copy:<><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H4a1 1 0 0 0-1 1v11h2"/></>,
+ edit:<path d="M12 4H5Q3 4 3 6v13q0 2 2 2h13q2 0 2-2v-7M9 15l1-4 9-9 3 3-9 9Z"/>,
+ quote:<path fill="currentColor" stroke="none" d="M10 4C5 6 2 10 2 15q0 5 4.5 5a4 4 0 1 0 0-8Q7 9 11 6ZM21 4c-5 2-8 6-8 11q0 5 4.5 5a4 4 0 1 0 0-8q.5-3 4.5-6Z"/>,
+ panel:<><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 4v16"/></>,
+ pin:<><path d="M12 22S4 14 4 10a8 8 0 0 1 16 0c0 4-8 12-8 12Z"/><circle cx="12" cy="10" r="2.5"/></>,
+ grid:<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/>,
+ list:<path d="M4 5h16M4 12h16M4 19h16"/>,
+ layers:<path d="m2 8 10-5 10 5-10 5ZM2 12l10 5 10-5M2 16l10 5 10-5"/>,
  chat:<><path d="M20 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h9a4 4 0 0 1 4 4z"/></>,
  book:<><path d="M4 3h11a4 4 0 0 1 4 4v15H8a4 4 0 0 1-4-4z"/><path d="M4 18a3 3 0 0 1 3-3h12M8 7h7"/></>,
  check:<><rect x="3" y="3" width="18" height="18" rx="5"/><path d="m8 12 3 3 5-6"/></>,

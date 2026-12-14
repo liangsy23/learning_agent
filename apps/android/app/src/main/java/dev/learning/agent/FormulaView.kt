@@ -1,16 +1,19 @@
 package dev.learning.agent
 
 import android.annotation.SuppressLint
+import android.util.LruCache
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.JavascriptInterface
 import androidx.core.view.doOnNextLayout
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -37,13 +40,24 @@ private class MathLayoutBridge(private val view:MathWebView){
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
+private data class FormulaSize(val tex: String, val inline: Boolean, val width: Int, val fontScale: Float)
+private val measuredHeights = LruCache<FormulaSize, Int>(192)
+
 @Composable
 internal fun FormulaView(tex: String, inline: Boolean = false, modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        RenderFormula(FormulaSize(tex, inline, constraints.maxWidth, LocalDensity.current.fontScale))
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun RenderFormula(size: FormulaSize) {
+    val (tex, inline) = size
     val content by rememberUpdatedState(tex)
     val inlineMode by rememberUpdatedState(inline)
     var painted by remember { mutableStateOf(false) }
-    var height by remember { mutableIntStateOf(if (inline) 28 else 76) }
+    var height by remember(size) { mutableIntStateOf(measuredHeights.get(size) ?: if (inline) 28 else 76) }
     val render: (MathWebView) -> Unit = { view ->
         val target = content to inlineMode
         if(!view.released){
@@ -52,7 +66,7 @@ internal fun FormulaView(tex: String, inline: Boolean = false, modifier: Modifie
             view.evaluateJavascript("alanRender(${JSONObject.quote(target.first)},${target.second},${view.generation})",null)
         }
     }
-    AndroidView(modifier = modifier.fillMaxWidth().height(height.dp).semantics { contentDescription = tex; stateDescription = if (painted) "公式已排版" else "公式正在排版" }, factory = { context ->
+    AndroidView(modifier = Modifier.fillMaxWidth().height(height.dp).semantics { contentDescription = tex; stateDescription = if (painted) "公式已排版" else "公式正在排版" }, factory = { context ->
         MathWebView(context).apply {
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
             // The outer conversation owns vertical scrolling. These local
@@ -101,6 +115,7 @@ internal fun FormulaView(tex: String, inline: Boolean = false, modifier: Modifie
                     val changed=height!=wanted
                     painted=false
                     height=wanted
+                    if (size.width == view.width && size.width > 0) measuredHeights.put(size, wanted)
                     val ready={
                         if(!view.released && view.tag==target && view.generation==generation){
                             view.invalidate()

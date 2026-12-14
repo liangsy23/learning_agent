@@ -5,6 +5,7 @@ import "./StudyWorkspace.css";
 import ChatMarkdown from "./ChatMarkdown";
 
 export type StudySource = {
+  ocr?: boolean;
   course_id?: string;
   recording_id?: string;
   segment?: number;
@@ -15,7 +16,14 @@ export type StudySource = {
   start_ms?: number;
   name?: string;
   note_id?: string;
+  note_title?: string;
+  note_revision?: number;
   activity_id?: string;
+  edge_index?: number;
+  unavailable?: boolean;
+  changed?: boolean;
+  attachment_id?: string;
+  attachment_name?: string;
 };
 
 type Asset = { id: string; name: string };
@@ -64,211 +72,23 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : "请求失败，请重试";
 }
 
-export function ConceptMap({
-  edges,
-  onAskConcept,
-}: {
-  edges: Edge[];
-  onAskConcept?: (concept: string) => void;
-}) {
-  const concepts = useMemo(
-    () => Array.from(new Set(edges.flatMap((edge) => [edge.start, edge.end]))),
-    [edges],
-  );
-  const [selected, choose] = useState(concepts[0] || "");
-
-  useEffect(() => {
-    if (concepts.length && !concepts.includes(selected)) {
-      choose(concepts[0]);
-    }
-  }, [concepts, selected]);
-
-  const layout = useMemo(() => {
-    const count = Math.max(1, concepts.length);
-    const cx = 260;
-    const cy = 145;
-    const rx = count <= 2 ? 115 : 175;
-    const ry = count <= 2 ? 60 : 98;
-    const map: Record<string, { x: number; y: number }> = {};
-    concepts.forEach((c, idx) => {
-      if (count === 1) {
-        map[c] = { x: cx, y: cy };
-        return;
-      }
-      const angle = -Math.PI / 2 + (idx * 2 * Math.PI) / count;
-      map[c] = {
-        x: Math.round(cx + rx * Math.cos(angle)),
-        y: Math.round(cy + ry * Math.sin(angle)),
-      };
-    });
-    return map;
-  }, [concepts]);
-
-  const visible = edges.filter((edge) => !selected || edge.start === selected || edge.end === selected);
-
-  return (
-    <div className="concept-map">
-      <div className="concept-map__toolbar">
-        <label className="concept-map__select">
-          <span>聚焦概念</span>
-          <select value={selected} onChange={(e) => choose(e.target.value)}>
-            {concepts.map((c) => (
-              <option key={c} value={c}>{c}</option>
-            ))}
-          </select>
-        </label>
-        {selected && onAskConcept && (
-          <button
-            type="button"
-            className="plain"
-            onClick={() => onAskConcept(`请结合课堂内容，帮我深入串讲「${selected}」与其他概念的关系`)}
-          >
-            围绕「{selected.slice(0, 10)}」追问
-          </button>
-        )}
-      </div>
-
-      {concepts.length > 0 && (
-        <div className="concept-graph-box">
-          <svg viewBox="0 0 520 290" className="concept-graph-svg" role="img" aria-label="概念关系可视化图谱">
-            <defs>
-              <marker id="kg-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 9 5 L 0 9 z" fill="#6b8477" />
-              </marker>
-              <marker id="kg-arrow-active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 0 1 L 9 5 L 0 9 z" fill="#145b44" />
-              </marker>
-            </defs>
-
-            {edges.map((edge, idx) => {
-              const from = layout[edge.start];
-              const to = layout[edge.end];
-              if (!from || !to) return null;
-              const isFocus = edge.start === selected || edge.end === selected;
-              const dx = to.x - from.x;
-              const dy = to.y - from.y;
-              const dist = Math.hypot(dx, dy) || 1;
-              const padStart = 38;
-              const padEnd = 42;
-              const sx = from.x + (dx / dist) * Math.min(padStart, dist * 0.32);
-              const sy = from.y + (dy / dist) * Math.min(padStart, dist * 0.32);
-              const ex = to.x - (dx / dist) * Math.min(padEnd, dist * 0.35);
-              const ey = to.y - (dy / dist) * Math.min(padEnd, dist * 0.35);
-              const mx = (sx + ex) / 2 - (dy / dist) * 14;
-              const my = (sy + ey) / 2 + (dx / dist) * 14;
-              return (
-                <g key={idx} opacity={isFocus ? 1 : 0.32}>
-                  <path
-                    d={`M ${sx} ${sy} Q ${mx} ${my} ${ex} ${ey}`}
-                    fill="none"
-                    stroke={isFocus ? "#145b44" : "#8ba195"}
-                    strokeWidth={isFocus ? 2 : 1.4}
-                    markerEnd={isFocus ? "url(#kg-arrow-active)" : "url(#kg-arrow)"}
-                  />
-                  <rect
-                    x={mx - Math.min(46, edge.relation.length * 6.5 + 8)}
-                    y={my - 10}
-                    width={Math.min(92, edge.relation.length * 13 + 16)}
-                    height={19}
-                    rx={9}
-                    fill="#fffefa"
-                    stroke={isFocus ? "#bfd5c6" : "#e2e4dc"}
-                  />
-                  <text
-                    x={mx}
-                    y={my + 3.5}
-                    textAnchor="middle"
-                    fontSize="10.5"
-                    fill={isFocus ? "#145b44" : "#5a6961"}
-                    fontWeight={isFocus ? "600" : "500"}
-                  >
-                    {edge.relation.slice(0, 8)}
-                  </text>
-                </g>
-              );
-            })}
-
-            {concepts.map((c) => {
-              const pos = layout[c];
-              if (!pos) return null;
-              const isSelected = c === selected;
-              const isNeighbor = edges.some(
-                (e) => (e.start === selected && e.end === c) || (e.end === selected && e.start === c),
-              );
-              const labelText = c.length > 8 ? c.slice(0, 7) + "…" : c;
-              const w = Math.max(76, labelText.length * 13 + 24);
-              return (
-                <g
-                  key={c}
-                  className="concept-node"
-                  transform={`translate(${pos.x}, ${pos.y})`}
-                  onClick={() => choose(c)}
-                  style={{ cursor: "pointer" }}
-                >
-                  <rect
-                    x={-w / 2}
-                    y={-18}
-                    width={w}
-                    height={36}
-                    rx={18}
-                    fill={isSelected ? "#145b44" : isNeighbor ? "#e6f0e9" : "#fffefa"}
-                    stroke={isSelected ? "#145b44" : "#9fb5a8"}
-                    strokeWidth={isSelected ? 2 : 1.3}
-                  />
-                  <text
-                    x={0}
-                    y={4.5}
-                    textAnchor="middle"
-                    fontSize="12"
-                    fontWeight={isSelected ? "650" : "560"}
-                    fill={isSelected ? "#ffffff" : "#1e2e26"}
-                  >
-                    {labelText}
-                  </text>
-                </g>
-              );
-            })}
-          </svg>
-        </div>
-      )}
-
-      <div className="concept-edge-list">
-        {visible.map((edge, i) => (
-          <div key={i} className="concept-edge-pill">
-            <button
-              type="button"
-              className="plain"
-              aria-pressed={edge.start === selected}
-              onClick={() => choose(edge.start)}
-            >
-              {edge.start}
-            </button>
-            <span className="concept-rel">— {edge.relation} →</span>
-            <button
-              type="button"
-              className="plain"
-              aria-pressed={edge.end === selected}
-              onClick={() => choose(edge.end)}
-            >
-              {edge.end}
-            </button>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
+import {ConceptMap} from "./ConceptMap";
+export {ConceptMap};
 
 type Activity = {
   id: string;
   kind: string;
   source: StudySource;
+  edge_links?: {index:number;title:string;node:string}[][];
+  edge_progress?: {labels:Record<string,string>;suggested?:number};
   product: {
     question?: string;
     options?: string[];
     correct?: number;
     explanation?: string;
     edges?: Edge[];
+    focus?: string;
+    omitted?: number;
     intuition?: string;
     principle?: string;
     transfer?: string;
@@ -1070,6 +890,10 @@ export function StudyWorkspace({
                 <ConceptMap
                   key={active.id}
                   edges={active.product.edges || []}
+                  progress={active.edge_progress}
+                  links={active.edge_links}
+                  focus={active.product.focus}
+                  omitted={active.product.omitted}
                   onAskConcept={onAskAssistant}
                 />
               )}

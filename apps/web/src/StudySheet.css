@@ -1,0 +1,59 @@
+.study-sheet .practice-heading{margin-bottom:12px}
+.study-sheet+.study-sheet,.practice-card+.study-sheet,.study-sheet+.practice-card {margin-top:14px}
+.study-sheet>h4,.study-sheet .study-difference h4{font-size:.9rem;color:#526684;margin:16px 0 8px}
+.study-sheet>.chat-markdown+.chat-markdown {margin-top:.75em}
+.study-columns {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.study-columns strong {background:#eff5ff;padding:10px 12px;border-radius:12px;color:#1b4eaa}
+.study-difference {border-bottom:1px solid var(--study-border);padding:0 3px 12px}
+.study-tip {margin-top:12px;border-radius:12px;padding:12px 14px;background:#f3f7fd}
+.study-tip>small {display:block;color:#315ea8;font-weight:600;margin-bottom:5px}
+.study-section {padding:11px 0;border-top:1px solid var(--study-border)}
+.study-section summary,.study-reveal>summary {font-weight:550;cursor:pointer;line-height:1.7}
+.study-reveal>summary {color:#285bb4;font-size:.88rem;padding:8px 0}
+.study-section[open] summary {margin-bottom:10px}
+.study-switcher {display:flex;justify-content:space-between;gap:8px;align-items:center;color:var(--study-muted);font-size:.86rem}
+.calm-app .study-switcher button,.calm-app .study-flash button,.calm-app .study-linked>button {
+  color:var(--study-accent,#245dcc);background:#edf3ff;border-radius:10px;padding:8px 14px;min-height:40px;
+}
+.calm-app .study-linked>button {font-size:.87rem;margin:10px 0}
+.study-flash {font-size:1.12rem;display:grid;gap:18px;align-content:center;padding:20px;min-height:185px;text-align:center;background:#f7f9fd;border-radius:14px;margin-top:10px}
+.study-flash-back {border-top:1px solid var(--study-border);padding-top:16px;font-size:1rem;text-align:left}
+.study-flash button {justify-self:center;font-size:.92rem}
+.study-discussion blockquote {margin:12px 0;border-left:3px solid #aac5f1;padding-left:10px;white-space:pre-wrap}
+.calm-app .study-sheet button,.calm-app .practice-card button {cursor:pointer}
+.calm-app .study-sheet button:disabled,.calm-app .practice-card button:disabled {cursor:default}
+.study-sheet .katex-display,.practice-card .katex-display {max-width:100%;overflow:auto hidden}
+.study-linked {margin:8px 0 18px}
+.study-attachment {color:var(--study-accent);overflow-wrap:anywhere}
+.study-table {max-height:42vh;overflow:auto;border:1px solid #dfe6f0;border-radius:10px}
+.study-table table {width:100%;border-spacing:0;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums;font-size:.88rem}
+.study-table :is(th,td) {padding:8px 12px;border-bottom:1px solid #e6ebf4}
+.study-table th {background:#f3f7fd;color:#365381;font-weight:550}
+.study-table thead th {position:sticky;top:0}
+.study-table em {color:#a7421f;font-style:normal}
+.study-table tr:hover {background:#eef4fc}
+.study-table tr[data-check=true] :is(th,td) {background:#fff5e5}
+.study-table td {max-width:32ch;overflow-wrap:anywhere;white-space:normal}
+.calm-app .chat-reminder {display:grid;gap:6px;margin:12px 0 6px;padding:14px 17px;border:1px solid #dde6f3;border-radius:16px;background:#fff;color:#526683;font-size:.9rem}
+.calm-app .chat-reminder strong {color:#122844;font-size:1rem}
+.calm-app .chat-reminder time {font-variant-numeric:tabular-nums;color:#234c99}
+.calm-app .chat-reminder button {justify-self:start;color:#245bc4;min-height:36px;padding:3px 0;font-size:.88rem}
+@container(max-width:390px) {
+  .study-columns{gap:8px;font-size:.9rem}
+  .study-columns strong {padding:8px}
+}
+.study-materials {display:grid;gap:9px;max-width:100%;font-size:.95rem}
+.study-materials p {margin:0 0 5px}
+.study-materials>div {display:flex;align-items:center;border:1px solid #dce5f5;border-radius:14px;overflow:hidden;min-width:0}
+.calm-app .study-materials button {color:#1b57c6;font:inherit;text-align:left;background:transparent;border:0;padding:12px 10px;min-height:46px;flex:none;cursor:pointer}
+.calm-app .study-materials button:first-child {display:flex;gap:10px;align-items:center;min-width:0;flex:1}
+.study-materials button span:first-child {display:grid;place-items:center;border-radius:100%;background:#edf3ff;width:26px;height:26px;flex:none}
+.study-materials button span:nth-child(2) {flex:1;min-width:0;overflow-wrap:anywhere}
+.study-materials button strong {display:block;font-weight:550;color:#1b2f4b}
+.study-materials button small {display:block;margin-top:3px;font-size:.83rem;color:#526480}
+.calm-app .study-materials button:hover:not(:disabled) {background:#f4f8ff}
+.calm-app .study-materials button:focus-visible {outline:2px solid #215bdc;outline-offset:-3px}
+.calm-app .study-materials button:disabled {opacity:.6;cursor:default}
+.passage-actions {display:flex;gap:6px;flex-wrap:wrap;padding:0 4px 8px}
+.calm-app .passage-actions button {cursor:pointer;font:inherit;font-size:.87rem;color:#2058bd;background:#f0f5ff;border:1px solid #d8e5ff;padding:7px 12px;min-height:36px;border-radius:16px}
+.calm-app .passage-actions button:hover {background:#e2edff}

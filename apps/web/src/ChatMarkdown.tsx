@@ -1,4 +1,5 @@
 import Markdown from "react-markdown";
+import {memo} from "react";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -23,18 +24,24 @@ export function cleanReply(text: string) {
   return text.replace(/\[来源:[0-9a-f-]{36}:\d+\]|【出处\s*\d+】|\[出处\s*\d+\]/gi, "")
     .replace(/\[\[?\s*连通性检查[^\n]*\]/g, "").trim();
 }
-function modelMarkdown(text: string) {
-  return cleanReply(text).split(/(```[\s\S]*?```|`[^`\n]+`)/g).map((part, i) => i % 2 ? part : part
+function normalizeMath(text: string) {
+  return text.split(/(```[\s\S]*?```|`[^`\n]+`)/g).map((part, i) => i % 2 ? part : part
     .replace(/\$\$([^\n]*?)\$\$/g, (_, math: string) => "\n\n$$\n" + math.trim() + "\n$$\n\n")
     .replace(/\\\[([\s\S]*?)\\\]/g, (_, math: string) => "\n\n$$\n" + math.trim() + "\n$$\n\n")
     .replace(/\\\(([^\n]*?)\\\)/g, (_, math: string) => "$" + math + "$")).join("");
 }
-export default function ChatMarkdown({ text, note = false }: { text: string; note?: boolean }) {
+function modelMarkdown(text: string) {
+  return normalizeMath(cleanReply(text));
+}
+function ChatMarkdown({ text, note = false }: { text: string; note?: boolean }) {
   return <div className="chat-markdown"><Markdown skipHtml disallowedElements={note ? [] : ["img"]}
     remarkPlugins={[remarkGfm, remarkMath, chineseEmphasis]} rehypePlugins={[[rehypeKatex, { trust: false }]]}
     components={{
       img: ({src,alt}) => /^\/api\/files\/[0-9a-f-]{36}\/image$/.test(src || "") ? <img src={src} alt={alt || "笔记图片"} loading="lazy" style={{maxWidth:"100%",height:"auto"}}/> : <span>{alt}</span>,
       a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>,
       table: ({ children }) => <div className="chat-table"><table>{children}</table></div>,
-    }}>{note ? text : modelMarkdown(text)}</Markdown></div>;
+    }}>{note ? normalizeMath(text) : modelMarkdown(text)}</Markdown></div>;
 }
+
+// Typing or streaming a new message shouldn't re-parse a semester of formulae.
+export default memo(ChatMarkdown);

@@ -246,15 +246,15 @@ private fun ExamPaper(client: Client, initial: JSONObject, back: () -> Unit, sta
                 val review=paper.getJSONArray("questions").objects().mapIndexedNotNull { index, question ->
                     val mark=result.getJSONArray("items").getJSONObject(index)
                     if(mark.getInt("points")==mark.getInt("max_points"))null else
-                        "第 "+(index+1)+" 题\\n"+question.getString("prompt")+"\\n\\n我的作答："+savedAnswers[index]+"\\n\\n批改："+mark.getString("feedback")
-                }.joinToString("\\n\\n")
+                        "第 "+(index+1)+" 题\n"+question.getString("prompt")+"\n\n我的作答："+savedAnswers[index]+"\n\n批改："+mark.getString("feedback")
+                }.joinToString("\n\n")
                 if(review.isNotBlank())TextButton(onClick={
                     val draft=JSONObject().put("note_id","new").put("draft_title",(paper.getString("topic")+" · 自测复盘").take(200))
-                        .put("draft_content",(review+"\\n\\n"+result.getString("next_step")).take(64000))
+                        .put("draft_content",(review+"\n\n"+result.getString("next_step")).take(64000))
                     paper.optJSONObject("source")?.let{source->if(!source.isNull("course_id"))draft.put("course_id",source.getString("course_id"))}
                     openStudy(draft)
                 }){Text("保存错题到笔记")}
-                TextButton(onClick={ask(("请帮我复盘这次「"+paper.getString("topic")+"」自测。\\n"+review.ifBlank{result.getString("next_step")}).take(8000))}){
+                TextButton(onClick={ask(("请帮我复盘这次「"+paper.getString("topic")+"」自测。\n"+review.ifBlank{result.getString("next_step")}).take(8000))}){
                     Text("带着试卷问阿蓝")
                 }
                 paper.optJSONObject("calibration")?.let {

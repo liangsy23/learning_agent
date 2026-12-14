@@ -1,9 +1,10 @@
 {
   "name": "learning-workspace",
-  "version": "0.7.0-dev.6",
+  "version": "0.7.0-dev.12",
   "private": true,
   "type": "module",
   "scripts": {
+    "benchmark:chat": "node scripts/benchmark-chat.mjs",
     "build:report": "node scripts/build-report.mjs",
     "prebuild": "npm run build:report && node scripts/prepare-pdf.mjs",
     "predev": "npm run build:report && node scripts/prepare-pdf.mjs",

@@ -6,6 +6,7 @@ from .advice_api import _stored_settings_map, _write_settings_map
 from .advice_policy import lock_owner
 from .workspace import Source, asset_for, lookup, resolve
 from datetime import datetime
+import time
 from fastapi import HTTPException, Request
 from .advice_api import NewGoal, create_goal
 from .db import User
@@ -38,7 +39,15 @@ def put_state(body: ReadingState, user: Principal, db: Db):
         resolve(db,user.id,source)
     lock_owner(db,user.id)
     data=_stored_settings_map(db,user.id)
-    data["reading_state"]=body.model_dump(mode="json",exclude_none=True)
+    item=body.model_dump(mode="json",exclude_none=True)
+    # An automatic reopen of a saved page is not new evidence. Ignore cosmetic
+    # client labels and track the last actual location change separately.
+    def location(value):
+        s = value.get("source") or {}
+        return tuple(s.get(k) for k in ("asset_id", "page", "note_id", "recording_id", "segment"))
+    if location(data.get("reading_state") or {}) != location(item):
+        data["reading_changed_at"] = int(time.time())
+    data["reading_state"]=item
     _write_settings_map(db,user.id,data)
     db.commit()
     return data["reading_state"]

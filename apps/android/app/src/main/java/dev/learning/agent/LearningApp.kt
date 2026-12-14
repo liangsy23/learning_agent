@@ -78,10 +78,16 @@ private val previewable = setOf("pdf", "ppt", "pptx", "txt", "md")
 
 @Composable
 internal fun LearningApp(client: Client, adviceTarget: String?, onAdviceOpened: () -> Unit) {
+    androidx.activity.compose.ReportDrawnWhen { !client.restoring }
     MaterialTheme(colorScheme = learningColors) {
         Surface(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-            if (!client.signedIn) Login(client)
-            else CalmSignedIn(client, adviceTarget, onAdviceOpened)
+            when {
+                client.restoring -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("阿蓝", style = MaterialTheme.typography.titleLarge, color = CalmBlue)
+                }
+                !client.signedIn -> Login(client)
+                else -> CalmSignedIn(client, adviceTarget, onAdviceOpened)
+            }
         }
     }
 }
@@ -345,7 +351,12 @@ private fun SignedInApp(client: Client, openAdvice: Boolean, onAdviceOpened: () 
                 }
                 Page.WORKSPACE -> {
                     val source = remember(sourceJson) { JSONObject(sourceJson) }
-                    StudentWorkspace(client, source, back, workspaceDrafts)
+                    key(sourceJson) {
+                        StudentWorkspace(client, source, back, workspaceDrafts, openWorkspace) { text, hint ->
+                            client.askStudy(text, hint)
+                            page = Page.CHAT
+                        }
+                    }
                 }
                 Page.SETTINGS -> SettingsPage(client, back, capture.phase == CapturePhase.IDLE)
             }

@@ -1,0 +1,144 @@
+.calm-app .assistant .chat-reading .chat-message.chat-message--study {
+  width:100%;
+  max-width:100%;
+  min-width:0;
+  background:transparent;
+  padding:0;
+}
+.practice-card, .study-sheet {
+  --study-tint: #eef4ff;
+  --study-accent: #245dcc;
+  --study-muted: #606b7e;
+  --study-border: #dfe5ef;
+  container-type: inline-size;
+  border: 1px solid var(--study-border);
+  border-radius: 20px;
+  padding: clamp(14px,2vw,22px);
+  max-width: 100%;
+  min-width: 0;
+  background: #fff;
+  color: #1c293e;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.practice-card + .practice-card,.study-sheet + .practice-card {margin-top: 16px}
+.practice-heading,.practice-footer {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px 10px;
+  flex-wrap:wrap;
+  font-size:.86rem;
+}
+.practice-heading>span {font-weight:600;color:var(--study-accent);flex-shrink:0}
+.calm-app button.study-location {
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  color:var(--study-muted,#53647c);
+  max-width:100%;
+  min-width:0;
+  min-height:32px;
+  padding:0;
+  font-size:.84rem;
+  text-align:left;
+}
+.study-location>span:first-child {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.calm-app button.study-location:hover {color:var(--accent);text-decoration:underline}
+.practice-card .chat-markdown, .study-sheet .chat-markdown {font-size:inherit;min-width:0;color:inherit;line-height:inherit}
+.practice-card .chat-markdown>:first-child,.study-sheet .chat-markdown>:first-child {margin-top:0}
+.practice-card .chat-markdown>:last-child,.study-sheet .chat-markdown>:last-child {margin-bottom:0}
+.practice-question {font-size:1.04rem;line-height:1.78;margin:12px 0 16px;letter-spacing:.006em}
+.practice-choices {display:grid;gap:9px}
+.calm-app .practice-choices>button {
+  width:100%;
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) auto;
+  align-items:center;
+  gap:10px;
+  padding:11px 13px;
+  font-size:.96rem;
+  line-height:1.65;
+  text-align:left;
+  color:inherit;
+  border:1px solid var(--study-border);
+  border-radius:14px;
+  opacity:1;
+}
+/* These are readable past answers after submission. They cannot be changed,
+   but the global dimmed disabled-button treatment makes the review illegible. */
+.calm-app .practice-choices>button:disabled {opacity:1;cursor:default}
+.calm-app .practice-choices>button>small {font-weight:600;font-size:.8rem;color:inherit}
+.practice-letter {
+  border-radius:50%;
+  width:27px;
+  height:27px;
+  display:grid;
+  place-items:center;
+  background:#f1f4f8;
+  color:#53647c;
+  font-weight:600;
+  font-size:.86rem;
+}
+.calm-app .practice-choices>button:not(:disabled):hover {border-color:#93b6ff}
+.calm-app .practice-choices>button[aria-pressed=true] {color:#143e89;background:var(--study-tint);border-color:#608de5}
+.practice-choices>button[aria-pressed=true] .practice-letter {background:var(--study-accent);color:white}
+.calm-app .practice-choices>button[data-status=right] {border-color:#65af99;background:#eef9f4;color:#14644c}
+.calm-app .practice-choices>button[data-status=wrong] {border-color:#e8b191;background:#fff6ee;color:#903f1e}
+.practice-choices>button[data-status=right] .practice-letter {background:#1e775c;color:#fff}
+.practice-choices>button[data-status=wrong] .practice-letter {background:#a94f24}
+.calm-app .practice-footer {justify-content:flex-start;margin-top:14px}
+.calm-app .practice-footer button,.calm-app button.practice-reason-link,.calm-app .practice-notice button {
+  border-radius:12px;
+  font-size:.91rem;
+  font-weight:500;
+  color:var(--study-accent,#245dcc);
+  min-height:42px;
+  padding:8px 10px;
+}
+.calm-app .practice-footer button:hover:not(:disabled),.calm-app button.practice-reason-link:hover {background:var(--study-tint)}
+.calm-app .practice-footer .practice-primary,.calm-app .practice-footer .practice-primary:hover:not(:disabled) {
+  color:#fff;
+  background:var(--study-accent,#245dcc);
+  padding:8px 18px;
+}
+.calm-app .practice-footer .practice-primary:hover:not(:disabled){filter:brightness(.92)}
+.calm-app .practice-footer .practice-primary:disabled {color:#5a6b83;background:#e6ecf5;opacity:1}
+.calm-app .practice-footer small {margin-left:auto;color:var(--study-muted);font-size:.8rem}
+.calm-app button.practice-reason-link {color:var(--study-muted);font-size:.86rem;padding-left:0}
+.calm-app .practice-reason {display:block;font-size:.86rem;color:var(--study-muted);margin-top:16px}
+.calm-app .practice-reason textarea {
+  display:block;
+  width:100%;
+  resize:vertical;
+  border:1px solid var(--study-border);
+  padding:10px 12px;
+  border-radius:12px;
+  margin-top:5px;
+  background:#fbfcfe;
+  line-height:1.55;
+  font:inherit;
+  color:#243249;
+}
+.practice-card :is(button,textarea):focus-visible,.study-sheet button:focus-visible {outline:3px solid #5688ec;outline-offset:3px}
+.practice-review {border-top:1px solid var(--study-border);padding-top:15px;margin-top:18px;outline:0}
+.practice-review>strong {display:block;margin-bottom:8px}
+.practice-review blockquote {margin:12px 0;padding:0 12px;border-left:3px solid var(--study-border);color:var(--study-muted);white-space:pre-wrap}
+.practice-notice {font-size:.9rem;color:#803f18;background:#fff7ec;border-radius:12px;padding:10px 14px;margin-top:10px}
+@container (max-width:360px) {
+  .calm-app .practice-choices>button {padding:10px 9px;gap:7px;grid-template-columns:auto minmax(0,1fr)}
+  .practice-choices>button>small {grid-column:2}
+  .practice-heading,.practice-footer {gap:4px}
+  .practice-footer small {flex:1 1 100%}
+  .practice-question {font-size:1rem}
+  .calm-app button.study-location {min-height:38px}
+}
+@media (max-width:760px) {
+  .desktop-app .desktop-body-chat .desktop-assistant .chat-log {padding:15px 14px}
+  .calm-app .chat-message--study .practice-heading {gap:5px}
+}
+.review-question {margin-top:12px;padding:10px 16px;background:#f5f8fc;border-radius:12px}
+.review-question summary {font-weight:500;color:#2658af;cursor:pointer}
+.review-question ol {list-style:upper-alpha;padding-inline-start:1.5em}
+.review-question ol li {margin-top:8px}
+.review-question ol li::marker {font-weight:600;color:#466189}

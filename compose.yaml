@@ -1,4 +1,12 @@
 name: learning-foundation
+x-study-settings: &study-settings
+  ALAN_STUDY_AUTO: ${ALAN_STUDY_AUTO:-true}
+  ALAN_STUDY_QUIZ: ${ALAN_STUDY_QUIZ:-true}
+  ALAN_STUDY_SKILLS: ${ALAN_STUDY_SKILLS:-true}
+  ALAN_STUDY_GUIDE: ${ALAN_STUDY_GUIDE:-true}
+  ALAN_STUDY_GENERAL: ${ALAN_STUDY_GENERAL:-true}
+  ALAN_STUDY_GRAPH_CHECK: ${ALAN_STUDY_GRAPH_CHECK:-true}
+  ALAN_STUDY_GRAPH_PROGRESS: ${ALAN_STUDY_GRAPH_PROGRESS:-true}
 services:
   db:
     image: postgres:16-alpine
@@ -19,6 +27,7 @@ services:
       DATABASE_URL: postgresql+psycopg://learning:${POSTGRES_PASSWORD}@db/learning
       FILE_ROOT: /files
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      <<: *study-settings
       DEEPTUTOR_BRIDGE_KEY: ${DEEPTUTOR_BRIDGE_KEY:-}
       LEARNING_SHARED_MEMORY: ${LEARNING_SHARED_MEMORY:-false}
       SPEECH_API_KEY: ${SPEECH_API_KEY:-}
@@ -63,6 +72,7 @@ services:
     depends_on:
       backend: {condition: service_healthy}
     environment:
+      <<: *study-settings
       DATABASE_URL: postgresql+psycopg://learning:${POSTGRES_PASSWORD}@db/learning
       FILE_ROOT: /files
       DEEPTUTOR_BRIDGE_KEY: ${DEEPTUTOR_BRIDGE_KEY:-}

@@ -69,7 +69,7 @@ internal class Classes(val context: Context) {
         Recorder.recover(dir)
         val lessons = byId(rows())
         val values = RecordingStore(dir).items().map { row ->
-            if (row.course == null) row.copy(course = lessons[row.lessonId]?.getString("course")) else row
+            if (row.course == null) row.copy(course = row.lessonId?.let { lessons[it]?.getString("course") }) else row
         }
         return if (identity == key) values else emptyList()
     }
@@ -162,7 +162,7 @@ internal class Classes(val context: Context) {
             val key = origin.trim().trimEnd('/') + "|" + user
             if (identity != key) {
                 clearAdvice()
-            ReminderAlarms(context).clear()
+                ReminderAlarms(context).clear()
                 replace(JSONArray())
             }
             check(
@@ -173,7 +173,7 @@ internal class Classes(val context: Context) {
                     .remove("token")
                     .commit()
             ) { "无法保存登录状态" }
-            jobs()
+            ensurePeriodic()
         }
 
     fun rememberedSession(): ClassSession? {
@@ -195,22 +195,38 @@ internal class Classes(val context: Context) {
         synchronized(Classes::class.java) {
             replace(JSONArray())
             clearAdvice()
+            ReminderAlarms(context).clear()
+            context.getSystemService(JobScheduler::class.java).cancel(4103)
             prefs.edit().clear().commit()
             context.stopService(Intent(context, Recorder::class.java))
         }
 
-    fun jobs() {
+    fun reminderJob() {
+        val job = JobInfo.Builder(4103, ComponentName(context, ClassJobs::class.java))
+            .setPersisted(true).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setMinimumLatency(0).setOverrideDeadline(0)
+            .setBackoffCriteria(10_000, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+            .build()
+        context.getSystemService(JobScheduler::class.java).schedule(job)
+    }
+
+    fun ensurePeriodic() {
         val scheduler = context.getSystemService(JobScheduler::class.java)
-        fun job(id: Int) =
-            JobInfo.Builder(id, ComponentName(context, ClassJobs::class.java)).setPersisted(true)
+        if (scheduler.getPendingJob(4101) != null) return
         scheduler.schedule(
-            job(4101)
+            JobInfo.Builder(4101, ComponentName(context, ClassJobs::class.java)).setPersisted(true)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setPeriodic(15 * 60 * 1000L)
+                .setPeriodic(15 * 60 * 1000L, 5 * 60 * 1000L)
                 .build()
         )
+    }
+
+    // An explicit recording retry still needs a job even without an activity.
+    fun jobs() {
+        ensurePeriodic()
+        val scheduler = context.getSystemService(JobScheduler::class.java)
         scheduler.schedule(
-            job(4102)
+            JobInfo.Builder(4102, ComponentName(context, ClassJobs::class.java)).setPersisted(true)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .setMinimumLatency(0)
                 .build()
@@ -282,7 +298,7 @@ internal fun promptRecording(c: Classes, item: JSONObject) {
 }
 
 internal class ClassSync(val c: Classes) {
-    private val client = OkHttpClient.Builder().followRedirects(false).build()
+    private val client = OkHttpClient.Builder().proxySelector(ServiceProxySelector()).followRedirects(false).build()
     private val session = c.prefs.all
     private val identity = session["identity"] as? String ?: ""
     private val origin = session["origin"] as? String ?: ""
@@ -319,10 +335,28 @@ internal class ClassSync(val c: Classes) {
         }
     }
 
+    fun syncReminderPlan(): List<JSONObject> = synchronized(adviceLock) {
+        val goals = JSONArray(call("goals?for_android=true", advice = true)).objects()
+        val reports = synchronized(Classes::class.java) {
+            check(identity.isNotEmpty() && c.identity == identity)
+            ReminderAlarms(c.context).replace(goals)
+        }
+        if (reports.length() > 0) {
+            val payload = JSONObject().put("items", reports).toString().toRequestBody("application/json".toMediaType())
+            // Reporting a future alarm is best effort. An old server or a
+            // failed report must not suppress reminders already due.
+            try {
+                call("reminders/registrations", payload, advice = true)
+            } catch (_: IOException) {
+                // The next sync retries all missing registration receipts.
+            }
+        }
+        goals
+    }
+
     fun syncAdvice() =
-        synchronized(syncLock) {
-            val goals = JSONArray(call("goals", advice = true))
-            ReminderAlarms(c.context).replace(goals.objects())
+        synchronized(adviceLock) {
+            syncReminderPlan()
             val rows = JSONArray(call("android", advice = true))
             val reminders = JSONArray(call("reminders/android", advice = true))
             for(i in 0 until reminders.length()) rows.put(reminders.getJSONObject(i))
@@ -340,11 +374,14 @@ internal class ClassSync(val c: Classes) {
                     remindersUpdated=true
                 } else call("$id/action", body, advice = true)
             }
-            if(remindersUpdated)ReminderAlarms(c.context).replace(JSONArray(call("goals", advice=true)).objects())
+            if (remindersUpdated) syncReminderPlan()
+            Unit
         }
 
     companion object {
         private val syncLock = Any()
+        // A large classroom upload must not block a time-sensitive reminder.
+        private val adviceLock = Any()
     }
 
     fun sync(): Unit =
@@ -446,11 +483,16 @@ internal class ClassSync(val c: Classes) {
 }
 
 class ClassJobs : JobService() {
-    private val executor = Executors.newSingleThreadExecutor()
+    private val executor = Executors.newFixedThreadPool(2)
 
     override fun onStartJob(params: JobParameters): Boolean {
         executor.execute {
             val c = Classes(this)
+            if (params.jobId == 4103) {
+                val failed = runCatching { if (c.identity.isNotEmpty()) ClassSync(c).syncAdvice() }.isFailure
+                jobFinished(params, failed)
+                return@execute
+            }
             val retry = runCatching { if (c.identity.isNotEmpty()) ClassSync(c).sync() }.isFailure
             if (retry) c.prefs.edit().putString("syncMsg", "课堂同步待重试，请检查网络或重新登录").apply()
             else c.prefs.edit().putString("syncMsg", "课堂同步完成").apply()

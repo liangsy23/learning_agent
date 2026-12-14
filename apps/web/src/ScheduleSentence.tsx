@@ -2,11 +2,11 @@ import {useRef,useState} from 'react';
 import {DesktopDialog} from './DesktopDialog';
 import {jsonBody,type Api} from './CalmApp';
 
-type Intent={kind:'remind'|'delegate'|'clarify';title:string;task:string;run_at:string|null;repeat_days:number|null;question:string};
+export type Intent={kind:'remind'|'delegate'|'clarify';title:string;task:string;run_at:string|null;repeat_days:number|null;question:string};
 
-export function ScheduleSentence({request,close,saved}:{request:Api;close:()=>void;saved:()=>void}){
-  const [text,setText]=useState('');
-  const [intent,setIntent]=useState<Intent|null>(null);
+export function ScheduleSentence({request,close,saved,initial}:{initial?:{text:string;intent:Intent};request:Api;close:()=>void;saved:()=>void}){
+  const [text,setText]=useState(initial?.text||'');
+  const [intent,setIntent]=useState<Intent|null>(initial?.intent||null);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const id=useRef(crypto.randomUUID());
   async function submit(){

@@ -21,7 +21,8 @@ nav form{display:flex;align-items:center;gap:3px;margin-right:auto}
 @media(max-width:520px){#reader.has-outline #viewerContainer{left:0}#outline{width:min(80vw,235px);box-shadow:4px 0 16px #1112}}
 nav a,nav button{color:#38404a;background:transparent;border:0;padding:5px;cursor:pointer}
 input{width:4ch;text-align:center;color:inherit;border:1px solid #dfe2e7;border-radius:4px}
-#status{position:absolute;top:50px;left:16px;background:white;padding:5px}
+#status{position:absolute;top:50px;left:16px;right:16px;width:fit-content;background:white;padding:10px 14px;border-radius:8px}
+#status button{font:inherit;border:0;background:#e9f0ff;color:#194bb1;cursor:pointer;padding:7px 12px;border-radius:6px}
 </style>
 <nav aria-label="阅读选项">
   <button id="outline-button" aria-controls="outline" aria-expanded="false" hidden>目录</button>
@@ -34,7 +35,7 @@ input{width:4ch;text-align:center;color:inherit;border:1px solid #dfe2e7;border-
   <label>第 <input id="page" type="number" min="1" aria-label="跳到页码"> / <span id="total">…</span> 页</label>
   <button id="smaller" aria-label="缩小">−</button><button id="larger" aria-label="放大">＋</button>
   <button id="fit">适合宽度</button>
-  <a id="original" target="_blank" rel="noopener">打开原件</a>
+  <a id="original" target="_blank" rel="noopener" hidden>打开原件</a>
 </nav>
 <div id="reader">
   <aside id="outline" aria-label="课件目录" hidden></aside>

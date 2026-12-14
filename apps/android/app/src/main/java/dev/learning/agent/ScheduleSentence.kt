@@ -18,10 +18,10 @@ import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ScheduleSentence(client:Client, close:()->Unit, saved:()->Unit) {
+internal fun ScheduleSentence(client:Client, initial:String, preview:JSONObject, close:()->Unit, saved:()->Unit) {
     val scope=rememberCoroutineScope()
-    var sentence by remember { mutableStateOf("") }
-    var intent by remember { mutableStateOf<JSONObject?>(null) }
+    var sentence by remember { mutableStateOf(initial) }
+    var intent by remember { mutableStateOf<JSONObject?>(preview) }
     var id by remember { mutableStateOf(UUID.randomUUID().toString()) }
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }

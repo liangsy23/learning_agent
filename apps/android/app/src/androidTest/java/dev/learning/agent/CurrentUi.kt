@@ -30,12 +30,17 @@ internal class CurrentUi(val screen: AndroidComposeTestRule<ActivityScenarioRule
                 "The device is logged into another account. Use an isolated test profile; personal sessions are not cleared by tests."
             }
         } else {
+            waitText("服务地址")
             for ((label, value) in listOf("服务地址" to origin, "账号" to name, "密码" to requireNotNull(args.getString("password")))) {
                 screen.onNode(hasText(label) and hasSetTextAction()).performTextReplacement(value)
             }
             click("登录")
         }
-        waitText("阿蓝")
+        // The brand is already visible while the encrypted session is being
+        // restored. Wait for an interactive screen, not its placeholder.
+        screen.waitUntil(60_000) {
+            screen.onAllNodes(hasText("对话") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+        }
     }
     fun chat() {
         repeat(4) {

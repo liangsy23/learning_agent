@@ -6,7 +6,7 @@ export function DesktopDialog({title,close,children,open=true}:{title:string;clo
  useEffect(()=>{
   if(!open)return;
   const previous=document.activeElement as HTMLElement|null;
-  box.current?.querySelector<HTMLElement>('input,select,textarea,button')?.focus();
+  (box.current?.querySelector<HTMLElement>('[data-initial-focus]')||box.current?.querySelector<HTMLElement>('input,select,textarea,button'))?.focus();
   const key=(e:KeyboardEvent)=>{
    if(e.key==='Escape'){e.preventDefault();closeRef.current();}
    if(e.key==='Tab'){

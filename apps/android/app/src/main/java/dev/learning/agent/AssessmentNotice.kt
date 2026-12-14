@@ -16,7 +16,7 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-internal fun AssessmentNotice(client: Client) {
+internal fun AssessmentNotice(client: Client, changed:(Boolean)->Unit={}) {
     val scope=rememberCoroutineScope()
     val context=LocalContext.current
     var rule by remember { mutableStateOf<JSONObject?>(null) }
@@ -33,6 +33,7 @@ internal fun AssessmentNotice(client: Client) {
             delay(15000)
         }
     }
+    LaunchedEffect(rule!=null){changed(rule!=null)}
     val active=rule?:return
     val url="agent/assessment/"+active.getString("id")
     fun save(action:suspend ()->Unit) {

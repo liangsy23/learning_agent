@@ -59,6 +59,8 @@ internal fun StudentWorkspace(
     initial: JSONObject,
     back: () -> Unit,
     drafts: WorkspaceDrafts,
+    open: (JSONObject) -> Unit,
+    studyAsk: StudyQuestion,
 ) {
     val scope = rememberCoroutineScope()
     var filterTab by remember { mutableStateOf(if (initial.has("note_id")) 2 else 1) } // 0=全景, 1=看课件, 2=记笔记, 3=做练习
@@ -72,7 +74,6 @@ internal fun StudentWorkspace(
     val noteDraft = drafts.notes[note.id]
     val title = noteDraft?.title ?: note.title
     val content = noteDraft?.content ?: note.content
-    var reply by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -82,8 +83,7 @@ internal fun StudentWorkspace(
         val current = player
         onDispose { current?.release() }
     }
-    val skills =
-        mapOf("quiz" to "练习题", "socratic" to "苏格拉底式学习", "graph" to "知识图谱", "layers" to "三层学习法")
+    val skills = studyNames
     suspend fun refresh() {
         notes = (client.workspace("notes") as JSONArray).rows()
         activities = (client.workspace("activities") as JSONArray).rows()
@@ -139,7 +139,6 @@ internal fun StudentWorkspace(
     }
     fun result(n: JSONObject) {
         active = n
-        reply = ""
         source = n.getJSONObject("source")
         activities = listOf(n) + activities.filter { it.getString("id") != n.getString("id") }
     }
@@ -514,115 +513,8 @@ internal fun StudentWorkspace(
                         }
                     }
                     active?.let { a ->
-                        val kind = a.getString("kind")
-                        val p = a.getJSONObject("product")
-                        val key = a.getString("id")
                         HorizontalDivider()
-                        Text(skills[kind].orEmpty(), style = MaterialTheme.typography.titleMedium)
-                        if (p.has("question")) Text(p.getString("question"), fontWeight = FontWeight.Medium)
-                        when (kind) {
-                            "quiz" -> {
-                                val opts = p.getJSONArray("options")
-                                val ans = if (a.isNull("answer")) null else a.getJSONObject("answer")
-                                val letters = listOf("A", "B", "C", "D")
-                                for (i in 0 until opts.length()) {
-                                    val chosen = ans?.optInt("choice", -1) == i
-                                    val isRight = p.optInt("correct", -1) == i
-                                    OutlinedCard(
-                                        enabled = !busy && ans == null,
-                                        onClick = {
-                                            run {
-                                                result(
-                                                    client.workspace(
-                                                        "activities/" + key + "/answer",
-                                                        "POST",
-                                                        JSONObject().put("choice", i),
-                                                    ) as JSONObject
-                                                )
-                                            }
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = CardDefaults.outlinedCardColors(
-                                            containerColor = when {
-                                                ans != null && isRight -> MaterialTheme.colorScheme.primaryContainer
-                                                ans != null && chosen -> MaterialTheme.colorScheme.errorContainer
-                                                else -> MaterialTheme.colorScheme.surface
-                                            }
-                                        ),
-                                        border = BorderStroke(
-                                            1.dp,
-                                            when {
-                                                ans != null && isRight -> MaterialTheme.colorScheme.primary
-                                                ans != null && chosen -> MaterialTheme.colorScheme.error
-                                                else -> MaterialTheme.colorScheme.outlineVariant
-                                            }
-                                        ),
-                                    ) {
-                                        Text(
-                                            "${letters.getOrElse(i) { "${i + 1}" }}. ${opts.getString(i)}",
-                                            modifier = Modifier.padding(12.dp),
-                                        )
-                                    }
-                                }
-                                if (ans != null)
-                                    Text(
-                                        (if (ans.getBoolean("correct")) "✓ 回答正确" else "需要再看一遍") + " · " + p.getString("explanation"),
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
-                            }
-                            "graph" ->
-                                p.getJSONArray("edges").rows().forEach {
-                                    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                        Text(
-                                            it.getString("start") + " — " + it.getString("relation") + " → " + it.getString("end"),
-                                            modifier = Modifier.padding(10.dp),
-                                        )
-                                    }
-                                }
-                            "layers" ->
-                                mapOf("intuition" to "01 · 直观理解", "principle" to "02 · 概念原理", "transfer" to "03 · 迁移应用")
-                                    .forEach { (k, v) ->
-                                        Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                            Column(Modifier.padding(10.dp)) {
-                                                Text(v, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                                                Text(p.getString(k), style = MaterialTheme.typography.bodySmall)
-                                            }
-                                        }
-                                    }
-                            "socratic" -> {
-                                val turns = a.optJSONArray("answer")?.rows().orEmpty()
-                                turns.forEach {
-                                    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                            Text("我的推理：${it.getString("text")}", style = MaterialTheme.typography.bodySmall)
-                                            Text(it.getString("feedback"), style = MaterialTheme.typography.bodySmall)
-                                            Text(it.getString("question"), fontWeight = FontWeight.Medium)
-                                        }
-                                    }
-                                }
-                                if (turns.size < 10) {
-                                    OutlinedTextField(reply, { reply = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("我的推理") })
-                                    Button(
-                                        enabled = !busy && reply.isNotBlank(),
-                                        shape = RoundedCornerShape(999.dp),
-                                        onClick = {
-                                            run {
-                                                result(
-                                                    client.workspace(
-                                                        "activities/" + key + "/reply",
-                                                        "POST",
-                                                        JSONObject().put("turn", turns.size).put("text", reply),
-                                                    ) as JSONObject
-                                                )
-                                            }
-                                        },
-                                    ) {
-                                        Text("继续讨论")
-                                    }
-                                }
-                            }
-                        }
+                        key(a.getString("id")) { StudySheet(client, a, open, studyAsk, changed = ::result) }
                     }
                 }
             }

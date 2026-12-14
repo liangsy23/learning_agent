@@ -1,5 +1,8 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
+import type {StudySource} from './StudyWorkspace';
+import type {Activity} from './desktopData';
 
+export type StudyPage = StudySource & {index?:number; marks?:string[]; role?:'topic'|'scope'|'lesson'};
 export type Question = {id:string; prompt:string; header?:string; multi_select?:boolean; options?:{label:string; description?:string}[]};
 export type MasteryCard = {question_id:string; prompt:string; question_type?:string; objective?:{name?:string}; options?:{label:string; body:string}[]; questions?:MasteryCard[]};
 export type MasteryGrade = {question_id:string; is_correct:boolean|null; final?:boolean; needs_clarification?:boolean; feedback?:string; explanation?:string; correct_label?:string; correct_body?:string; learner_answer?:string};
@@ -7,7 +10,32 @@ export type ResearchOutline = {topic:string;sub_topics:{title:string;overview?:s
 export type Visualization = {schema_version:string;render_type:string;payload:{format:string;data:unknown};presentation?:{title?:string;description?:string;alt_text?:string}};
 export type Product = {mastery_question?:MasteryCard; mastery_grade?:MasteryGrade; mastery_closed?:{question_id:string}; research_outline?:ResearchOutline;visualization?:Visualization;research_report?:{partial?:boolean;failed_block_titles?:string[]}; [key:string]:unknown};
 export type ChatFile = {id:string; name:string; size:number};
-export type AgentMessage = {id:string; ordinal?:number; role:string; text:string; run_id?:string; data:{products?:Product[]; kind?:string;title?:string;state?:string; context?:{knowledge_ids?:string[];knowledge_titles?:string[]}; files?:ChatFile[]; mastery_answer?:{question_id:string;text:string}; completed_skip?:{question_id:string}; receipts?:any[]}};
+export type AgentMessage = {id:string; ordinal?:number; role:string; text:string; run_id?:string; data:{
+  products?:Product[]; kind?:string;title?:string;state?:string;
+  context?:{knowledge_ids?:string[];knowledge_titles?:string[];source?:StudySource;note_id?:string};
+  files?:ChatFile[]; mastery_answer?:{question_id:string;text:string}; completed_skip?:{question_id:string}; receipts?:any[];
+  study_skill?:string; activities?:Activity[]; study_source?:StudySource; study_receipt?:string;
+  study_now?:{id:string;action:string;anchor?:string};
+  study_week?:string;
+  study_pages?:StudyPage[];
+  reference_pages?:StudyPage[];
+  page_fallback?:boolean;
+  page_wait?:string;
+  study_guide?:{root:string;anchor:string;step:number;course:string;expires:number;support?:StudySource;intro?:string;
+    basis?:'general';status:'active'|'advanced'|'expired'|'closed'};
+  guide_options?:{anchor:string;course:string;step:number;goal:string}[];
+  guide_retry?:string;
+  guide_recall?:{start:string;relation:string;end:string};
+  guide_material?:{anchor:string;course_id:string;course:string;status:'empty'|'missing'|'pending'|'unreadable'|'ready';expires:number};
+  study_prompt?:{question:string;options:string[]};
+  study_issue?:{missing:number;message:string};
+  reminders?:ReminderView[];
+  study_retry?:string;
+  material_prompt?:string;
+  study_materials?:(ChatFile & {index:number;course?:string;term?:string;course_id?:string;page?:number})[];
+  study_resumed?:string;
+}};
+export type ReminderView = {goal_id:string; title?:string; remind_at?:number; notify_at?:number; timezone?:string; delivery:string};
 export type AgentRun = {id:string; conversation_id:string; engine:string; capability:string; state:string; answer:string; waiting?:{text:string; questions:Question[]}|null; error:string};
 export type Conversation = {id:string; before?:number|null; title:string; updated:number; messages:AgentMessage[]; active_run:AgentRun|null};
 export type TurnOptions = {attachment_ids?:string[];engine?:string; capability?:string; config?:Record<string,unknown>; source?:Record<string,unknown>; note_id?:string;knowledge_ids?:string[];research_from?:string; mastery_answer?:{question_id:string; text:string; answers?:Record<string,string>}; mastery_skip?:{question_id:string}};
@@ -31,7 +59,10 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
   const [connecting,setConnecting]=useState(false);
   const [submitting,setSubmitting]=useState(false);
   const [retryable,setRetryable]=useState(false);
-  const [phase,setPhase]=useState('');
+  const [progress,setProgress]=useState<{key:string;phase:string}>({key:'',phase:''});
+  const [reading,setReading]=useState<{key:string;pages:StudyPage[]}>({key:'',pages:[]});
+  const phase=progress.key===run?.id?progress.phase:'';
+  const readingPages=reading.key===run?.id&&run&&!terminal(run.state)?reading.pages:[];
   const selected=useRef<string|null>(initialConversationId ?? null), alive=useRef(true), epoch=useRef(0),running=useRef<AgentRun|null>(null);
   running.current=run;
   const pending=useRef<{conversation:string; body:Record<string,unknown>}|null>(null);
@@ -85,7 +116,8 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
               if(event.id)cursor=Math.max(cursor,event.id);
               failures=0;setConnecting(false);
               if(event.event==='answer')setPartial(data.text||'');
-              if(event.event==='status')setPhase(data.phase||'');
+              if(event.event==='status')setProgress({key,phase:data.phase||''});
+              if(event.event==='study_start')setReading({key,pages:data.pages||[]});
               if(event.event==='waiting'){
                 setRun(previous=>previous?.id===key?{...previous,state:'waiting_input',waiting:data}:previous);
                 setPartial('');void reload();
@@ -164,6 +196,6 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
       ...value,before:page.before,messages:[...page.messages,...value.messages],
     }:value);
   }
-  return {conversation,run,partial,loadOlder,error,setError,connecting,submitting,retryable,phase,reload,send,command,choose,
+  return {conversation,run,partial,loadOlder,error,setError,connecting,submitting,retryable,phase,readingPages,reload,send,command,choose,
     retry:async()=>{if(pending.current)await submit(pending.current);else await reload();}};
 }

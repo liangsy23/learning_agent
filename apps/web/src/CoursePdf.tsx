@@ -1,17 +1,19 @@
 import {useEffect, useRef} from 'react';
 
 /** Bind the actual reading viewport to the same page used by questions and annotations. */
-export function CoursePdf({asset, page, onPage}: {asset:string; page:number; onPage:(page:number)=>void}) {
+export function CoursePdf({asset, page, onPage,onReady}: {asset:string; page:number; onPage:(page:number)=>void;onReady?:(page:number)=>void}) {
   const frame = useRef<HTMLIFrameElement>(null);
-  const current = useRef({page,onPage});
-  current.current = {page,onPage};
+  const current = useRef({page,onPage,onReady});
+  current.current = {page,onPage,onReady};
   const first = useRef({asset,page});
   if(first.current.asset !== asset) first.current = {asset,page};
   useEffect(()=>{
     function moved(event:MessageEvent) {
-      if(event.origin !== location.origin || event.source !== frame.current?.contentWindow || event.data?.type !== 'course-pdf-page') return;
-      const next = event.data.page;
-      if(Number.isInteger(next) && next > 0 && next !== current.current.page) current.current.onPage(next);
+      if(event.origin !== location.origin || event.source !== frame.current?.contentWindow) return;
+      const next = event.data?.page;
+      if(!Number.isInteger(next)||next<=0)return;
+      if(event.data.type==='course-pdf-ready')current.current.onReady?.(next);
+      if(event.data.type==='course-pdf-page' && next !== current.current.page)current.current.onPage(next);
     }
     window.addEventListener('message',moved);
     return ()=>window.removeEventListener('message',moved);

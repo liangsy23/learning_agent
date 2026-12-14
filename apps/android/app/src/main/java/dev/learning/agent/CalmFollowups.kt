@@ -55,14 +55,13 @@ private fun reminderTime(seconds: Long): String = DateFormat.getDateTimeInstance
 internal fun CalmFollowups(
     client: Client, requestedGoal: String?, goalOpened: () -> Unit,
     openStudy: (JSONObject) -> Unit, ask: (String) -> Unit,
+    quiet: Boolean = false, askStudy: StudyQuestion = client::askStudy,
     openTask: (String) -> Unit, openPractice: (String, String, String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var goals by remember { mutableStateOf(emptyList<JSONObject>()) }
     var sentence by remember { mutableStateOf(false) }
-    var suggestions by remember { mutableStateOf(emptyList<JSONObject>()) }
-    var suggestionError by remember { mutableStateOf(false) }
     var recommendations by remember { mutableStateOf(emptyList<JSONObject>()) }
     var history by remember { mutableStateOf(emptyList<JSONObject>()) }
     var showHistory by remember { mutableStateOf(false) }
@@ -112,8 +111,9 @@ internal fun CalmFollowups(
     }
     LaunchedEffect(client, revision, requestedGoal) {
         try {
-            goals = (client.apiCall("advice/goals") as JSONArray).objects()
-            ReminderAlarms(context).replace(goals)
+            goals = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                ClassSync(Classes(context)).syncReminderPlan()
+            }
             goalError = ""
             if (requestedGoal != null) {
                 closeSheet()
@@ -127,18 +127,6 @@ internal fun CalmFollowups(
     LaunchedEffect(client, revision) {
         while (true) {
             try {
-                val result=try { client.apiCall("advice/study-suggestions") }
-                catch(e:java.io.IOException){
-                    if(e is ApiRequestRejected||e is SessionRejected)throw e
-                    delay(400)
-                    client.apiCall("advice/study-suggestions")
-                }
-                suggestions = (result as JSONArray).objects()
-                suggestionError=false
-            } catch (e: CancellationException) { throw e }
-            catch (e:ApiRequestRejected) { suggestionError=e.status!=404 }
-            catch (_:Exception) { suggestionError=true }
-            try {
                 recommendations = (client.apiCall("advice/recommendations") as JSONArray).objects()
                 history = (client.apiCall("advice/recommendations", query = "history" to "true") as JSONArray).objects()
                 reviewError = ""
@@ -151,33 +139,33 @@ internal fun CalmFollowups(
         }
     }
 
+    var line by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var preview by remember { mutableStateOf<JSONObject?>(null) }
+    var checking by remember {mutableStateOf(false)}
+    var checkError by remember {mutableStateOf("")}
+    val previewScope=rememberCoroutineScope()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)) {
-        if (suggestions.isNotEmpty()) item { CalmLabel("为你推荐") }
-        if (suggestionError) item {
-            TextButton(onClick={revision++}){Text("建议暂时无法读取 · 重试")}
-        }
-        items(suggestions, key = { it.getString("id") }) { suggestion ->
-            val source = suggestion.optJSONObject("source")
-            Surface(color = Color(0xFFF4F7FB), shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Text(suggestion.getString("title"), fontSize = 17.sp, fontWeight = FontWeight.Medium)
-                    Text(suggestion.getString("reason"), color = CalmMuted, fontSize = 14.sp,
-                        modifier = Modifier.padding(top = 6.dp))
-                    Row {
-                        TextButton(onClick = { if (source != null) openStudy(source) else ask(suggestion.optString("prompt")) }) {
-                            Text(if (source != null) "打开" else "接着聊")
-                        }
-                        TextButton(enabled = !busy, onClick = { perform {
-                            client.apiCall("advice/study-suggestions/" + suggestion.getString("id"), "DELETE")
-                        } }) { Text("忽略") }
+        item {
+            OutlinedTextField(line,{line=it.take(1000)},Modifier.fillMaxWidth().padding(bottom=14.dp),enabled=!checking,
+                shape=RoundedCornerShape(17.dp),maxLines=4,placeholder={Text("明晚八点提醒我复习信道容量",fontSize=14.sp)},
+                trailingIcon={IconButton(enabled=line.isNotBlank()&&!checking,modifier=Modifier.semantics { contentDescription="查看安排" },onClick={
+                    checking=true;checkError=""
+                    previewScope.launch{
+                        try{preview=client.apiCall("advice/schedule-intent/preview","POST",JSONObject().put("text",line.trim())) as JSONObject;sentence=true}
+                        catch(e:CancellationException){throw e}
+                        catch(_:Exception){checkError="暂时无法理解安排，请稍后重试"}
+                        finally{checking=false}
                     }
-                }
-            }
+                }){CalmGlyph(if(checking)"more" else "up")}})
+            if(checkError.isNotBlank())Text(checkError,color=MaterialTheme.colorScheme.error)
+        }
+        item(key = "next-step") {
+            StudyNow(client, NextPlace.Follow, openStudy, active = !quiet && !sentence &&
+                !editing && selectedGoal == null && scheduledReview == null, compose = ask, ask = askStudy)
         }
         if (recommendations.isNotEmpty() || history.isNotEmpty()) item {
             Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (recommendations.isNotEmpty()) Text(if (suggestions.isEmpty()) "为你推荐" else "复习练习", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                if (recommendations.isNotEmpty()) Text("为你推荐", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
                 if (history.isNotEmpty()) TextButton(onClick = { showHistory = true }) { Text("练过的题") }
             }
@@ -237,9 +225,9 @@ internal fun CalmFollowups(
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
-        item { TextButton(onClick = { sentence = true }) { Text("交代一件事 →") } }
+
     }
-    if (sentence) ScheduleSentence(client, { sentence = false }) { revision++ }
+    if (sentence) preview?.let{ScheduleSentence(client,line,it,{sentence=false}){line="";revision++}}
     if (showHistory) ModalBottomSheet(onDismissRequest = { showHistory = false }) {
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {

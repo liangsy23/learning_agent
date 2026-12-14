@@ -1,0 +1,39 @@
+.guide-step {min-width:0; color:#243349; overflow-wrap:anywhere}
+.guide-heading, .guide-actions {display:flex; align-items:center; flex-wrap:wrap; gap:6px}
+.guide-heading {color:#64738b; font-size:13px; font-weight:500; margin:0 2px 9px}
+.guide-heading > :first-child {font-weight:650;color:#254c89}
+.guide-heading > :not(:first-child)::before {content:"·";margin-right:6px;color:#8b97ac}
+.guide-intro {margin:0 2px 14px;line-height:1.72}
+.guide-intro > :last-child {margin-bottom:0}
+.guide-actions {margin-top:10px}
+.guide-recall {
+  margin:12px 0 6px; border-left:3px solid #abc6fa; padding:4px 0 0 14px;
+  overflow-wrap:anywhere; color:#1d3558;
+}
+.guide-recall > span {font-size:13px; color:#576883}
+.guide-recall > p {margin:5px 0 0; line-height:1.65}
+.guide-recall summary {cursor:pointer; color:#1a54b0; font-size:14px; padding:10px 0; width:fit-content}
+.guide-recall details:not([open]) summary span:last-child,
+.guide-recall details[open] summary span:first-child {display:none}
+.guide-recall strong {display:block; font-weight:600; padding-bottom:8px}
+.guide-upload input[hidden] {display:none}
+.guide-upload [role=alert] {font-size:14px; color:#a33131; margin:8px 0}
+.calm-app .guide-actions button, .calm-app .guide-choices button {border-radius:14px}
+.guide-choices {display:grid; gap:8px; margin-top:12px}
+.guide-actions button, .guide-choices button {
+  appearance:none; cursor:pointer; border:1px solid #dfe6f0;
+  border-radius:14px; padding:9px 14px; min-height:42px;
+  background:#fff; color:#254c89; font:inherit; font-size:14px;
+}
+.guide-choices button {text-align:left; display:grid; gap:4px; overflow-wrap:anywhere}
+.guide-choices button span {color:#52647b; font-size:13px}
+.guide-actions button.guide-next {background:#245dcc; color:white; border-color:transparent; font-weight:550}
+.guide-actions button.guide-end {margin-left:auto;background:transparent;color:#667287;border-color:transparent;padding-inline:7px}
+.guide-actions button:hover:not(:disabled),.guide-choices button:hover:not(:disabled) {filter:brightness(.95)}
+.guide-actions button:focus-visible,.guide-choices button:focus-visible {outline:3px solid #79a9ea; outline-offset:2px}
+.guide-actions button:disabled,.guide-choices button:disabled {opacity:.55;cursor:default}
+@media (max-width:540px){
+ .guide-actions {gap:4px}
+ .guide-actions button {font-size:13px; min-height:44px; padding-inline:10px}
+ .guide-actions button.guide-end {padding-inline:4px}
+}

@@ -1,0 +1,139 @@
+.assistant .study-pages .scan-preview {
+  display: block;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  cursor: zoom-in;
+  border-radius: 10px;
+  border: 1px solid #d6e2f4;
+  background: #fff;
+}
+.assistant .scan-preview img {
+  display: block;
+  width: 100%;
+  min-height: 120px;
+  max-height: min(350px, 43dvh);
+  object-fit: contain;
+}
+.assistant .scan-transcript > summary {
+  font-size: 13px;
+  color: #455c7b;
+  cursor: pointer;
+  padding: 5px 0;
+}
+.assistant .study-references {
+  margin: 10px 0;
+  width: 100%;
+  min-width: 0;
+}
+.assistant .study-references > summary {
+  color: #24559b;
+  font-size: 14px;
+  line-height: 1.6;
+  padding: 10px 0;
+  cursor: pointer;
+}
+.assistant .study-pages {
+  --page-accent: #2056a7;
+  --page-ink: #182e4c;
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 12px;
+  line-height: 1.55;
+  color: var(--page-ink);
+  container-type: inline-size;
+}
+.assistant .study-pages__header, .assistant .study-pages__file {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.assistant .study-pages__header {
+  color: #506886;
+  font-size: .87rem;
+  font-weight: 550;
+  letter-spacing: .01em;
+}
+.assistant .study-pages__header nav, .assistant .study-pages__actions {display: flex; align-items: center; gap: 6px}
+.assistant .study-pages__paper {
+  border: 1px solid #dce5ef;
+  padding: 11px 17px 15px;
+  border-radius: 16px;
+  background: #fff;
+}
+.assistant .study-pages__file {margin-bottom: 9px}
+.assistant .study-pages__file strong {font-weight: 600; font-size: 1rem}
+.assistant .study-pages blockquote {
+  color: #32455e;
+  font-size: .995rem;
+  line-height: 1.78;
+  margin: 0;
+  padding: 1px 0 1px 13px;
+  border-inline-start: 3px solid #b9d0f2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.assistant .study-pages button,.assistant .reading-now button {
+  border: 0;
+  background: transparent;
+  border-radius: 9px;
+  color: var(--page-accent,#2056a7);
+  font-size: .9rem;
+  font-weight: 550;
+  min-height: 38px;
+  padding: 6px 10px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.assistant .study-pages button:focus-visible,.assistant .reading-now button:focus-visible {
+  outline: 2px solid #3068ce;
+  outline-offset: 2px;
+}
+.assistant .study-pages button:disabled {opacity: .55; cursor: default}
+.assistant .study-pages__header button {width: 38px; padding: 3px; background: #f0f5fb}
+.assistant .study-pages__file button {padding-inline: 6px; background: #f1f6fd; flex: none}
+.assistant .study-pages__actions {flex-wrap: wrap}
+.assistant .study-pages__actions button {background: #edf4fd; padding-inline: 14px; border-radius: 22px}
+.assistant .study-pages button:hover:not(:disabled),.assistant .reading-now button:hover {background: #deebfd}
+.assistant .study-pages__header button[aria-pressed=true],.assistant .study-pages__actions button:first-child {
+  background: #245bb0;
+  color: #fff;
+}
+.assistant .study-pages__header button[aria-pressed=true]:hover,.assistant .study-pages__actions button:first-child:hover:not(:disabled) {
+  background: #174990;
+}
+.assistant .reading-now {
+  margin-top: 9px;
+  display: grid;
+  gap: 4px;
+  grid-template-columns: minmax(0,1fr);
+  min-width: 0;
+}
+.assistant .reading-now button {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto;
+  gap: 10px;
+  text-align: left;
+  min-width: 0;
+  background: #fff;
+  align-items: center;
+  line-height: 1.4;
+}
+.assistant .reading-now strong {overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: #263d58}
+.assistant .reading-now span:first-child {color: #63758e; font-size: .78rem}
+@container (max-width: 420px) {
+  .assistant .study-pages__paper {padding: 8px 12px 13px}
+  .assistant .study-pages__actions {display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px}
+  .assistant .study-pages__actions button {min-height: 44px; padding: 7px 4px; border-radius: 13px}
+  .assistant .study-pages__actions button:only-child {grid-column: 1/-1}
+  .assistant .study-pages__file {flex-wrap: wrap; gap: 1px}
+}
+.assistant .study-pages mark {
+  background: linear-gradient(transparent 54%,#ffe6a5 54%);
+  color: inherit;
+  font-weight: 600;
+}

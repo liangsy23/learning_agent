@@ -66,7 +66,7 @@ data class ChatMessage(
                 role = row.getString("role"),
                 text = row.getString("text"),
                 id = row.optString("id", UUID.randomUUID().toString()),
-                runId = row.optString("run_id"),
+                runId = if (row.isNull("run_id")) "" else row.getString("run_id"),
                 ordinal = row.optLong("ordinal"),
                 data = row.optJSONObject("data") ?: JSONObject(),
                 citations = if (refs == null) emptyList() else List(refs.length()) { i ->

@@ -16,8 +16,6 @@ def attachment_metadata(db, owner, keys):
     files = []
     for key in dict.fromkeys(keys):
         asset = asset_for(db, owner, key)
-        if asset.internal_snapshot:
-            raise HTTPException(404, "资料不存在")
         files.append({"id": asset.id, "name": asset.name, "size": asset.size})
     return files
 
@@ -32,8 +30,6 @@ def prepare_attachments(run):
             context.append(row)
             try:
                 asset = asset_for(db, owner, item["id"])
-                if asset.internal_snapshot:
-                    raise HTTPException(404, "资料不存在")
                 path = Path(os.environ["FILE_ROOT"]) / asset.id
                 suffix = Path(asset.name).suffix.lower()
                 mime = photo_mime(path)
@@ -54,8 +50,15 @@ def prepare_attachments(run):
                     if not excerpts:
                         row["error"] = "没有提取到正文，扫描件可截取题目页作为图片发送"
                 elif suffix in {".csv", ".log", ".json", ".py", ".m", ".c", ".cpp", ".java", ".js", ".ts"}:
-                    with path.open(encoding="utf-8-sig", errors="replace") as text:
-                        row["text"] = text.read(6000)
+                    try:
+                        with path.open(encoding="utf-8-sig") as text:
+                            content = text.read(6001)
+                    except UnicodeDecodeError:
+                        with path.open(encoding="gb18030", errors="replace") as text:
+                            content = text.read(6001)
+                    row["text"] = content[:6000]
+                    if len(content) > 6000:
+                        row["truncated"] = True
                 else:
                     row["error"] = "文件已保存，暂时无法读取这种格式的正文"
             except (OSError, HTTPException):

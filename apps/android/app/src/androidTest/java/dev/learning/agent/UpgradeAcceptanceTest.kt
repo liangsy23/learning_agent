@@ -19,8 +19,9 @@ class UpgradeAcceptanceTest {
         }
         check(session.origin == expectedOrigin && session.account == expectedAccount)
         check(session.token.isNotBlank())
+        val client = screen.runOnIdle { ViewModelProvider(screen.activity)[Client::class.java] }
+        screen.waitUntil(30_000) { !client.restoring }
         screen.runOnIdle {
-            val client = ViewModelProvider(screen.activity)[Client::class.java]
             check(client.signedIn && client.origin == expectedOrigin && client.account == expectedAccount)
         }
     }

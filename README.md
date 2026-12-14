@@ -1,10 +1,16 @@
 # 阿蓝 · Learning Agent
 
+**阿蓝 v6 · 2026-12-14**　Web 0.7.0-dev.12、后端与 Worker 0.7.0-dev.15、QwenPaw 学习插件 0.7.0-dev.8、Android 0.7.0（versionCode 23），数据库版本 0030。
+
+主对话支持从课件查页、追问和接续练习。消息下方按学习技能或回答内容显示后续操作。双端共用[课程封面与操作规则](shared/study-ui.json)，支持中英文课程名，未匹配时用稳定图案兜底。[双端交互验收与截图](docs/alan-next/交互草图/落地验收-v6/README.md)
+
+在 `apps/web` 依次运行 `npm ci`、`npm run build`、`node scripts/test-study-ui.mjs`。Android 构建复用 Web 依赖，在 `apps/android` 运行 `./gradlew -PalanApplicationId=dev.learning.agent.alan :app:assembleRelease` 可构建正式包名的 APK，安装前需自行签名。
+
 [huangzhenghao 分支](https://github.com/liangsy23/learning_agent/tree/huangzhenghao)包含本轮学习流程、阅读工作台与主对话附件的源码。
 
-当前线上运行 **Web 0.7.0-dev.6** 和 **后端 0.7.0-dev.10**，配套 Android 构建为 **0.6.0-dev.7 / code16**。手机测试使用本地构建的 APK，服务地址可在登录页编辑。[线上入口](https://learn.huangzhenghao.xyz) · [发布记录](preject_log.md) · [品牌说明](docs/brand/README.md) · [桌面工作空间](docs/desktop-workspace.md)
+手机测试使用本地构建的 APK，服务地址可在登录页编辑。[线上入口](https://learn.huangzhenghao.xyz) · [发布记录](preject_log.md) · [品牌说明](docs/brand/README.md) · [桌面工作空间](docs/desktop-workspace.md)
 
-DeepTutor 和 QwenPaw 提供资料阅读、练习、研究与任务调度。本次线上验收覆盖了课前推荐、资料库和同一条消息的图片与文档理解。完整能力及历史候选的验证进度见[能力矩阵](docs/upstream-capability-matrix.md)、[候选构建记录](docs/integration-release-candidate.md)和[验收工具](acceptance/upstream-parity/README.md)。
+DeepTutor 和 QwenPaw 提供资料阅读、练习、研究与任务调度。此前线上验收覆盖了课前推荐、资料库和同一条消息的图片与文档理解。完整能力及历史候选的验证进度见[能力矩阵](docs/upstream-capability-matrix.md)、[候选构建记录](docs/integration-release-candidate.md)和[验收工具](acceptance/upstream-parity/README.md)。
 
 开发验收可从[学生连续学习场景手册](acceptance/student-journeys/scenarios.md)和[全栈执行计划与续跑台账](docs/student-journey-execution-plan.md)进入。
 
@@ -42,7 +48,7 @@ Web 和 Android 提供「学习助手」入口，支持流式回复和接续同�
 cp .env.example .env
 chmod 600 .env
 sed -i "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" .env
-docker compose up -d --build db backend advice-worker web
+docker compose up -d --build db backend agent-worker advice-worker web
 curl --fail http://127.0.0.1:8010/health/ready
 docker compose exec backend python -m learning.admin create-user alice
 ```

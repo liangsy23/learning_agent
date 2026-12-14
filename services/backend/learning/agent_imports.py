@@ -44,8 +44,13 @@ def execution_origin_allowed(db, owner, ref):
 
 def source_allowed(db, owner, engine, origin, agent, source_user, session):
     # Private generation and scoring are never importable as learner chats.
-    if engine == "qwenpaw" and str(session or "").startswith(("alan-internal-", "assessment-scope-", "classroom-step-")):
+    if engine == "qwenpaw" and str(session or "").startswith(("alan-internal-", "assessment-scope-", "classroom-step-", "study-")):
         return False
+    if engine == "deeptutor":
+        from .workspace_schema import study_generations
+        if db.scalar(select(study_generations.c.run_id).where(
+                study_generations.c.origin == origin, study_generations.c.native_session == session)):
+            return False
     # Shared native single-user runtimes do not make all histories public.
     owned = db.scalar(select(native_sessions.c.id).join(conversations,
         native_sessions.c.conversation_id == conversations.c.id).where(conversations.c.owner == owner,
@@ -74,7 +79,7 @@ def list_native_sources(user: Principal, db: Db, engine: str = Query(pattern=r"^
 
 def import_title(title, engine):
     cleaned = " ".join(str(title or "").split())
-    if engine == "qwenpaw" and cleaned.startswith(("你正在阿蓝", "你在阿蓝", "[当前伴学上下文")):
+    if cleaned.startswith(("你正在阿蓝", "你在阿蓝", "[当前伴学上下文")):
         return "原程序对话"
     return cleaned[:200] or "未命名对话"
 
@@ -126,6 +131,14 @@ async def import_native(body: NativeImport, user: Principal, db: Db):
         response.raise_for_status()
         detail = response.json()
         title = detail.get("title") or title
+    if body.engine == "deeptutor":
+        # Covers an import racing the very first native acknowledgement.
+        from .workspace_schema import study_generations
+        ids = [str((m.get("metadata") or {}).get("client_submission_id"))
+               for m in detail.get("messages", []) if m.get("role") == "user"]
+        if ids and db.scalar(select(study_generations.c.run_id).where(
+                study_generations.c.origin == origin, study_generations.c.run_id.in_(ids))):
+            raise HTTPException(404, "练习请从原对话继续")
     projected = native_messages(body.engine, detail)
     captured = []
     if body.engine == "qwenpaw" and detail.get("status") != "running":

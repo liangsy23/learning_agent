@@ -3,31 +3,127 @@ import {useEffect,useRef,useState} from 'react';
 import {type Api,jsonBody} from './CalmApp';
 import type {CourseAsset} from './CourseFiles';
 import {type Activity,type Course,activityMarkdown,apiSource,toolNames} from './desktopData';
-import {ConceptMap,type StudySource} from './StudyWorkspace';
-import ChatMarkdown from './ChatMarkdown';
+import type {StudySource} from './StudyWorkspace';
+import {StudySheet} from './StudySheet';
 
-export function DesktopTools({request,assets,courses,courseId,activities,initialId,onCourse,onSaved,onOpen,onAsk}:{request:Api;assets:CourseAsset[];courses:Course[];courseId:string;activities:Activity[];initialId?:string;onCourse:(id:string)=>void;onSaved:()=>void;onOpen:(s:StudySource)=>void;onAsk?:(s:StudySource,text:string)=>void}){
- const [asset,setAsset]=useState(''),[page,setPage]=useState(1),[kind,setKind]=useState('layers'),[active,setActive]=useState<Activity|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[reply,setReply]=useState(''),[notice,setNotice]=useState('');
- const available=assets.filter(a=>(!courseId||a.course_id===courseId)&&/\.(pdf|pptx?|txt|md)$/i.test(a.name));
- const openedActivity=useRef('');
+export function DesktopTools({request,assets,courses,courseId,activities,initialId,onCourse,onSaved,onOpen,onAsk}:{request:Api;assets:CourseAsset[];courses:Course[];courseId:string;activities:Activity[];initialId?:string;onCourse:(id:string)=>void;onSaved:()=>void;onOpen:(s:StudySource)=>void;onAsk?:(s:StudySource,text:string,study?:Record<string,unknown>)=>void}){
+ const [asset,setAsset]=useState(''),[page,setPage]=useState(1),[kind,setKind]=useState('layers');
+ const [active,setActive]=useState<Activity|null>(null),[busy,setBusy]=useState(false);
+ const [error,setError]=useState(''),[notice,setNotice]=useState('');
  const [manualAsset,setManualAsset]=useState(false);
- const selectedAsset=kind==='exam'&&!manualAsset?'':asset;
- const resultPanel=useRef<HTMLDivElement>(null);
- useEffect(()=>{setManualAsset(false);setAsset(available[0]?.id||'');setPage(1);setActive(null)},[courseId]);
- useEffect(()=>{if(!manualAsset&&!asset&&available[0])setAsset(available[0].id)},[assets]);
- useEffect(()=>{if(initialId===openedActivity.current)return;const a=activities.find(a=>a.id===initialId);if(a){openedActivity.current=initialId||'';setActive(a);setKind(a.kind);setAsset(a.source.asset_id||'');setPage(a.source.page||1)}},[initialId,activities]);
- useEffect(()=>{if(active)resultPanel.current?.scrollIntoView({block:'start'})},[active?.id]);
- async function run(f:()=>Promise<void>){if(busy)return;setBusy(true);setError('');setNotice('');try{await f()}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
- async function generate(){await run(async()=>{const a=await request('workspace/activities',jsonBody({id:crypto.randomUUID(),kind,source:{asset_id:asset,page,course_id:courseId||undefined}}));setActive(a);onSaved()})}
- async function save(){if(!active)return;await run(async()=>{const n=await request('workspace/notes',jsonBody({id:crypto.randomUUID(),title:(toolNames[active.kind]||'学习成果')+' · '+(active.source.course||'学习记录'),content:activityMarkdown(active),source:apiSource(active.source),activity_id:active.id}));onSaved();setNotice('已存入资料库');onOpen({...n.source,note_id:n.id})})}
- return <section className="desktop-page"><div className="desktop-page-heading"><div><h1>学习工具</h1><p>围绕正在学习的内容，理解、讨论和练习。</p></div><select aria-label="学习工具课程" value={courseId} onChange={e=>onCourse(e.target.value)}><option value="">全部课程</option>{courses.map(c=><option key={c.id} value={c.id}>{c.name} · {c.term}</option>)}</select></div>
- <div className="desktop-tools-source"><label>学习资料<select aria-label="学习资料" value={selectedAsset} onChange={e=>{setManualAsset(true);setAsset(e.target.value);setPage(1);setActive(null)}}><option value="">选择课件或资料</option>{available.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label><label>页码<input aria-label="学习资料页码" disabled={!selectedAsset} type="number" min={1} value={page} onChange={e=>setPage(Math.max(1,Number(e.target.value)))}/></label><button disabled={!selectedAsset} onClick={()=>onOpen({asset_id:asset,page,course_id:courseId||undefined,name:assets.find(a=>a.id===asset)?.name})}>打开资料</button></div>
- {error&&<p className="desktop-error" role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
- <div className="desktop-tools-layout"><nav className="desktop-tool-list" aria-label="选择学习工具">{Object.entries(toolNames).map(([id,name])=><button key={id} aria-pressed={kind===id} disabled={busy} onClick={()=>{setKind(id);setActive(null);setReply('')}}>{name}<small>{({layers:'从直观理解到迁移应用',socratic:'一步步推理与讨论',quiz:'先作答，再看解释',graph:'整理概念之间的联系'} as Record<string,string>)[id]}</small></button>)}<button aria-pressed={kind==='exam'} onClick={()=>{setKind('exam');setActive(null)}}>限时自测<small>限时作答，交卷后看批改</small></button></nav>
- <div className="desktop-tool-result" ref={resultPanel}>{kind==='exam'?<TimedExam request={request} onOpen={onOpen} onAsk={onAsk} source={selectedAsset?{asset_id:asset,page,course_id:courseId||undefined}:courseId?{course_id:courseId}:undefined}/>:!active?<><h2>{toolNames[kind]}</h2><p className="desktop-muted">{available.length?'选择资料与页码后开始。':'先上传或选择课程资料。'}</p><button className="desktop-primary" disabled={busy||!asset} onClick={()=>void generate()}>{busy?'生成中…':'开始'+(kind==='quiz'?'练习':kind==='socratic'?'讨论':kind==='graph'?'梳理':'讲解')}</button></>:<><h2>{toolNames[active.kind]}</h2>
- {active.kind==='layers'?<ChatMarkdown text={activityMarkdown(active).replace(/^#.*\n\n/,'')}/>:active.kind==='quiz'?<><ChatMarkdown text={active.product.question||''}/><div className="desktop-quiz">{active.product.options?.map((v:string,i:number)=><button key={i} disabled={busy||active.answer!==null} aria-pressed={active.answer?.choice===i} onClick={()=>void run(async()=>{setActive(await request(`workspace/activities/${active.id}/answer`,jsonBody({choice:i})));onSaved()})}>{String.fromCharCode(65+i)}　{v}</button>)}</div>{active.answer&&<div className="desktop-notice"><strong>{active.answer.correct?'答对了':'再看一下原理'}</strong><ChatMarkdown text={active.product.explanation||''}/></div>}</>:active.kind==='socratic'?<><ChatMarkdown text={active.product.question||''}/>{Array.isArray(active.answer)&&active.answer.map((a:any,i:number)=><div className="desktop-discussion" key={i}><p>你的回答：{a.text}</p><ChatMarkdown text={a.feedback}/><ChatMarkdown text={a.question}/></div>)}<label>你的想法<textarea rows={4} value={reply} onChange={e=>setReply(e.target.value)}/></label><button className="desktop-outline" disabled={busy||!reply.trim()} onClick={()=>void run(async()=>{setActive(await request(`workspace/activities/${active.id}/reply`,jsonBody({text:reply,turn:Array.isArray(active.answer)?active.answer.length:0})));setReply('');onSaved()})}>继续讨论</button></>:<ConceptMap edges={active.product.edges||[]}/>}
- <div className="desktop-result-actions"><button className="desktop-outline" disabled={busy} onClick={()=>void save()}>保存到资料库</button><button disabled={busy||!asset} onClick={()=>void generate()}>重新生成</button></div></>}
- </div></div>
- {!!activities.length&&<details className="desktop-tool-history"><summary>最近的学习活动</summary>{activities.filter(a=>!courseId||a.source.course_id===courseId).slice(0,20).map(a=><button key={a.id} onClick={()=>{setActive(a);setKind(a.kind);setReply('')}}>{toolNames[a.kind]} · {a.source.course||a.source.name||'学习资料'}</button>)}</details>}
+ const openedActivity=useRef(''), resultPanel=useRef<HTMLDivElement>(null);
+ const prepared=useRef<{key:string;id:string}|null>(null);
+ const filesFor=(target:string)=>assets.filter(a=>(!courseId||a.course_id===courseId)&&
+   (/\.(pdf|pptx?|txt|md)$/i.test(a.name)||(target==='lab'&&/\.csv$/i.test(a.name))));
+ const available=filesFor(kind);
+ const current=available.find(a=>a.id===asset);
+ const selectedAsset=kind==='exam'&&!manualAsset?'':current?.id||'';
+ const csv=!!current&&/\.csv$/i.test(current.name);
+ const descriptions:Record<string,string>={
+   layers:'从直观理解到迁移应用',worked:'每步有提示、推理和检验',socratic:'一步步推理与讨论',quiz:'先作答，再看解释',graph:'看原句，沿关系练习',
+   contrast:'从相同条件看区别',flashcards:'先回忆，再翻看答案',review:'提炼考点，逐项自检',lab:'核对记录、单位和缺项',
+ };
+ const actions:Record<string,string>={
+   layers:'分层讲解',worked:'拆解一道例题',socratic:'开始讨论',quiz:'开始练习',graph:'梳理概念关系',
+   contrast:'比较易混点',flashcards:'制作记忆卡',review:'整理复习提纲',lab:'核对实验记录',
+ };
+ function clear(){setError('');setNotice('');setActive(null);}
+ function selectKind(id:string){
+   const choices=filesFor(id);
+   const preferred=id==='lab'&&!manualAsset&&choices.find(a=>/\.csv$/i.test(a.name));
+   const next=preferred||choices.find(a=>a.id===asset)||choices[0];
+   if(next?.id!==asset){setPage(1);setAsset(next?.id||'');setManualAsset(false);}
+   setKind(id);clear();
+ }
+ function reopen(a:Activity){
+   setActive(a);setKind(a.kind);setManualAsset(true);
+   setAsset(a.source.asset_id||a.source.attachment_id||'');
+   setPage(a.source.page||1);setError('');setNotice('');
+ }
+ useEffect(()=>{setManualAsset(false);setAsset(available[0]?.id||'');setPage(1);clear();},[courseId]);
+ useEffect(()=>{if(!manualAsset&&!active&&!current&&available[0])setAsset(available[0].id);},[assets]);
+ useEffect(()=>{
+   if(initialId===openedActivity.current)return;
+   const a=activities.find(a=>a.id===initialId);
+   if(a){openedActivity.current=initialId||'';reopen(a);}
+ },[initialId,activities]);
+ useEffect(()=>{if(active)resultPanel.current?.scrollIntoView({block:'start'});},[active?.id]);
+ async function run(f:()=>Promise<void>){
+   if(busy)return;
+   setBusy(true);setError('');setNotice('');
+   try{await f();}catch(e){setError((e as Error).message);}finally{setBusy(false);}
+ }
+ async function generate(){
+   if(!current)return;
+   await run(async()=>{
+     const source={asset_id:asset,page:csv?1:page,course_id:courseId||undefined};
+     const key=JSON.stringify({kind,source});
+     if(prepared.current?.key!==key)prepared.current={key,id:crypto.randomUUID()};
+     const a=await request('workspace/activities',jsonBody({id:prepared.current.id,kind,source}));
+     prepared.current=null;setActive(a);onSaved();
+   });
+ }
+ async function save(text?:string,edge_index?:number){
+   if(!active)return;
+   await run(async()=>{
+     const name=active.source.course||active.source.name||active.source.attachment_name||'学习记录';
+     const n=await request('workspace/notes',jsonBody({
+       id:crypto.randomUUID(),title:((toolNames[active.kind]||'学习成果')+' · '+name).slice(0,200),
+       content:text||activityMarkdown(active),edge_index,source:apiSource(active.source),activity_id:active.id,
+     }));
+     onSaved();setNotice('已存入资料库');onOpen({...n.source,note_id:n.id});
+   });
+ }
+ return <section className="desktop-page">
+   <div className="desktop-page-heading">
+     <div><h1>学习工具</h1><p>也可以在对话里直接说“考我这页”或“把这章整理成复习提纲”。</p></div>
+     <select disabled={busy} aria-label="学习工具课程" value={courseId} onChange={e=>onCourse(e.target.value)}>
+       <option value="">全部课程</option>{courses.map(c=><option key={c.id} value={c.id}>{c.name} · {c.term}</option>)}
+     </select>
+   </div>
+   <div className="desktop-tools-source">
+     <label>学习资料<select disabled={busy} aria-label="学习资料" value={selectedAsset}
+       onChange={e=>{setManualAsset(true);setAsset(e.target.value);setPage(1);clear();}}>
+       <option value="">选择课件或资料</option>{available.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}
+     </select></label>
+     {csv?<a className="desktop-link" href={'/api/files/'+encodeURIComponent(asset)} download={current?.name}>下载原始数据 ↓</a>:<>
+       <label>页码<input aria-label="学习资料页码" disabled={busy||!selectedAsset} type="number" min={1} value={page}
+         onChange={e=>{setPage(Math.max(1,Math.floor(Number(e.target.value))));clear();}}/></label>
+       <button disabled={busy||!selectedAsset} onClick={()=>onOpen({asset_id:asset,page,course_id:courseId||undefined,name:current?.name})}>打开资料</button>
+     </>}
+   </div>
+   {error&&<p className="desktop-error" role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
+   <div className="desktop-tools-layout">
+     <nav className="desktop-tool-list" aria-label="选择学习工具">
+       {Object.entries(toolNames).map(([id,name])=><button key={id} aria-pressed={kind===id} disabled={busy} onClick={()=>selectKind(id)}>
+         {name}<small>{descriptions[id]}</small></button>)}
+       <button disabled={busy} aria-pressed={kind==='exam'} onClick={()=>selectKind('exam')}>限时自测<small>限时作答，交卷后看批改</small></button>
+     </nav>
+     <div className="desktop-tool-result" ref={resultPanel}>
+       {kind==='exam'?<TimedExam request={request} onOpen={onOpen} onAsk={onAsk}
+         source={selectedAsset?{asset_id:asset,page,course_id:courseId||undefined}:courseId?{course_id:courseId}:undefined}/>:
+       !active?<><h2>{toolNames[kind]}</h2>
+         <p className="desktop-muted">{csv?'按原始行号检查数值、缺测和采样时间，不改动原文件。':
+           kind==='lab'?'选择 CSV 数据表，或选取带有实验记录的课件页。':available.length?'选择资料与页码后开始。':'先上传或选择课程资料。'}</p>
+         <button className="desktop-primary" disabled={busy||!current} onClick={()=>void generate()}>{busy?'正在处理…':actions[kind]}</button>
+       </>:<>
+         <h2>{toolNames[active.kind]}</h2>
+         <StudySheet key={active.id} item={active} open={onOpen} disabled={busy}
+           changed={value=>{setActive(value);if(value.answer)onSaved();}}
+           save={active.kind==='graph'?(text,s)=>void save(text,s.edge_index):undefined}
+           ask={onAsk?(text,hint)=>onAsk(active.source,text,hint):undefined}/>
+         <div className="desktop-result-actions">
+           <button className="desktop-outline" disabled={busy||active.source.unavailable} onClick={()=>void save()}>保存到资料库</button>
+           {current&&<button disabled={busy} onClick={()=>void generate()}>重新生成</button>}
+         </div>
+       </>}
+     </div>
+   </div>
+   {!!activities.length&&<details className="desktop-tool-history"><summary>最近的学习活动</summary>
+     {activities.filter(a=>!courseId||a.source.course_id===courseId).slice(0,20).map(a=>
+       <button key={a.id} disabled={busy} onClick={()=>reopen(a)}>
+         {toolNames[a.kind]} · {a.source.course||a.source.name||a.source.attachment_name||a.source.note_title||'学习资料'}{a.source.page?' · 第 '+a.source.page+' 页':''}
+       </button>)}
+   </details>}
  </section>;
 }

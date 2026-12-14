@@ -2,6 +2,18 @@ import json
 
 import httpx
 
+from . import study_calls
+from .reply_style import clean_scroll_headline
+
+
+def structured_reply(text):
+    """QwenPaw sometimes appends its memory index after a valid JSON reply."""
+    text = text.strip()
+    if text.endswith(("⟧", "〛", "-->")):
+        text = clean_scroll_headline(text)
+    return text.removeprefix("```json").removesuffix("```").strip()
+
+
 def generate(url, owner, session, prompt, schema, trigger, *, session_thinking=None):
     with httpx.Client(
         base_url=url, headers={"X-Agent-Id": "default"}, trust_env=False, timeout=75
@@ -31,11 +43,14 @@ def generate(url, owner, session, prompt, schema, trigger, *, session_thinking=N
         }
         if session_thinking:
             payload["request_context"]["session_thinking"] = {"level": session_thinking}
-        with client.stream("POST", "/api/console/chat", json=payload) as response:
+        with study_calls.session(url, owner, session) as stopped, client.stream(
+                "POST", "/api/console/chat", json=payload) as response:
             if session_thinking and response.status_code == 422:
                 response.read()
             response.raise_for_status()
             for line in response.iter_lines():
+                if stopped is not None and stopped.is_set():
+                    raise study_calls.Interrupted
                 if not line.startswith("data:"):
                     continue
                 raw = line[5:].strip()
@@ -53,11 +68,5 @@ def generate(url, owner, session, prompt, schema, trigger, *, session_thinking=N
                         if m.get("type") == "message" and m.get("role") == "assistant"
                     ]
                     if replies:
-                        return schema.model_validate_json(
-                            replies[-1]
-                            .strip()
-                            .removeprefix("```json")
-                            .removesuffix("```")
-                            .strip()
-                        )
+                        return schema.model_validate_json(structured_reply(replies[-1]))
     raise ValueError("incomplete decision")

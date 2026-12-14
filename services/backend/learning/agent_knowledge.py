@@ -111,20 +111,40 @@ def automatic_index(db, asset, *, prioritize=False):
 
 
 def mentioned_course(db, owner, text):
-    query = search_key(text)
-    matches = [(len(key), row.id) for row in db.execute(
-        select(courses.c.id, courses.c.name).where(courses.c.owner == owner)
-    ) if len(key := search_key(row.name)) >= 2 and key in query]
-    if not matches:
+    from .course_match import infer_course
+    return infer_course({row.id: {"course": row.name} for row in db.execute(
+        select(courses.c.id, courses.c.name).where(courses.c.owner == owner))}, text)
+
+
+def named_page(db, owner, body):
+    from .library_index import PAGED
+    if body.attachment_ids:
+        if len(body.attachment_ids) != 1:
+            return None
+        candidate = asset_for(db, owner, body.attachment_ids[0])
+    else:
+        matches, _, _ = automatic_sources(db, owner, body.text, body.source)
+        if len(matches) != 1 or search_key(Path(matches[0].name).stem) not in search_key(body.text):
+            return None
+        candidate = matches[0]
+    if (candidate.internal_snapshot or Path(candidate.name).suffix.lower() not in PAGED or
+            (body.source and body.source.course_id and candidate.course_id != str(body.source.course_id))):
         return None
-    longest = max(length for length, course in matches)
-    chosen = [course for length, course in matches if length == longest]
-    return chosen[0] if len(chosen) == 1 else None
+    return candidate
 
 
 def automatic_sources(db, owner, text, source):
+    """Return fallback assets, a clarification, and the allowed page search scope.
+
+    A named file binds the search to one file even when the course has a
+    better lexical match. The fallback vector budget never limits local search.
+    """
     if source and (source.asset_id or source.recording_id):
-        return [], None
+        return [], None, None
+    if re.search(r"(?:别|不要|不用|不需要|不必|无需)(?:再|去)?(?:参考|根据|用|看|查|读|按|搜)?"
+                 r"(?:我的|老师的|课程|这门课的)?(?:课件|讲义|资料|教材|[Pp][Pp][Tt])", text):
+        return [], None, None
+    course_id = str(source.course_id) if source and source.course_id else mentioned_course(db, owner, text)
     files = list(db.scalars(select(Asset).where(Asset.owner == owner, Asset.internal_snapshot.is_(False))
                             .order_by(Asset.name, Asset.id)))
     query = search_key(text)
@@ -139,21 +159,23 @@ def automatic_sources(db, owner, text, source):
         if full and full in query or len(stem) >= 3 and (not stem.isdecimal() and stem in query or numeric_reference):
             named.append((len(stem), asset))
     if named:
-        if source and source.course_id:
-            same_course = [(length, asset) for length, asset in named if asset.course_id == str(source.course_id)]
-            if same_course:
-                named = same_course
         longest = max(length for length, asset in named)
         matches = [asset for length, asset in named if length == longest]
+        if course_id:
+            matches = [asset for asset in matches if asset.course_id == course_id]
+            if not matches:
+                return [], "这门课下没有找到指定文件。请核对课程，或从资料库打开那一份。", None
         if len(matches) == 1:
-            return matches, None
-        return [], "有几份同名资料，请告诉我课程，或在资料库里点开你要问的那一份。"
+            asset = matches[0]
+            scope = dict(course_id=asset.course_id, asset_id=asset.id) if asset.course_id else None
+            return matches, None, scope
+        return [], "有几份同名资料，请告诉我课程，或在资料库里点开你要问的那一份。", None
 
-    course_id = (source.course_id if source else None) or mentioned_course(db, owner, text)
     if not course_id:
-        return [], None
-    return [a for a in files if a.course_id == str(course_id)
-            and Path(a.name).suffix.lower() in {".pdf", ".md", ".txt", ".docx", ".pptx"}][:6], None
+        return [], None, None
+    fallback = [a for a in files if a.course_id == course_id
+                and Path(a.name).suffix.lower() in {".pdf", ".md", ".txt", ".docx", ".pptx", ".ppt"}][:6]
+    return fallback, None, dict(course_id=course_id)
 
 
 def selected_collections(db, owner, keys):

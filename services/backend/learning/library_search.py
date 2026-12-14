@@ -1,77 +1,31 @@
 """Look up text in owned course files and notes and link back to the matching page."""
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
-from functools import lru_cache
 import os
 from pathlib import Path
 import re
-from xml.etree import ElementTree
-from zipfile import ZipFile
+from threading import Lock
 
 import httpx
 from fastapi import APIRouter, Query
-from pypdf import PdfReader
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from .auth import Db, Principal
 from .db import Asset, Binding
-from .workspace import document_url
+from .library_index import PAGED, PENDING, REVISION, SEARCHABLE, SPACE, extract, normalize, ready
+from .library_schema import documents, pages
+from .workspace import clean_preview, document_url
 from .workspace_schema import notes
 
 router = APIRouter(prefix="/api/workspace/library-search")
-TEXT = {".txt", ".md"}
-SEARCHABLE = TEXT | {".pdf", ".docx", ".pptx"}
+_NOTE_CACHE: OrderedDict[tuple[str, str, int], tuple[str, str]] = OrderedDict()
+_NOTE_CACHE_LOCK = Lock()
+_NOTE_CACHE_MAX = 512
 
 
-@lru_cache(maxsize=64)
-def file_text(path, signature, suffix):
-    if suffix in TEXT:
-        return (Path(path).read_text(encoding="utf-8-sig", errors="replace"),)
-    if suffix in {".docx", ".pptx"}:
-        with ZipFile(path) as archive:
-            if suffix == ".docx":
-                entries = ["word/document.xml"]
-            else:
-                entries = sorted(
-                    (name for name in archive.namelist() if re.fullmatch(r"ppt/slides/slide[0-9]+\.xml", name)),
-                    key=lambda name: int(name.removeprefix("ppt/slides/slide").removesuffix(".xml")),
-                )
-            pages = []
-            for name in entries:
-                info = archive.getinfo(name)
-                try:
-                    if info.file_size > 8 * 1024 * 1024:
-                        pages.append("")
-                        continue
-                    with archive.open(info) as source:
-                        # A slide or document body can contain huge embedded
-                        # objects. Only the native paragraph text is read here.
-                        root = ElementTree.fromstring(source.read(8 * 1024 * 1024 + 1))
-                    paragraphs = [
-                        "".join(child.text or "" for child in node.iter() if child.tag.endswith("}t"))
-                        for node in root.iter() if node.tag.endswith("}p")
-                    ]
-                    pages.append("\n".join(paragraphs))
-                except (ElementTree.ParseError, ValueError):
-                    pages.append("")
-            return tuple(pages)
-    with Path(path).open("rb") as stream:
-        pdf = PdfReader(stream)
-        if pdf.is_encrypted:
-            return ()
-        pages = []
-        for page in pdf.pages:
-            try:
-                pages.append(page.extract_text() or "")
-            except Exception:
-                pages.append("")
-        return tuple(pages)
-
-
-SPACE = re.compile(r"\s+")
-
-
-def find_match(value, phrase):
-    normalized = SPACE.sub(" ", value).strip()
+def find_match(value, phrase, *, clean=False):
+    raw = clean_preview(value, limit=len(value)) if clean else value
+    normalized = SPACE.sub(" ", raw).strip()
     offset = normalized.casefold().find(phrase)
     if offset < 0:
         # Extracted Chinese PDF text sometimes inserts a space between glyphs.
@@ -80,55 +34,119 @@ def find_match(value, phrase):
     if offset < 0:
         return None
     start = max(0, offset - 40)
-    end = min(len(normalized), offset + len(phrase) + 70)
+    end = min(len(normalized), offset + len(phrase) + 80)
     return ("…" if start else "") + normalized[start:end] + ("…" if end < len(normalized) else "")
+
+
+def _cached_note(owner: str, doc_url: str, revision: int | None):
+    if revision is None:
+        return None
+    with _NOTE_CACHE_LOCK:
+        hit = _NOTE_CACHE.get((owner, doc_url, revision))
+        if hit is not None:
+            _NOTE_CACHE.move_to_end((owner, doc_url, revision))
+        return hit
+
+
+def _store_note(owner: str, doc_url: str, revision: int | None, title: str, plain: str):
+    if revision is None:
+        return
+    with _NOTE_CACHE_LOCK:
+        _NOTE_CACHE[(owner, doc_url, revision)] = (title, plain)
+        _NOTE_CACHE.move_to_end((owner, doc_url, revision))
+        while len(_NOTE_CACHE) > _NOTE_CACHE_MAX:
+            _NOTE_CACHE.popitem(last=False)
+
+
+def _file_hits(db, owner, courses, needle):
+    owned = [Asset.owner == owner, Asset.internal_snapshot.is_(False)]
+    if courses:
+        owned.append(Asset.course_id.in_(courses))
+    counts = db.execute(select(documents.c.state, documents.c.revision, func.count()).select_from(Asset)
+        .outerjoin(documents, documents.c.asset_id == Asset.id)
+        .where(*owned, Asset.name.op("~*")(r"\.(md|txt|pdf|docx|pptx?)$"))
+        .group_by(documents.c.state, documents.c.revision)).all()
+    pending = sum(count for state, rev, count in counts if rev != REVISION or state in PENDING)
+    incomplete = sum(count for state, rev, count in counts if rev == REVISION
+                     and state in ("failed", "empty", "partial", "unbound"))
+    # Only transfer matching pages to the application. Spread the first hits
+    # across files so that a large book cannot crowd out an entire course.
+    hits = (select(Asset.id, Asset.name, Asset.course_id, pages.c.page,
+                   func.row_number().over(partition_by=Asset.id, order_by=pages.c.page).label("rank"))
+            .select_from(Asset).join(documents, documents.c.asset_id == Asset.id)
+            .join(pages, pages.c.asset_id == Asset.id)
+            .where(*owned, ready(), func.strpos(pages.c.folded, needle) > 0)
+            .subquery())
+    query = select(hits, pages.c.body, pages.c.ocr).join(pages, (pages.c.asset_id == hits.c.id) & (pages.c.page == hits.c.page)
+        ).where(hits.c.rank <= 3).order_by(hits.c.rank, hits.c.name, hits.c.id).limit(24)
+    matches = []
+    for row in db.execute(query):
+        snippet = find_match(row.body, needle)
+        if snippet:
+            number = row.page if Path(row.name).suffix.lower() in PAGED else None
+            matches.append(dict(title=row.name, snippet=snippet, source=dict(
+                asset_id=row.id, name=row.name, course_id=row.course_id, page=number,
+                **({"ocr": True} if row.ocr else {}))))
+    return matches, pending, incomplete
 
 
 @router.get("")
 def search(user: Principal, db: Db, q: str = Query(min_length=2, max_length=160),
-           course_id: str | None = None):
-    needle = SPACE.sub(" ", q).strip().casefold()
+           course_id: str | None = None, detail: bool = False):
+    needle = normalize(q).casefold()
     if len(needle) < 2:
-        return []
-    assets = select(Asset).where(Asset.owner == user.id, Asset.internal_snapshot.is_(False))
+        return {"matches": [], "pending": 0, "incomplete": 0} if detail else []
+    courses = course_id.split(",")[:80] if course_id else []
+    matches, pending, incomplete = _file_hits(db, user.id, courses, needle)
     bound = db.get(Binding, user.id)
     note_rows = select(notes).where(notes.c.owner == user.id, notes.c.origin == (bound.deeptutor if bound else ""))
-    if course_id:
-        assets = assets.where(Asset.course_id == course_id)
-        note_rows = note_rows.where(notes.c.source["course_id"].as_string() == course_id)
-    matches = []
-    for asset in db.scalars(assets.order_by(Asset.name)):
-        suffix = Path(asset.name).suffix.lower()
-        candidate = Path(os.environ["FILE_ROOT"]) / asset.id
-        try:
-            if suffix not in SEARCHABLE:
-                continue
-            stat = candidate.stat()
-            pages = file_text(str(candidate), (stat.st_mtime_ns, stat.st_size), suffix)
-        except Exception:
-            continue
-        for index, page in enumerate(pages, 1):
-            if snippet := find_match(page, needle):
-                matches.append(dict(title=asset.name, snippet=snippet, source=dict(
-                    asset_id=asset.id, name=asset.name, course_id=asset.course_id, page=index if suffix in {".pdf",".pptx"} else None)))
-                break
-        if len(matches) >= 24:
-            break
+    if courses:
+        note_rows = note_rows.where(notes.c.source["course_id"].as_string().in_(courses))
+    rows = db.execute(note_rows).mappings().all()
+    if rows and bound:
+        revisions: dict[str, int] = {}
+        with httpx.Client(trust_env=False, timeout=8) as shared_client:
+            try:
+                docs = shared_client.get(bound.deeptutor + "/api/documents").raise_for_status().json().get("documents") or []
+                revisions = {d["id"]: int(d["revision"]) for d in docs if "id" in d and d.get("revision") is not None}
+            except httpx.RequestError:
+                # A tutor outage must not trigger a timeout for every note or
+                # keep the already available file matches from the student.
+                incomplete += len(rows)
+                rows = []
+            except httpx.HTTPStatusError as error:
+                if error.response.status_code != 404:
+                    incomplete += len(rows)
+                    rows = []
+            except (KeyError, ValueError, TypeError, AttributeError):
+                revisions = {}
 
-    def note_result(row):
-        try:
-            with httpx.Client(trust_env=False, timeout=6) as client:
-                document = client.get(document_url(row)).raise_for_status().json()
-            if snippet := find_match(document.get("content") or "", needle):
-                return dict(title=document["title"], snippet=snippet, source={**row.source, "note_id":row.id})
-        except (httpx.HTTPError, KeyError, ValueError):
-            return None
-        return None
+            def note_result(row):
+                url = document_url(row)
+                rev = revisions.get(row.document)
+                cached = _cached_note(user.id, url, rev)
+                if cached is not None:
+                    title, plain = cached
+                else:
+                    try:
+                        document = shared_client.get(url).raise_for_status().json()
+                        title = document.get("title") or ""
+                        plain = clean_preview(document.get("content") or "", limit=200_000)
+                        _store_note(user.id, url, document.get("revision", rev), title, plain)
+                    except (httpx.HTTPError, KeyError, ValueError):
+                        return False
+                if snippet := find_match(plain, needle):
+                    return dict(title=title, snippet=snippet, source={**row.source, "note_id": row.id})
+                return None
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        for match in pool.map(note_result, db.execute(note_rows).mappings().all()):
-            if match:
-                matches.append(match)
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                for match in pool.map(note_result, rows):
+                    if match is False:
+                        incomplete += 1
+                    elif match:
+                        matches.append(match)
+    if detail:
+        return {"matches": matches[:40], "pending": pending, "incomplete": incomplete}
     return matches[:40]
 
 
@@ -144,20 +162,40 @@ def local_excerpts(db, owner, asset_ids, query):
         suffix = Path(asset.name).suffix.lower()
         if suffix not in SEARCHABLE:
             continue
-        candidate = Path(os.environ["FILE_ROOT"]) / asset.id
-        try:
-            stat = candidate.stat()
-            pages = file_text(str(candidate), (stat.st_mtime_ns, stat.st_size), suffix)
-        except Exception:
-            continue
-        weighted = []
-        for number, content in enumerate(pages, 1):
-            if not content.strip():
+        wanted = requested_page(query) if suffix in PAGED and len(asset_ids) == 1 else None
+        stmt = select(pages.c.page, pages.c.body).join(documents, pages.c.asset_id == documents.c.asset_id
+              ).join(Asset, Asset.id == documents.c.asset_id).where(
+                Asset.id == asset.id, Asset.owner == owner, Asset.internal_snapshot.is_(False), ready())
+        if wanted:
+            stmt = stmt.where(pages.c.page == wanted)
+        entries = db.execute(stmt.order_by(pages.c.page)).all()
+        # The chat request may immediately follow the upload, before the
+        # worker starts. Never run Office conversion from the search endpoint.
+        if not entries and not wanted and suffix != ".ppt" and asset.size <= 4 * 1024 * 1024:
+            path = Path(os.environ["FILE_ROOT"]) / asset.id
+            try:
+                entries = list(enumerate(extract(path, suffix), 1))
+            except Exception:
                 continue
-            plain = SPACE.sub(" ", content).casefold()
-            points = sum(min(5, len(term)) for term in terms if term in plain)
+        weighted = []
+        # Only a bounded set of terms is relevant to an interactive question.
+        keywords = sorted(terms, key=lambda t: (-len(t), t))[:48]
+        for number, content in entries:
+            if not content:
+                continue
+            plain = normalize(content)
+            lower = plain.casefold()
+            hits = [term for term in keywords if term in lower]
+            points = sum(min(5, len(term)) for term in hits)
             if points or len(asset_ids) == 1:
-                weighted.append((points, number, content))
-        for _, number, content in sorted(weighted, key=lambda p: (-p[0], p[1]))[:3]:
-            matches.append({"title": asset.name, "page": number, "content": content[:2400]})
-    return matches[:6]
+                offset = max(0, lower.find(hits[0]) - 500) if hits else 0
+                weighted.append((points, number, plain[offset:offset + 2400]))
+        for score, number, content in sorted(weighted, key=lambda p: (-p[0], p[1]))[:3]:
+            matches.append((score, {"title": asset.name, "page": number, "content": content}))
+    return [item for _, item in sorted(matches, key=lambda hit: -hit[0])[:6]]
+
+
+def requested_page(query):
+    found = re.findall(r"(?:第\s*([1-9]\d{0,4})\s*[页張张]|(?<!\w)(?:page|p\.)\s*([1-9]\d{0,4})(?!\d))", query, re.I)
+    nums = {int(zh or en) for zh, en in found}
+    return nums.pop() if len(nums) == 1 else None

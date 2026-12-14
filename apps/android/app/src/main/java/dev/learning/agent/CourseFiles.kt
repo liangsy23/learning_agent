@@ -46,7 +46,7 @@ internal fun courseChoices(lessons: List<JSONObject>, files: List<Asset>): List<
     }).distinctBy { it.id }.sortedWith(compareBy<CourseChoice> { it.name }.thenBy { it.term })
 
 private const val NO_COURSE = "unassigned"
-private val supportedPreview = setOf("pdf", "ppt", "pptx", "txt", "md")
+private val supportedPreview = setOf("pdf", "ppt", "pptx", "txt", "md", "jpg", "jpeg", "png", "webp", "gif")
 private val lessonDate = DateTimeFormatter.ofPattern("M月d日 HH:mm", Locale.SIMPLIFIED_CHINESE)
 
 @Composable
@@ -64,6 +64,8 @@ internal fun CourseFiles(
     var pendingCourse by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingLesson by rememberSaveable { mutableStateOf<String?>(null) }
     var assigning by rememberSaveable { mutableStateOf<String?>(null) }
+    var deletingFile by rememberSaveable { mutableStateOf<String?>(null) }
+    var showAttachments by rememberSaveable { mutableStateOf(false) }
     var chooseUpload by rememberSaveable { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
@@ -78,7 +80,8 @@ internal fun CourseFiles(
     val currentCourse = courses.find { it.id == filter }
     val currentLesson = initial.lessonId.takeIf { filter != null && filter == initial.courseId }
     val visible = client.files.filter { asset ->
-        when (filter) {
+        val roleMatch = if (showAttachments) asset.isAttachment() else !asset.isAttachment()
+        roleMatch && when (filter) {
             null -> true
             NO_COURSE -> asset.courseId == null
             else -> asset.courseId == filter
@@ -114,6 +117,10 @@ internal fun CourseFiles(
                     ) { filter = it }
                 }
                 Text("${visible.size} 份资料", fontSize = 12.sp, color = CalmMuted)
+            }
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !showAttachments, onClick = { showAttachments = false }, label = { Text("课件与教材") })
+                FilterChip(selected = showAttachments, onClick = { showAttachments = true }, label = { Text("图片与附件") })
             }
             if (currentLesson != null) {
                 client.timetable.find { it.optString("id") == currentLesson }?.let { row ->
@@ -159,12 +166,12 @@ internal fun CourseFiles(
                 val label = courses.find { it.id == courseId }?.name ?: "未归类"
                 CalmLabel(label)
             }
-            items(files.sortedBy { it.name }, key = { "asset:${it.id}" }) { file ->
+            items(files.sortedWith { a, b -> naturalCompare(a.name, b.name) }, key = { "asset:${it.id}" }) { file ->
                 val kind = file.name.substringAfterLast('.', "").lowercase()
                 var more by remember { mutableStateOf(false) }
                 fun openFile() {
                     if (kind in supportedPreview) {
-                        val source = JSONObject().put("asset_id", file.id).put("page", 1)
+                        val source = JSONObject().put("asset_id", file.id).put("name", file.name).put("page", 1)
                         file.courseId?.let { source.put("course_id", it) }
                         file.lessonId?.let { source.put("lesson_id", it) }
                         openWorkspace(source)
@@ -185,6 +192,11 @@ internal fun CourseFiles(
                         DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                             DropdownMenuItem(text = { Text("保存到手机") }, enabled = !client.filesBusy, onClick = { more = false; download(file) })
                             DropdownMenuItem(text = { Text("更改归属") }, enabled = !client.filesBusy, onClick = { more = false; assigning = file.id })
+                            DropdownMenuItem(
+                                text = { Text("删除资料", color = MaterialTheme.colorScheme.error) },
+                                enabled = !client.filesBusy,
+                                onClick = { more = false; deletingFile = file.id },
+                            )
                         }
                     }
                 }
@@ -205,6 +217,21 @@ internal fun CourseFiles(
                 assigning = null
                 client.assignFile(file.id, assignment)
             })
+    }
+    client.files.find { it.id == deletingFile }?.let { file ->
+        AlertDialog(
+            onDismissRequest = { deletingFile = null },
+            title = { Text("删除这份资料？") },
+            text = { Text(file.name) },
+            confirmButton = {
+                TextButton(enabled = !client.filesBusy, onClick = {
+                    val id = file.id
+                    deletingFile = null
+                    client.deleteFile(id)
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deletingFile = null }) { Text("取消") } },
+        )
     }
 }
 

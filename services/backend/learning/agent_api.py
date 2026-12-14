@@ -5,7 +5,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select, update
 
@@ -156,11 +156,30 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
         if prior.fingerprint != fingerprint:
             raise HTTPException(409, "该提交标识已用于另一条请求")
         return run_view(prior)
-    if body.capability == "chat" and body.engine == "qwenpaw" and (body.config.get("auto_route") is True):
-        from .learning_intent import explicit_capability
-        requested = explicit_capability(body.text)
-        if requested:
-            body = body.model_copy(update={"engine": "deeptutor", "capability": requested})
+    from .study_material import prepare
+    body, material = prepare(db, user.id, key, body)
+    # Pin an unambiguous file and page before interpreting pronouns or a
+    # follow-up action. We never infer a different page over an explicit link.
+    if (not material and body.capability == "chat" and body.config.get("auto_route") is True
+            and not (body.knowledge_ids or body.note_id or body.config.get("study")
+                     or body.config.get("speaking_practice"))
+            and not (body.source and (body.source.asset_id or body.source.recording_id))):
+        from .library_search import requested_page
+        if page := requested_page(body.text):
+            from .agent_knowledge import named_page
+            asset = named_page(db, user.id, body)
+            if asset:
+                body = body.model_copy(update={"source": Source(asset_id=asset.id,
+                    course_id=asset.course_id, page=page), "material_scope": "page"})
+    from .study_chat import route
+    if material.get("material_clarification"):
+        study_fields = material
+    else:
+        body, study_fields = route(db, user.id, key, body)
+        if material and not (study_fields.get("practice") or study_fields.get("study_skill")
+                             or study_fields.get("material_clarification")):
+            raise HTTPException(409, "原来的学习请求已失效，请重新发送。")
+        study_fields.update(material)
     if body.engine == "qwenpaw" and body.capability != "chat":
         raise HTTPException(422, "请选择对应的学习能力")
     if body.knowledge_bases:
@@ -171,7 +190,7 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
     defaults = {"mode": "report", "depth": "standard"} if body.capability == "deep_research" else {"render_mode": "html"} if body.capability == "visualize" else {}
     config = {**defaults, **body.config}
     config.pop("auto_route", None)
-    payload = {"config": config, "language": "zh"}
+    payload = {"config": config, "language": "zh", **study_fields}
     if body.attachment_ids:
         from .chat_attachments import attachment_metadata
         payload["attachments"] = attachment_metadata(db, user.id, body.attachment_ids)
@@ -213,11 +232,24 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
         payload.update(research_topic=topic, research_from=str(body.research_from))
     if not (source and source.course_id) and (course_hint := mentioned_course(db, user.id, body.text)):
         payload["course_hint"] = course_hint
-    if not knowledge_ids and not note_id and not payload.get("attachments") and not body.config.get("speaking_practice"):
+    if not (knowledge_ids or note_id or payload.get("attachments") or body.config.get("speaking_practice")
+            or payload.get("study_action") or payload.get("guide_request") or payload.get("guide_topic")
+            or payload.get("material_clarification")):
         from .agent_knowledge import automatic_index, automatic_sources
-        candidates, clarification = automatic_sources(db, user.id, body.text, source)
+        candidates, clarification, lookup = automatic_sources(db, user.id, body.text, source)
+        if (lookup and candidates and body.engine == "qwenpaw" and body.capability == "chat"
+                and body.config.get("auto_route") is True and not study_fields):
+            from .study_pages import may_lookup
+            if may_lookup(body.text, source, lookup):
+                payload["page_lookup"] = lookup
+        if (payload.get("study_skill") == "lab" and len(candidates) == 1
+                and candidates[0].name.lower().endswith(".csv")):
+            from .chat_attachments import attachment_metadata
+            payload["attachments"] = attachment_metadata(db, user.id, [candidates[0].id])
         indexes = [index_key for asset in candidates if (index_key := automatic_index(db, asset, prioritize=True))]
-        if indexes:
+        # Old .ppt has a page index from its converted preview, even when
+        # DeepTutor cannot accept this format as a native vector collection.
+        if indexes or any(a.name.lower().endswith(".ppt") for a in candidates):
             payload["auto_knowledge_ids"] = indexes
             payload["auto_file_ids"] = [asset.id for asset in candidates]
         if clarification:
@@ -254,12 +286,16 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
         # Authorize local IDs now; expensive import/reading happens in the
         # durable worker, so acknowledgement never waits for the model.
         if source.asset_id:
-            asset_for(db, user.id, source.asset_id)
+            asset = asset_for(db, user.id, source.asset_id)
+            if study_fields and asset.course_id:
+                if source.course_id and str(source.course_id) != asset.course_id:
+                    raise HTTPException(422, "这份资料属于另一门课，请从原资料继续")
+                source = source.model_copy(update={"course_id": UUID(asset.course_id)})
         for key_value, table, label in ((source.course_id, courses, "课程"), (source.recording_id, recordings, "课堂记录")):
             if key_value and not db.scalar(select(table.c.id).where(table.c.id == str(key_value), table.c.owner == user.id)):
                 raise HTTPException(404, label + "不存在")
         payload.update(source=source.model_dump(mode="json"), material_scope=material_scope)
-    if body.capability == "chat" and not source and not body.note_id:
+    if body.capability == "chat" and not source and not body.note_id and not study_fields:
         from .planning_tools import stated_rest_days, store_rest
         from .agent_memory import requests_saved_profile, requests_profile_change, saved_profile
         if requests_profile_change(body.text):
@@ -277,6 +313,25 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
     result = run_view(row)
     db.commit()
     return result
+
+
+@router.get("/runs/{key}/pages/{index}/preview")
+def scan_preview(key: UUID, index: int, user: Principal, db: Db):
+    """The caller only picks from live results belonging to their conversation."""
+    from .library_scan import preview
+    from .study_pages import projections
+    run = owned_run(db, user.id, key)
+    owned_conversation(db, user.id, run.conversation_id)
+    msg = db.execute(select(messages).where(messages.c.conversation_id == run.conversation_id,
+        messages.c.role == "assistant", messages.c.run_id == run.id).order_by(messages.c.ordinal.desc())
+        .limit(1)).mappings().first()
+    cards = projections(db, user.id, [msg], now_ms() // 1000).get(msg.id, []) if msg else []
+    if not (0 <= index < len(cards) and cards[index].get("ocr") and
+            cards[index]["name"].lower().endswith(".pdf")):
+        raise HTTPException(404, "没有可查看的扫描原页。")
+    page = cards[index]
+    db.commit()  # Release the connection before starting the renderer.
+    return Response(preview(page["asset_id"], page["page"]), media_type="image/png")
 
 
 @router.get("/runs")
@@ -342,7 +397,10 @@ async def watch_run(key: UUID, request: Request, user: Principal, db: Db, after:
         cursor = after
         heartbeat = 0
         snapshot = None
+        preview_keys = []
+        shown_pages = []
         while not await request.is_disconnected():
+            reading = None
             with sessions() as current:
                 row = owned_run(current, owner, key)
                 batch = current.execute(select(events).where(events.c.run_id == str(key), events.c.id > cursor)
@@ -350,9 +408,38 @@ async def watch_run(key: UUID, request: Request, user: Principal, db: Db, after:
                 from .agent_files import hidden_snapshot_ids, visible_files
                 hidden = hidden_snapshot_ids(current, owner) if any(e.data.get("files") for e in batch) else set()
                 view = run_view(row)
+                from .study_pages import preview_keys as keys_for, reading_now
+                keys = keys_for(row)
+                if keys != preview_keys or (keys and heartbeat % 25 == 0):
+                    preview_keys = keys
+                    visible = reading_now(current, owner, keys)
+                    if visible != shown_pages:
+                        shown_pages = reading = visible
+            # A derived, cursor-independent event is safe on a reconnect. It
+            # never enters the model transcript or the persisted event stream.
+            if reading is not None:
+                yield json.dumps({"event": "study_start", "data": {"pages": reading}}, ensure_ascii=False) + "\n"
             for event in batch:
                 cursor = event.id
+                if event.kind == "study_start":
+                    continue
+                if row.payload.get("practice"):
+                    # Only the server's terminal projection can carry text.
+                    if event.kind not in ("queued", "status", "terminal", "cancel_requested"):
+                        continue
+                    if event.kind == "terminal":
+                        yield json.dumps({"id": cursor, "event": "terminal", "data": {
+                            k: view[k] for k in ("state", "answer", "error")}}, ensure_ascii=False) + "\n"
+                        continue
+                    phase = event.data.get("phase")
+                    safe = {"phase": phase} if phase in ("submitting", "running", "checking_questions", "reconnecting",
+                        "composing_quiz", "preparing_graph", "preparing_flashcards", "preparing_socratic",
+                        "preparing_layers", "preparing_worked", "preparing_contrast", "preparing_review", "preparing_lab") else {}
+                    yield json.dumps({"id": cursor, "event": event.kind, "data": safe}) + "\n"
+                    continue
                 data = verified_grade_event(event.data, row.payload.get("mastery_answer")) if event.kind in ("product", "tool", "result") else event.data
+                if event.kind == "terminal" and (row.payload.get("study_action") or {}).get("kind") == "locate":
+                    data = {**data, "answer": row.answer}
                 if event.kind == "files":
                     data = visible_files(data, hidden)
                 if event.kind in ("answer", "result"):

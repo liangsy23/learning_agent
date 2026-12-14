@@ -11,7 +11,6 @@ val mathAssets = tasks.register<Sync>("prepareMathAssets") {
     from("../../web/node_modules/katex/LICENSE")
     into(layout.buildDirectory.dir("generated/mathAssets/math"))
 }
-tasks.configureEach { if (name.startsWith("merge") && name.endsWith("Assets")) dependsOn(mathAssets) }
 val reportViewer = tasks.register<Exec>("prepareReportViewer") {
     workingDir("../../web")
     commandLine(providers.environmentVariable("ALAN_NODE").getOrElse("node"), "scripts/build-report.mjs")
@@ -23,7 +22,13 @@ val reportAssets = tasks.register<Sync>("prepareReportAssets") {
     from("../../web/public/report")
     into(layout.buildDirectory.dir("generated/reportAssets/report"))
 }
-tasks.configureEach { if (name.startsWith("merge") && name.endsWith("Assets")) dependsOn(reportAssets) }
+
+// Release lint reads the generated assets directly, before merging the APK.
+tasks.configureEach {
+    if ((name.startsWith("merge") && name.endsWith("Assets")) || name.contains("lint", ignoreCase = true)) {
+        dependsOn(mathAssets, reportAssets)
+    }
+}
 
 android {
     namespace = "dev.learning.agent"
@@ -32,8 +37,8 @@ android {
         applicationId = providers.gradleProperty("alanApplicationId").getOrElse("dev.learning.agent.lan")
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.6.0-dev.7"
+        versionCode = 23
+        versionName = "0.7.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     sourceSets.getByName("main").assets.srcDir("../../../shared")

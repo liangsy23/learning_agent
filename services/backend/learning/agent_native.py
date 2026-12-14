@@ -298,12 +298,19 @@ class QwenPaw:
                 "qwenpaw_client_message_id": run["id"], "alan_turn_id": run["id"],
                 "alan_conversation_id": run["conversation_id"]}, "content": [{"type": "text", "text": prompt}, *run.get("native_images", [])]}],
                 request_context={"source": "alan-interactive", "alan_run_id": run["id"]})
-            if run.get("payload", {}).get("current_profile_requested"):
+            if run.get("payload", {}).get("guide_request"):
+                from .study_execution import GUIDE_TOOLS
+                guide = run["payload"]["guide_request"]
+                tools = (["learning_study_step"] if guide.get("page_choices") or guide.get("answer_ref")
+                         else list(GUIDE_TOOLS))
+                body["request_context"].update(subagent_allowed_tools=tools, subagent_skills=[])
+            elif run.get("payload", {}).get("current_profile_requested"):
                 # The authoritative profile already accompanies the turn. Keep
                 # old ReMe summaries and workspace copies out of current preferences.
                 profile_tools = [
                     "learning_plan", "learning_lessons", "learning_lesson_evidence", "learning_questions",
                     "learning_material_page", "learning_notes", "learning_create_note", "learning_edit_note",
+                    "learning_assign_note", "learning_delete_note",
                     "learning_annotate_page", "learning_set_reminder", "learning_reschedule", "learning_rest",
                     "learning_report"]
                 if re.search(r"导出|保存为|写入文件|生成文件|生成.{0,12}文档",run.get("text","")):
@@ -405,6 +412,7 @@ class DeepTutor:
 
     async def stream(self, run, prompt, recover):
         origin = self.ref["origin"]
+        private_quiz = bool(run.get("payload", {}).get("practice"))
         url = ("wss://" + origin[8:] if origin.startswith("https://") else "ws://" + origin[7:]).rstrip("/") + "/ws"
         async with connect(url, open_timeout=20, max_size=16 * 1024 * 1024, proxy=None) as socket:
             self.socket = socket
@@ -435,7 +443,7 @@ class DeepTutor:
                                    reading_material_id=None, reading_material_revision=None, reading_viewport=None)
                 if "tools" in payload:
                     command["tools"] = payload["tools"]
-                if self.ref.get("session_id"):
+                if self.ref.get("session_id") and not private_quiz:
                     command["session_id"] = self.ref["session_id"]
             await socket.send(json.dumps(command, ensure_ascii=False))
             rejection_deadline = asyncio.get_running_loop().time() + 20
@@ -458,6 +466,16 @@ class DeepTutor:
                     yield {"kind": "admitted", "data": {"session_id": event["session_id"], "turn_id": event["turn_id"]}}
                 seq = event.get("seq") or None
                 kind, data = None, {}
+                if private_quiz and event.get("type") not in ("done", "command_ack"):
+                    # The native content and tool traces can include the full
+                    # key before a summary is available. Never accumulate them.
+                    from .practice import candidate
+                    batch = candidate(event)
+                    if batch:
+                        yield {"kind": "study_candidate", "data": batch, "seq": seq}
+                    elif event.get("type") == "wait_for_input":
+                        raise NativeRejected("出题条件还不完整，请补充想练习的知识点")
+                    continue
                 if event.get("type") == "content" and isinstance(event.get("content"), str):
                     answer += event["content"]
                     kind, data = "answer", {"text": answer}

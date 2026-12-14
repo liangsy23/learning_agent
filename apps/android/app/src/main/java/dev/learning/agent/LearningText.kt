@@ -131,18 +131,23 @@ private fun textBlocks(text: String): List<TextBlock> = buildList {
 }
 
 @Composable
-internal fun LearningText(text: String, modifier: Modifier = Modifier) {
+internal fun LearningText(text: String, modifier: Modifier = Modifier, streaming: Boolean = false) {
     val blocks = remember(text) { textBlocks(text) }
+    val bodyStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 28.sp)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (block in blocks) {
             when (block.kind) {
                 TextBlockKind.HEADING ->
                     Text(inlineText(block.content), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 TextBlockKind.LIST ->
-                    if (inline.containsMatchIn(block.content) && (block.content.contains('$') || block.content.contains("\\("))) FormulaView(block.content, inline = true, modifier = Modifier.padding(start = 5.dp))
-                    else Text(inlineText(block.content), modifier = Modifier.padding(start = 5.dp), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 28.sp))
-                TextBlockKind.FORMULA -> FormulaView(block.content)
-                TextBlockKind.TABLE -> LearningTable(block.content, ::inlineText)
+                    if (!streaming && inline.containsMatchIn(block.content) && (block.content.contains('$') || block.content.contains("\\("))) FormulaView(block.content, inline = true, modifier = Modifier.padding(start = 5.dp))
+                    else Text(inlineText(block.content), modifier = Modifier.padding(start = 5.dp), style = bodyStyle)
+                TextBlockKind.FORMULA -> if (streaming) {
+                    Text(formulaText(block.content), style = bodyStyle)
+                } else FormulaView(block.content)
+                TextBlockKind.TABLE -> if (streaming) {
+                    Text(inlineText(block.content), style = bodyStyle)
+                } else LearningTable(block.content, ::inlineText)
                 TextBlockKind.CODE -> Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.surfaceVariant,
@@ -156,8 +161,8 @@ internal fun LearningText(text: String, modifier: Modifier = Modifier) {
                     )
                 }
                 TextBlockKind.PARAGRAPH ->
-                    if (inline.containsMatchIn(block.content) && (block.content.contains('$') || block.content.contains("\\("))) FormulaView(block.content, inline = true)
-                    else Text(inlineText(block.content), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 28.sp))
+                    if (!streaming && inline.containsMatchIn(block.content) && (block.content.contains('$') || block.content.contains("\\("))) FormulaView(block.content, inline = true)
+                    else Text(inlineText(block.content), style = bodyStyle)
             }
         }
     }

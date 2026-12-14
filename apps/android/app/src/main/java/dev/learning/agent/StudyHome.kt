@@ -1,0 +1,239 @@
+package dev.learning.agent
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import androidx.core.graphics.PathParser
+import org.json.JSONObject
+import java.text.Normalizer
+import java.time.*
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.delay
+
+private fun String.ink() = Color(android.graphics.Color.parseColor(this))
+private fun String.vector() = PathParser.createPathFromPathData(this)!!.asComposePath()
+private fun org.json.JSONArray.strings() = List(length()){getString(it)}
+private data class ThemeRule(val id:String,val palette:Int,val words:List<String>)
+private data class Cover(val bg:Color,val ink:Color,val art:Path)
+private class StudyUI(val json:JSONObject) {
+    val subjects=json.getJSONArray("subjects").objects().map {
+        ThemeRule(it.getString("id"),it.getInt("palette"),it.getJSONArray("words").strings())
+    }
+    val fallback=json.getJSONArray("fallback").strings()
+    val shapes=json.getJSONObject("shapes").let { obj -> obj.keys().asSequence().associateWith { obj.getString(it).vector() } }
+    val colors=json.getJSONArray("colors")
+    fun match(name:String):Cover {
+        val title=Normalizer.normalize(name,Normalizer.Form.NFKC).lowercase(Locale.ROOT)
+        val normalized=title.replace(Regex("[^\\p{L}\\p{N}+]"),"")
+        val english=" "+title.replace(Regex("[^a-z+]+")," ")+" "
+        val hash=normalized.hashCode().toLong() and 0xffffffffL
+        var best=0
+        var art=fallback[(hash%fallback.size).toInt()]
+        var palette=((hash/fallback.size)%colors.length()).toInt()
+        for (subject in subjects) for(word in subject.words){
+            val latin=word.first() in 'a'..'z'
+            val score=if(latin)word.count{it==' '}+3 else word.length
+            if(score>best && (if(latin)english.contains(" $word ") else normalized.contains(word))){
+                best=score;art=subject.id;palette=subject.palette
+            }
+        }
+        val pair=colors.getJSONArray(palette)
+        return Cover(pair.getString(0).ink(),pair.getString(1).ink(),shapes.getValue(art))
+    }
+    val actions=json.getJSONArray("actions").objects()
+    fun suggestion(text:String,skill:String):JSONObject? {
+        if(listOf("暂时无法","请求失败","请重试","已取消","已停止","操作失败").any{text.contains(it)})return null
+        if(skill.isNotBlank())return actions.firstOrNull{it.getJSONArray("after").strings().contains(skill)}
+        return actions.firstOrNull { item -> item.getJSONArray("words").strings().any { text.contains(it) } }
+    }
+}
+
+@Composable internal fun StudyDrawer(left:Boolean,close:()->Unit,content:@Composable ()->Unit){
+    Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)){
+        val progress=remember{Animatable(1f)}
+        val side=if(left)-1 else 1
+        LaunchedEffect(Unit){progress.animateTo(0f,androidx.compose.animation.core.tween(190))}
+        Box(Modifier.fillMaxSize()){
+            Box(Modifier.matchParentSize().pointerInput(Unit){detectTapGestures{close()}})
+            Surface(Modifier.align(if(left)Alignment.CenterStart else Alignment.CenterEnd)
+                .fillMaxHeight().fillMaxWidth(.88f).graphicsLayer{translationX=side*size.width*progress.value}
+                .pointerInput(left){
+                    var distance=0f
+                    detectHorizontalDragGestures(onDragStart={distance=0f},onDragEnd={if(distance*side>size.width*.18f)close()}){_,d->distance+=d}
+                },color=Color.White){
+                Column(Modifier.systemBarsPadding()){
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=if(left)Arrangement.End else Arrangement.Start){
+                        CalmIcon("close","关闭",close)
+                    }
+                    Box(Modifier.weight(1f)){content()}
+                }
+            }
+        }
+    }
+}
+private object StudyAssets {
+    @Volatile var data:StudyUI?=null
+}
+@Composable private fun studyUI():StudyUI {
+    val assets=LocalContext.current.assets
+    return remember { StudyAssets.data ?: StudyUI(JSONObject(assets.open("study-ui.json").bufferedReader().use { it.readText() })).also { StudyAssets.data=it } }
+}
+private data class Layer(val path:Path,val fill:Color?,val stroke:Color?)
+@Composable private fun SceneIcon(scene:JSONObject) {
+    val layers=remember(scene){scene.getJSONArray("layers").objects().map {
+        Layer(it.getString("d").vector(),it.optionalText("fill")?.ink(),it.optionalText("stroke")?.ink())
+    }}
+    Canvas(Modifier.size(44.dp)){
+        scale(size.width/64f,pivot=androidx.compose.ui.geometry.Offset.Zero) {
+            for(layer in layers){
+                layer.fill?.let{drawPath(layer.path,it)}
+                layer.stroke?.let{drawPath(layer.path,it,style=Stroke(2f,cap=StrokeCap.Round,join=StrokeJoin.Round))}
+            }
+        }
+    }
+}
+
+@Composable internal fun StudyStatus(client:Client,zone:ZoneId,calendar:()->Unit,choose:(String)->Unit,read:(JSONObject)->Unit){
+    val now by produceState(initialValue=Instant.now().epochSecond){while(true){value=Instant.now().epochSecond;delay(10000)}}
+    fun date(at:Long)=Instant.ofEpochSecond(at).atZone(zone)
+    fun fmt(at:Long,pattern:String)=date(at).format(DateTimeFormatter.ofPattern(pattern,Locale.CHINA))
+    val today=date(now).toLocalDate()
+    val valid=remember(client.timetable){client.timetable.filter{!it.optBoolean("cancelled")&&it.optLong("ends")>it.optLong("starts")}.sortedBy{it.optLong("starts")}}
+    val l=valid.firstOrNull{it.optLong("ends")>now}
+    val past=valid.any{it.optLong("ends")<=now&&date(it.optLong("starts")).toLocalDate()==today}
+    val start=l?.optLong("starts")?:0L
+    val live=l!=null&&start<=now
+    val day=date(start).toLocalDate()
+    val left=(start-now+59)/60
+    val remaining=(if(left>=60)"${left/60} 小时 " else "")+(if(left%60!=0L)"${left%60} 分钟" else "")
+    val (key,label,detail)=when{
+        valid.isEmpty()&&client.timetableNotice.isNotBlank()->Triple("clear","课表暂时不可用","请检查网络后重试")
+        valid.isEmpty()&&client.timetableBusy->Triple("clear","正在同步课表","请稍候")
+        valid.isEmpty()->Triple("clear","还没有课表","导入课表，查看上课时间")
+        live->Triple("openBook","正在上课","距离下课还有 ${(l!!.optLong("ends")-now+59)/60} 分钟")
+        day==today&&past->Triple("cup","课间休息","下一节课还有 $remaining")
+        day==today->Triple("alarm",if(left<=30)"快上课了" else "今天有课","还有 $remaining")
+        past->Triple("night","今天的课都结束了","今晚可以自由安排啦")
+        else->Triple("clear","今天没有课","享受自己的时间")
+    }
+    val scene=studyUI().json.getJSONObject("scenes").getJSONObject(key)
+    Column(Modifier.fillMaxWidth()){
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scene.getString("color").ink()).clickable(onClick=calendar)
+            .heightIn(min=92.dp).padding(12.dp),horizontalArrangement=Arrangement.spacedBy(9.dp),verticalAlignment=Alignment.CenterVertically){
+            SceneIcon(scene)
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                Text(label,fontWeight=FontWeight.SemiBold,fontSize=16.sp)
+                Text(detail,color=CalmMuted,fontSize=13.sp)
+            }
+            Column(horizontalAlignment=Alignment.End){
+                Text(fmt(now,"HH:mm"),fontSize=21.sp,fontWeight=FontWeight.Light,color=Color(0xff485265))
+                Text(fmt(now,"EEE"),fontSize=13.sp,color=CalmMuted)
+            }
+        }
+        if(l!=null){
+            Row(Modifier.fillMaxWidth().padding(top=17.dp),horizontalArrangement=Arrangement.SpaceBetween){
+                Text(if(live)"本节课" else "下一节课",fontSize=13.sp,color=CalmMuted)
+                Text(when(day){today->"今天";today.plusDays(1)->"明天 · "+fmt(start,"EEE");else->fmt(start,"M月d日 EEE")},fontSize=13.sp,color=CalmMuted)
+            }
+            Row(Modifier.fillMaxWidth().clickable{choose(l.optString("course_id"))}.padding(vertical=9.dp),horizontalArrangement=Arrangement.spacedBy(17.dp),verticalAlignment=Alignment.CenterVertically){
+                Column(horizontalAlignment=Alignment.CenterHorizontally){
+                    Text(fmt(start,"HH:mm"),fontSize=26.sp,fontWeight=FontWeight.Medium)
+                    if(live)Text(fmt(l.optLong("ends"),"HH:mm"),fontSize=13.sp,color=CalmMuted)
+                }
+                Column{
+                    Text(l.optString("course"),fontSize=16.sp,fontWeight=FontWeight.SemiBold)
+                    l.optionalText("location")?.let{Row(verticalAlignment=Alignment.CenterVertically){CalmGlyph("pin",Modifier.size(15.dp)); Text(" "+it,fontSize=13.sp,color=CalmMuted)}}
+                }
+            }
+            if(live)client.files.firstOrNull{!it.isAttachment()&&(it.id==l.optionalText("material_id")||it.lessonId==l.optionalText("id")&&it.lessonId!=null)}?.let{a->
+                OutlinedButton(onClick={read(a.studySource())},shape=RoundedCornerShape(10.dp)){CalmGlyph("file",Modifier.size(17.dp));Text(" 打开课件")}
+            }
+        }
+    }
+}
+
+internal fun Asset.studySource()=JSONObject().put("asset_id",id).put("name",name).put("course_id",courseId).put("course",course).put("page",1)
+
+@Composable internal fun ReadingThumbnail(name:String){
+    val ui=studyUI()
+    val cover=remember(name){ui.match(name)}
+    Canvas(Modifier.fillMaxSize().padding(4.dp)){
+        scale(size.width/100f,size.height/120f,pivot=androidx.compose.ui.geometry.Offset.Zero){
+            drawLine(cover.ink,androidx.compose.ui.geometry.Offset(4f,8f),androidx.compose.ui.geometry.Offset(46f,8f),5f)
+            translate(0f,21f){drawPath(cover.art,cover.ink,style=Stroke(1.5f))}
+            for(y in listOf(103f,111f))drawLine(cover.ink.copy(alpha=.55f),androidx.compose.ui.geometry.Offset(4f,y),androidx.compose.ui.geometry.Offset(90f,y),2f)
+        }
+    }
+}
+
+@Composable internal fun ShelfCourse(name:String,index:Int,layout:Int,caption:String,captionIcon:String,choose:()->Unit,open:()->Unit){
+    val ui=studyUI()
+    val cover=remember(name){ui.match(name)}
+    Column {
+        if(layout==0){
+            Box(Modifier.fillMaxWidth().height(108.dp).clip(RoundedCornerShape(11.dp)).background(cover.bg).clickable(onClick=choose)){
+                Canvas(Modifier.align(Alignment.BottomEnd).fillMaxWidth(.48f).aspectRatio(100f/70f).heightIn(max=50.dp)){
+                    scale(minOf(size.width/100f,size.height/70f),pivot=androidx.compose.ui.geometry.Offset.Zero){
+                        drawPath(cover.art,cover.ink.copy(alpha=.83f),style=Stroke(1f))
+                    }
+                }
+                Text(name,Modifier.padding(11.dp,17.dp),fontSize=14.sp,lineHeight=20.sp,fontWeight=FontWeight.SemiBold,color=cover.ink,maxLines=2,overflow=TextOverflow.Ellipsis)
+                Text((index+1).toString().padStart(2,'0'),Modifier.align(Alignment.BottomStart).padding(11.dp),fontSize=12.sp,color=cover.ink)
+            }
+        }else{
+            HorizontalDivider(color=Color(0xffe6e8ec))
+            Text(name,Modifier.fillMaxWidth().clickable(onClick=choose).padding(top=12.dp),fontSize=16.sp,fontWeight=FontWeight.SemiBold)
+        }
+        if(caption.isNotBlank())Row(Modifier.fillMaxWidth().clickable(onClick=open).padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+            CompositionLocalProvider(LocalContentColor provides CalmMuted){
+                CalmGlyph(captionIcon,Modifier.size(14.dp));Spacer(Modifier.width(4.dp));Text(caption,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable internal fun AnswerActions(client:Client,text:String,source:JSONObject?,suggest:Boolean,save:(JSONObject)->Unit,skill:String="",follow:(String)->Unit){
+    val ui=studyUI()
+    val action=remember(text,suggest,skill){if(suggest)ui.suggestion(text,skill) else null}
+    val clipboard=androidx.compose.ui.platform.LocalClipboardManager.current
+    val context=LocalContext.current
+    Row(verticalAlignment=Alignment.CenterVertically){
+        CompositionLocalProvider(LocalContentColor provides CalmMuted){
+            CalmIcon("copy","复制"){clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))}
+            CalmIcon("edit","存入笔记"){
+                val target=JSONObject().put("note_id","new").put("draft_title","学习笔记").put("draft_content",text.take(64000))
+                source?.optionalText("course_id")?.let{target.put("course_id",it)}
+                save(target)
+            }
+            Text("“",Modifier.clickable{
+                val quote="> "+text.take(600).replace("\n","\n> ")+(if(text.length>600)"…" else "")+"\n\n"
+                if(client.chatDraft.length+quote.length<=16000)client.chatDraft=quote+client.chatDraft
+                else android.widget.Toast.makeText(context,"草稿过长，请缩短后再引用",android.widget.Toast.LENGTH_SHORT).show()
+            }.size(44.dp).wrapContentSize().semantics{contentDescription="引用"}.padding(top=7.dp),fontWeight=FontWeight.Bold,fontSize=28.sp)
+            if(action!=null)TextButton(onClick={follow(action.getString("prompt")+"\n\n引用的讲解片段：\n"+text.take(900))},enabled=client.canAskStudy,colors=ButtonDefaults.textButtonColors(contentColor=CalmMuted)){
+                CalmGlyph(if(action.getString("label")=="试一道题") "check" else "book",Modifier.size(17.dp));Spacer(Modifier.width(5.dp));Text(action.getString("label"),fontSize=13.sp)
+            }
+        }
+    }
+}
