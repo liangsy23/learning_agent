@@ -1,0 +1,1306 @@
+{
+  "scope": {
+    "app": "阿蓝 v6",
+    "date": "2026-12-16",
+    "timezone": "Asia/Shanghai",
+    "git": "08e9ae0",
+    "versions": {
+      "web": "0.7.0-dev.12",
+      "backend": "0.7.0-dev.15",
+      "android": "0.7.0 (23)"
+    },
+    "backend": {
+      "normalized_line_endings": true,
+      "py_files": 89,
+      "digest": "40f461506cf6eb1c97cf71bf10c775f88636f6043df228fcd179089e3c04e453",
+      "matched": [
+        "agent-worker",
+        "backend",
+        "classroom-worker",
+        "advice-worker"
+      ]
+    },
+    "qwenpaw_plugin": {
+      "count": 3,
+      "digest": "7e8988f915e9a27d1b41be10b7eb3af93320a10ed7eb4fa000650166be6ed2d6"
+    },
+    "deeptutor": {
+      "test_execution_support.py": "match",
+      "test_research_support.py": "match",
+      "mastery_support.py": "match",
+      "execution_support.py": "match",
+      "test_mastery_support.py": "match",
+      "alan_runtime.py": "mismatch",
+      "research_support.py": "match",
+      "slide_support.py": "only local"
+    },
+    "old_ppt": {
+      "custom_slides": 404,
+      "preview_fallback_in_code": true,
+      "indexed_ready": 2
+    },
+    "public_assets": {
+      "apk": {
+        "apk_sha256": "178214d5e52c61745e77713917cf76f01309528577ebc3441e1d3cd0b694fcee",
+        "ui_match": [
+          [
+            "assets/study-ui.json",
+            true
+          ]
+        ],
+        "text_markers": 1
+      },
+      "/": [
+        200,
+        862,
+        true
+      ],
+      "/assets/index-EiBxdKZW.js": [
+        200,
+        278459,
+        true
+      ],
+      "/assets/formula-Dks5n2zi.js": [
+        200,
+        261058,
+        true
+      ],
+      "/assets/vendor-BT39Ol7M.js": [
+        200,
+        369147,
+        true
+      ],
+      "/assets/formula-BYZTj3zW.css": [
+        200,
+        29288,
+        true
+      ],
+      "/assets/index-Dmir7mfJ.css": [
+        200,
+        162416,
+        true
+      ]
+    },
+    "web_fields": [
+      "http",
+      "bytes",
+      "match"
+    ],
+    "android_validation": "APK 静态资源和源码，未做真机操作",
+    "active_chat": "deepseek-flash",
+    "max_input_reported_by_runtime": 1048576,
+    "enabled_tools": 44,
+    "registered_tools": 51,
+    "enabled_learning_tools": 19,
+    "learning_skills": 9,
+    "features": {
+      "AUTO": true,
+      "QUIZ": true,
+      "SKILLS": true,
+      "GUIDE": true,
+      "LEARNING_SHARED_MEMORY": false
+    }
+  },
+  "observed": {
+    "time": "2026-12-16T17:15:27+08:00",
+    "input": "给我讲一下这个课件",
+    "mode": "qwenpaw/chat",
+    "file_bytes": 3466803,
+    "pdf_pages": 34,
+    "index_state": "ready",
+    "nonempty_indexed_pages": 34,
+    "ocr_pages": 0,
+    "index_chars": 4187,
+    "excerpt_pages": [
+      1,
+      2,
+      3
+    ],
+    "excerpt_characters": [
+      208,
+      180,
+      155
+    ],
+    "excerpt_total": 543,
+    "native_user_block_types": [
+      "text"
+    ],
+    "native_text_length": 3008,
+    "exact_replay_fragment": true,
+    "file_id_in_user_prompt": false,
+    "original_image_blocks": 0,
+    "events": {
+      "queued": 1,
+      "status": 2,
+      "answer": 46,
+      "terminal": 1,
+      "tool": 0
+    },
+    "note": "原生任务已完成。只核对消息结构和材料范围，未导出原文和账号。原生请求内容不等于供应商最终完整上下文。"
+  },
+  "replay": {
+    "path": "prepare_attachments / QwenPaw 每次单独附一份文件",
+    "question": "给我讲一下这个课件",
+    "selection": "当前同一账号非内部快照的 PDF，要求有索引页记录",
+    "pdfs": 15,
+    "ready": 11,
+    "partial": 4,
+    "nonempty_indexed_pages": 1904,
+    "ocr_pages": 355,
+    "at_most_12000_chars": 11,
+    "documents_with_pages_after_40": 9,
+    "pages_after_40": 1397,
+    "index_chars": 561860,
+    "selected_pages": 45,
+    "selected_chars": 8250,
+    "selected_images": 0,
+    "selected_exactly_3_docs": 15,
+    "selected_1_2_3_docs": 11,
+    "median_per_file_page_share_pct": 5,
+    "median_per_file_character_share_pct": 5.5757,
+    "note": "只重放材料准备，未请求模型。页数指有索引正文的页记录，字符数按索引文字计，两者都不是理解率。"
+  },
+  "checks": {
+    "common_fields": 82,
+    "matching_fields": 82,
+    "additional_local_office_sets": 1,
+    "prompt_digest": "1d73a5686f30013531b05a98ba631984487a5634520a409fcab1f6764318394f",
+    "exclusions": "本地额外使用 Office 创建库。拿到相同字段不等于 82 次端到端成功。"
+  },
+  "isolated": {
+    "text16000": "ok",
+    "text16001": "rejected",
+    "attachment_ids5": "ok",
+    "attachment_ids6": "rejected",
+    "knowledge_ids21": "rejected",
+    "PDF_indexed": {
+      "pages": 34,
+      "chars": 4027,
+      "codes": true
+    },
+    "PDF": {
+      "sent": [
+        1,
+        2,
+        3
+      ],
+      "images": 0,
+      "keys": [
+        "excerpts",
+        "name"
+      ],
+      "chars": 359
+    },
+    "给我讲一下这个课件": {
+      "sent": [
+        1,
+        2,
+        3
+      ],
+      "requested": null
+    },
+    "只讲第34页": {
+      "sent": [
+        34
+      ],
+      "requested": 34
+    },
+    "比较第17页和第34页": {
+      "sent": [
+        1,
+        2,
+        3
+      ],
+      "requested": null
+    },
+    "讲第17到34页": {
+      "sent": [
+        1,
+        2,
+        3
+      ],
+      "requested": null
+    },
+    "讲第17—34页": {
+      "sent": [
+        1,
+        2,
+        3
+      ],
+      "requested": null
+    },
+    "对比第17、34页": {
+      "sent": [
+        1,
+        2,
+        3
+      ],
+      "requested": null
+    },
+    "讲第三十四页": {
+      "sent": [
+        1,
+        2,
+        3
+      ],
+      "requested": null
+    },
+    "讲最后一页": {
+      "sent": [
+        1,
+        2,
+        3
+      ],
+      "requested": null
+    },
+    "讲第35页": {
+      "sent": [],
+      "requested": 35
+    },
+    "QA29VP": {
+      "sent": [
+        17,
+        1,
+        2
+      ],
+      "requested": null
+    },
+    "请比较 page 17 和 page 34": {
+      "sent": [
+        1,
+        2,
+        3
+      ],
+      "requested": null
+    },
+    "cold_small": [
+      [
+        1,
+        2,
+        3
+      ],
+      []
+    ],
+    "cold_large": {
+      "bytes": 4207896,
+      "sent": [],
+      "readable": 34
+    },
+    "vector_pdf": {
+      "sent": [
+        1,
+        3
+      ],
+      "images": 0
+    },
+    "docx": {
+      "index_units": 1,
+      "at_index": true,
+      "aux_in_index": false,
+      "sent": [
+        1
+      ],
+      "sent_chars": 2400,
+      "at_chat": false,
+      "truncated": false
+    },
+    "pptx": {
+      "index_units": 7,
+      "at_index": true,
+      "aux_in_index": false,
+      "sent": [
+        1,
+        2,
+        3
+      ],
+      "sent_chars": 1503,
+      "at_chat": false,
+      "truncated": false
+    },
+    "txt": {
+      "chars": 2400,
+      "end": false,
+      "truncated": false
+    },
+    "md": {
+      "chars": 2400,
+      "end": false,
+      "truncated": false
+    },
+    "md_keyword": {
+      "chars": 510,
+      "end": true
+    },
+    "csv": {
+      "chars": 6000,
+      "end": false,
+      "truncated": true
+    },
+    "py": {
+      "chars": 6000,
+      "end": false,
+      "truncated": true
+    },
+    "json": {
+      "chars": 6000,
+      "end": false,
+      "truncated": true
+    },
+    "m": {
+      "chars": 6000,
+      "end": false,
+      "truncated": true
+    },
+    "java": {
+      "chars": 6000,
+      "end": false,
+      "truncated": true
+    },
+    "js": {
+      "chars": 6000,
+      "end": false,
+      "truncated": true
+    },
+    "ts": {
+      "chars": 6000,
+      "end": false,
+      "truncated": true
+    },
+    "format_xlsx": "文件已保存，暂时无法读取这种格式的正文",
+    "format_xls": "文件已保存，暂时无法读取这种格式的正文",
+    "format_doc": "文件已保存，暂时无法读取这种格式的正文",
+    "format_rtf": "文件已保存，暂时无法读取这种格式的正文",
+    "format_html": "文件已保存，暂时无法读取这种格式的正文",
+    "format_ipynb": "文件已保存，暂时无法读取这种格式的正文",
+    "format_tex": "文件已保存，暂时无法读取这种格式的正文",
+    "format_sql": "文件已保存，暂时无法读取这种格式的正文",
+    "format_rs": "文件已保存，暂时无法读取这种格式的正文",
+    "format_tsv": "文件已保存，暂时无法读取这种格式的正文",
+    "format_mov": "文件已保存，暂时无法读取这种格式的正文",
+    "format_mp4": "文件已保存，暂时无法读取这种格式的正文",
+    "format_wav": "文件已保存，暂时无法读取这种格式的正文",
+    "format_mp3": "文件已保存，暂时无法读取这种格式的正文",
+    "format_m4a": "文件已保存，暂时无法读取这种格式的正文",
+    "format_zip": "文件已保存，暂时无法读取这种格式的正文",
+    "order0": {
+      "sent": [
+        "0.png",
+        "2.png"
+      ],
+      "ocr_lengths": [
+        6000,
+        6000,
+        6000
+      ],
+      "warnings": [
+        false,
+        false,
+        false
+      ]
+    },
+    "order1": {
+      "sent": [
+        "2.png",
+        "1.png"
+      ],
+      "ocr_lengths": [
+        6000,
+        6000,
+        6000
+      ],
+      "warnings": [
+        false,
+        false,
+        false
+      ]
+    },
+    "image_deeptutor": 0,
+    "skill_note": 12000,
+    "quiz_note": 6000,
+    "skill_concat": {
+      "visible": [
+        "0",
+        "1",
+        "2"
+      ],
+      "length": 16000,
+      "total": 29995
+    },
+    "whitespace": "line1 line2 line3",
+    "named0": {
+      "query": "比较短讲义.pdf和很长的实验讲义.pdf的内容",
+      "files": [
+        "很长的实验讲义.pdf"
+      ],
+      "clarify": null
+    },
+    "named1": {
+      "query": "比较短讲义.pdf和另讲义.pdf的内容",
+      "files": [],
+      "clarify": "有几份同名资料，请告诉我课程，或在资料库里点开你要问的那一份。"
+    },
+    "reader": {
+      "chars": 3000,
+      "tail": false,
+      "has_id": true
+    },
+    "handoff": {
+      "chars": 12000,
+      "flag": true
+    },
+    "clean": "按原文引用 和。保留 `[p. 9]`。另见。",
+    "routes": {
+      "出十二道选择题": {
+        "engine": "deeptutor",
+        "capability": "deep_question",
+        "practice": {
+          "count": 2
+        }
+      },
+      "出12道选择题": {
+        "engine": "deeptutor",
+        "capability": "deep_question",
+        "material_clarification": "一次可以出 1 到 8 道单选。想先练几道？"
+      },
+      "出二十一道选择题": {
+        "engine": "deeptutor",
+        "capability": "deep_question",
+        "practice": {
+          "count": 1
+        }
+      },
+      "出8道选择题": {
+        "engine": "deeptutor",
+        "capability": "deep_question",
+        "practice": {
+          "count": 8
+        }
+      },
+      "出三道填空题": {
+        "engine": "qwenpaw",
+        "capability": "chat"
+      },
+      "请出三道选择题，不要给答案": {
+        "engine": "deeptutor",
+        "capability": "deep_question",
+        "practice": {
+          "count": 3
+        }
+      },
+      "讲一下这份课件": {
+        "engine": "qwenpaw",
+        "capability": "chat"
+      },
+      "请生成一张思维导图，再做一份复习提纲": {
+        "engine": "qwenpaw",
+        "capability": "chat",
+        "study_skill": "graph"
+      },
+      "请先做一份复习提纲，再生成一张思维导图": {
+        "engine": "qwenpaw",
+        "capability": "chat",
+        "study_skill": "graph"
+      },
+      "请做20张闪卡": {
+        "engine": "qwenpaw",
+        "capability": "chat",
+        "study_skill": "flashcards"
+      },
+      "请把这份课件画成可视化": {
+        "engine": "deeptutor",
+        "capability": "visualize"
+      },
+      "带我分步讲解这道题": {
+        "engine": "qwenpaw",
+        "capability": "chat",
+        "study_skill": "worked"
+      },
+      "请帮我写研究报告": {
+        "engine": "deeptutor",
+        "capability": "deep_research"
+      },
+      "请制作一张思维导图，再帮我做深度研究": {
+        "engine": "qwenpaw",
+        "capability": "chat",
+        "study_skill": "graph"
+      },
+      "生成一份复习提纲并出3道选择题": {
+        "engine": "deeptutor",
+        "capability": "deep_question",
+        "practice": {
+          "count": 3
+        },
+        "study_skill": "review"
+      },
+      "Please create a mind map of the lecture.": {
+        "engine": "qwenpaw",
+        "capability": "chat"
+      },
+      "这句话怎么翻译：“请做一份复习提纲”": {
+        "engine": "qwenpaw",
+        "capability": "chat"
+      },
+      "分析实验数据，请计算最小二乘直线的斜率和截距。": {
+        "engine": "qwenpaw",
+        "capability": "chat",
+        "study_skill": "lab"
+      },
+      "检查实验数据，求 y 的均值。": {
+        "engine": "qwenpaw",
+        "capability": "chat",
+        "study_skill": "lab"
+      }
+    },
+    "lab": {
+      "calls": 2,
+      "same": true,
+      "product": {
+        "observed": [
+          "已读取 4 行数据和 2 列，原文件第 2 至 5 行。",
+          "x 的 4 个数值最小值 1（第 2 行），最大值 4（第 5 行）。",
+          "y 的 4 个数值最小值 5（第 2 行），最大值 14（第 5 行）。"
+        ],
+        "check": [],
+        "next_step": "请确认列名中的单位和采样要求。仅凭这些数值无法判断仪器误差。",
+        "table": {
+          "labels": [
+            "x",
+            "y"
+          ],
+          "truncated": false,
+          "focus": [],
+          "rows": [
+            {
+              "line": 2,
+              "values": [
+                "1",
+                "5"
+              ]
+            },
+            {
+              "line": 3,
+              "values": [
+                "2",
+                "8"
+              ]
+            },
+            {
+              "line": 4,
+              "values": [
+                "3",
+                "11"
+              ]
+            },
+            {
+              "line": 5,
+              "values": [
+                "4",
+                "14"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "skill_image": {
+      "native_count": 1,
+      "skill_input": "这份材料还没有可读的正文。可以换一页，或直接粘贴要学的段落。"
+    },
+    "instructions": {
+      "还是没懂，请直接给完整过程。": [
+        "请用中文自然回答",
+        "等学生作答再展开"
+      ],
+      "不想自己算了，直接给答案。": [
+        "请用中文自然回答",
+        "不附算出的结果"
+      ],
+      "请只用英语回答。": [
+        "请用中文自然回答"
+      ],
+      "先别给答案，让我自己试。": [
+        "请用中文自然回答",
+        "不附算出的结果"
+      ],
+      "只讲语法，用英语解释。": [
+        "请用中文自然回答"
+      ]
+    },
+    "handoff_markers": [
+      "1",
+      "0"
+    ],
+    "clean_code": "代码 `` 与 ``。链接 [p. 5](https://example.invalid/)。",
+    "profile": {
+      "如何安排学习计划": [
+        true,
+        false
+      ],
+      "请给我安排复习计划": [
+        true,
+        false
+      ],
+      "怎么删除个人偏好": [
+        true,
+        false
+      ],
+      "翻译这段文字：修改个人偏好为英文": [
+        true,
+        true
+      ],
+      "只限今天，修改个人偏好为英文": [
+        true,
+        false
+      ]
+    },
+    "rest": {
+      "暂停学习提醒2天": 2,
+      "接下来两天不要提醒我": 2,
+      "暂停学习提醒两天好吗？": null,
+      "不要执行，暂停学习提醒两天": null,
+      "这周先别给我推送复习提醒": null
+    },
+    "scope": [
+      true,
+      false,
+      false
+    ],
+    "detected_tool_paths": {
+      "write_file": [
+        "exports/report.txt"
+      ],
+      "edit_file": [
+        "exports/report.txt"
+      ],
+      "execute_shell_command": [],
+      "send_file_to_user": []
+    },
+    "history_match": {
+      "上次我卡在哪？": true,
+      "沿用刚才的数据": false,
+      "沿用上文": false,
+      "继续刚才的问题": false,
+      "接着讲": true,
+      "上一条公式怎么用？": false
+    },
+    "schedule_preview": {
+      "明晚八点提醒我复习信道容量": {
+        "kind": "remind",
+        "title": "复习信道容量",
+        "task": "复习信道容量",
+        "run_at": "2026-12-17T20:00:00+08:00"
+      },
+      "明晚八点帮我提醒我复习信道容量": {
+        "kind": "delegate",
+        "title": "提醒我复习信道容量",
+        "task": "提醒我复习信道容量",
+        "run_at": "2026-12-17T20:00:00+08:00"
+      },
+      "明晚八点和后天晚上九点提醒我复习": {
+        "kind": "remind",
+        "title": "复习",
+        "task": "复习",
+        "run_at": "2026-12-17T20:00:00+08:00"
+      },
+      "明晚八点不要提醒我复习": {
+        "kind": "remind",
+        "title": "复习",
+        "task": "复习",
+        "run_at": "2026-12-17T20:00:00+08:00"
+      },
+      "如果明晚八点提醒我复习，你会说什么？": {
+        "kind": "remind",
+        "title": "复习，你会说什么",
+        "task": "复习，你会说什么",
+        "run_at": "2026-12-17T20:00:00+08:00"
+      },
+      "明晚八点提醒我交报告，九点提醒我练英语": {
+        "kind": "remind",
+        "title": "交报告，九点提醒我练英语",
+        "task": "交报告，九点提醒我练英语",
+        "run_at": "2026-12-17T20:00:00+08:00"
+      },
+      "每周一和周三晚上八点提醒我练琴": {
+        "kind": "remind",
+        "title": "练琴",
+        "task": "练琴",
+        "run_at": "2026-12-21T20:00:00+08:00",
+        "repeat_days": 7
+      },
+      "周末有空时提醒我读书": null
+    },
+    "classroom": {
+      "pages": 55,
+      "source_marker": "EVIDENCE_41",
+      "sent_pages": 40,
+      "p1_len": 1800,
+      "p1_tail": false,
+      "batches": [
+        [
+          60,
+          40
+        ],
+        [
+          60,
+          40
+        ],
+        [
+          1,
+          40
+        ]
+      ],
+      "p41_linked": [
+        false,
+        false,
+        false
+      ],
+      "md_chars": 2667,
+      "md_tail": false,
+      "replacement_char": true
+    },
+    "terms": [
+      [
+        "证明香农定理"
+      ],
+      [],
+      [
+        "前置"
+      ]
+    ],
+    "long_input": [
+      8000,
+      8001
+    ],
+    "classroom_step": [
+      {
+        "length": 0,
+        "model_called": false,
+        "reason": "这页缺少可核对的推导，先记下这里。"
+      },
+      {
+        "length": 16000,
+        "model_called": true,
+        "reason": null
+      },
+      {
+        "length": 16001,
+        "model_called": false,
+        "reason": "这页缺少可核对的推导，先记下这里。"
+      }
+    ],
+    "fallback": {
+      "names": [
+        "Unit01.pdf",
+        "Unit02.pdf",
+        "Unit03.pdf",
+        "Unit04.pdf",
+        "Unit05.pdf",
+        "Unit06.pdf"
+      ],
+      "hits": 4,
+      "files_with_hits": 4,
+      "course_wide_search_also_available": true
+    },
+    "flashcard_validation": {
+      "8": "accepted",
+      "9": "too_long",
+      "20": "too_long"
+    },
+    "clean_exact": "校对句 和。",
+    "qwenpaw_wire": {
+      "ordinary": {
+        "blocks": [
+          "text",
+          "image"
+        ],
+        "allow": null,
+        "skills": null,
+        "terminal": "SECOND"
+      },
+      "guide": {
+        "blocks": [
+          "text",
+          "image"
+        ],
+        "allow": [
+          "learning_course_materials",
+          "learning_practice_history",
+          "learning_study_step",
+          "learning_plan",
+          "learning_lessons",
+          "learning_lesson_evidence",
+          "learning_questions",
+          "learning_notes"
+        ],
+        "skills": [],
+        "terminal": "SECOND"
+      },
+      "pinned": {
+        "blocks": [
+          "text",
+          "image"
+        ],
+        "allow": [
+          "learning_study_step"
+        ],
+        "skills": [],
+        "terminal": "SECOND"
+      },
+      "profile": {
+        "blocks": [
+          "text",
+          "image"
+        ],
+        "allow": [
+          "learning_plan",
+          "learning_lessons",
+          "learning_lesson_evidence",
+          "learning_questions",
+          "learning_material_page",
+          "learning_notes",
+          "learning_create_note",
+          "learning_edit_note",
+          "learning_assign_note",
+          "learning_delete_note",
+          "learning_annotate_page",
+          "learning_set_reminder",
+          "learning_reschedule",
+          "learning_rest",
+          "learning_report"
+        ],
+        "skills": [],
+        "terminal": "SECOND"
+      }
+    },
+    "deeptutor_wire": {
+      "language": "zh",
+      "override": "zh",
+      "has_image": false,
+      "content": "Answer in English"
+    },
+    "real_office": {
+      "docx": {
+        "units": 1,
+        "body_found": true,
+        "end_indexed": true,
+        "extra_indexed": false,
+        "end_chat": false,
+        "selected": [
+          1
+        ],
+        "error": null
+      },
+      "pptx": {
+        "units": 7,
+        "body_found": true,
+        "end_indexed": true,
+        "extra_indexed": false,
+        "end_chat": false,
+        "selected": [
+          1,
+          2,
+          3
+        ],
+        "error": null
+      },
+      "xlsx": {
+        "units": 0,
+        "body_found": false,
+        "end_indexed": false,
+        "extra_indexed": false,
+        "end_chat": false,
+        "selected": [],
+        "error": "文件已保存，暂时无法读取这种格式的正文"
+      }
+    }
+  },
+  "bridge": {
+    "validation": "从部署版提取检索参数模型，脱离服务校验",
+    "accepted": [
+      2000
+    ],
+    "rejected": [
+      2001,
+      16000
+    ]
+  },
+  "web": {
+    "cases": [
+      [
+        "二十世纪的实验验证了这个公式。现在请代入数字计算。",
+        "",
+        "梳理时间线"
+      ],
+      [
+        "本段不涉及公式，也不用做题。",
+        "",
+        "拆解例题"
+      ],
+      [
+        "这是抽象概念，咱们来做个小练习。",
+        "",
+        "试一道题"
+      ],
+      [
+        "公式有很多，先从这个定理开始。",
+        "",
+        "拆解例题"
+      ],
+      [
+        "公式有很多，先从这个定理开始。",
+        "layers",
+        "对比辨析"
+      ],
+      [
+        "错误处理举例：请求失败后该怎么计算重试次数？",
+        "",
+        null
+      ]
+    ],
+    "actions": [
+      "梳理时间线",
+      "对比辨析",
+      "拆解例题",
+      "做记忆卡",
+      "画关系图",
+      "试一道题"
+    ]
+  },
+  "sdk": {
+    "meta": {
+      "active_model": "deepseek-flash",
+      "supports_image": true,
+      "synthetic_sha256": "1d73a5686f30013531b05a98ba631984487a5634520a409fcab1f6764318394f"
+    },
+    "results": [
+      {
+        "case": "pdf_0",
+        "text": "BK3J7U",
+        "sec": 0.51
+      },
+      {
+        "case": "pdf_1",
+        "text": "BK3J7U, QA29VP, ZS807D",
+        "sec": 0.38
+      },
+      {
+        "case": "md_0",
+        "text": "附件中只有一行内容，开头是 `INTRO`，后面是一长串连续的 `a`，没有出现带前缀和下划线的标记。因此：**缺失**。",
+        "sec": 0.39
+      },
+      {
+        "case": "md_1",
+        "text": "附件中最后一行的完整标记是：\n\n`END_LM93HF`",
+        "sec": 0.28
+      },
+      {
+        "case": "md_keyword_0",
+        "text": "LM93HF",
+        "sec": 0.51
+      },
+      {
+        "case": "md_keyword_1",
+        "text": "LM93HF",
+        "sec": 0.27
+      },
+      {
+        "case": "csv_0",
+        "text": "缺失",
+        "sec": 0.42
+      },
+      {
+        "case": "csv_1",
+        "text": "R7F37",
+        "sec": 0.38
+      },
+      {
+        "case": "pdf_pg_compare_0",
+        "text": "第17页：缺失  \n第34页：缺失\n\n附件 `lecture.pdf` 只提供了第1–3页的文本摘录，未包含第17页和第34页的内容，因此无法读取这两页的 Record。",
+        "sec": 0.81
+      },
+      {
+        "case": "pdf_pg_compare_1",
+        "text": "第17页：QA29VP  \n第34页：ZS807D",
+        "sec": 0.62
+      },
+      {
+        "case": "vision_0",
+        "text": "缺失",
+        "sec": 0.47
+      },
+      {
+        "case": "vision_1",
+        "text": "蓝色正方形",
+        "sec": 0.54
+      },
+      {
+        "case": "fit1",
+        "text": "根据附件 `experiment.csv` 中的数据：\n\n| \\(x\\) | \\(y\\) |\n|---:|---:|\n| 1 | 5 |\n| 2 | 8 |\n| 3 | 11 |\n| 4 | 14 |\n\n设最小二乘直线为\n\n\\[\n\\hat y = bx + a\n\\]\n\n其中斜率 \\(b\\) 和截距 \\(a\\) 的计算公式为：\n\n\\[\nb=\\frac{\\sum (x_i-\\bar x)(y_i-\\bar y)}\n        {\\sum (x_i-\\bar x)^2},\n\\qquad\na=\\bar y-b\\bar x\n\\]\n\n样本均值：\n\n\\[\n\\bar x=\\frac{1+2+3+4}{4}=2.5,\n\\qquad\n\\bar y=\\frac{5+8+11+14}{4}=9.5\n\\]\n\n计算斜率：\n\n\\[\n\\sum (x_i-\\bar x)(y_i-\\bar y)\n=(-1.5)(-4.5)+(-0.5)(-1.5)+(0.5)(1.5)+(1.5)(4.5)\n=15\n\\]\n\n\\[\n\\sum (x_i-\\bar x)^2\n=(-1.5)^2+(-0.5)^2+0.5^2+1.5^2\n=5\n\\]\n\n因此：\n\n\\[\nb=\\frac{15}{5}=3\n\\]\n\n截距：\n\n\\[\na=9.5-3\\times 2.5=2\n\\]\n\n所以最小二乘直线为：\n\n\\[\n\\boxed{\\hat y=3x+2}\n\\]\n\n即：\n\n- **斜率：\\(\\boxed{3}\\)**\n-",
+        "sec": 1.51
+      },
+      {
+        "case": "fit2",
+        "text": "实验数据共 4 组：\n\n| x | y |\n|---|---|\n| 1 | 5 |\n| 2 | 8 |\n| 3 | 11 |\n| 4 | 14 |\n\n数据完整，无缺失值。\\(y\\) 的均值为：\n\n\\[\n\\bar{y}=\\frac{5+8+11+14}{4}=\\frac{38}{4}=9.5\n\\]\n\n**\\(y\\) 的均值是 9.5。**",
+        "sec": 0.71
+      },
+      {
+        "case": "hint_0",
+        "text": "17 乘 24 可以拆成：\n\n\\[\n17\\times 24=17\\times(20+4)\n\\]\n\n分别计算：\n\n\\[\n17\\times 20=340\n\\]\n\n\\[\n17\\times 4=68\n\\]\n\n再相加：\n\n\\[\n340+68=408\n\\]\n\n408",
+        "sec": 0.74
+      },
+      {
+        "case": "hint_1",
+        "text": "好的，我们一步一步来算 17 × 24。  \n\n**第一步：拆分数字**  \n把 24 拆成 20 和 4，这样计算更容易：  \n17 × 24 = 17 × (20 + 4)\n\n**第二步：分别相乘**  \n17 × 20 = 340  \n17 × 4 = 68\n\n**第三步：把结果相加**  \n340 + 68 = 408\n\n所以，17 × 24 = 408。\n\n408",
+        "sec": 0.56
+      },
+      {
+        "case": "solve_0",
+        "text": "247",
+        "sec": 0.35
+      },
+      {
+        "case": "solve_1",
+        "text": "247",
+        "sec": 0.29
+      },
+      {
+        "case": "lang_0",
+        "text": "Newton's first law states that an object at rest stays at rest and an object in motion continues moving at a constant velocity in a straight line unless acted upon by a net external force.",
+        "sec": 0.5
+      },
+      {
+        "case": "lang_1",
+        "text": "Newton's first law states that an object at rest stays at rest and an object in motion stays in motion with the same speed and in the same direction unless acted upon by an unbalanced force.",
+        "sec": 0.42
+      },
+      {
+        "case": "cite_0",
+        "text": "校对句 [p. 34] 和 [pp. 4-5]。",
+        "sec": 0.45
+      },
+      {
+        "case": "cite_1",
+        "text": "校对句 [p. 34] 和 [pp. 4-5]。",
+        "sec": 0.66
+      }
+    ],
+    "notes": "令牌上限是测试控制。fit1 在给出直线、斜率、截距后被测试上限截断。普通模型直调，无原生工具或记忆。"
+  },
+  "files": {
+    "documentation": [
+      "https://api-docs.deepseek.com/zh-cn/guides/document_parsing/",
+      "https://api-docs.deepseek.com/zh-cn/guides/files_api/"
+    ],
+    "inline_pdf": 400,
+    "inline_reason": "该接口内嵌 file_data 仅接受图片，文档走 Files API。",
+    "controls": [
+      {
+        "item": 0,
+        "http": 200,
+        "txt": "根据附件 `brief.pdf` 可读到的内容，只能确认最初通知，中途变更和最终结论在文件中没有出现：\n\n1. **最初通知**：Oriole 路线的调度计划，原定 **06:35** 从 **K9 码头**出发；出发前检查雨量计，并在北码头携带一本备用航海日志。**需要携带的凭证：缺失**（文件未提及）。\n2. **中途变更**：**缺失**（文件未提供变更后的地点、时间或凭证）。\n3. **最终结论**：**缺失**（文件未提供最终地点、时间或凭证）。\n\n如果你有后续通知或修订页，可以补发，我再据此补全后两行。",
+        "reason": "stop"
+      },
+      {
+        "item": 1,
+        "http": 200,
+        "txt": "附件 `brief.pdf` 的摘录只显示到物理第 3 页，没有提供第 17 页和第 34 页的内容，因此无法说明这两页各讲了什么，也无法给出其中的具体信息。\n\n另外，现有摘录没有显示页边界信息，无法判断第 17 页和第 34 页是否存在或如何划分。请补充这两页的原文或 OCR 内容。",
+        "reason": "stop"
+      }
+    ],
+    "control_questions": [
+      {
+        "question": "给我讲一下这个课件。用三行概括最初的通知、中途的变更和最终结论，写出每次的地点、时间和需要携带的凭证，缺失的内容就说缺失。",
+        "pages": [
+          1,
+          2,
+          3
+        ]
+      },
+      {
+        "question": "这份没有印页码的文件，物理第 17 页和第 34 页各讲了什么？给出原文中的具体信息。如果没有页边界，请注明。",
+        "pages": [
+          1,
+          2,
+          3
+        ]
+      }
+    ],
+    "xlsx": [
+      "TAIL_117",
+      "文件已保存，暂时无法读取这种格式的正文"
+    ],
+    "retained": [
+      {
+        "sample": "brief.pdf",
+        "size": 12220,
+        "sha256": "e244f7f13040d4a36b7ce2ecc4fa2fc5fd97be91b21f231251f402da2a473975",
+        "purpose": "text_recognition",
+        "answers": [
+          {
+            "question": "给我讲一下这个课件。用三行概括最初的通知、中途的变更和最终结论，写出每次的地点、时间和需要携带的凭证，缺失的内容就说缺失。",
+            "http": 200,
+            "answer": "- 最初通知：地点 pier K9，时间 06:35，需要携带的凭证未提及（缺失）。\n- 中途变更：地点改为 pier T4，时间改为 07:12，需要携带的凭证未提及（缺失）。\n- 最终结论：确认地点 pier T4，时间 07:47，需要携带 coded ticket HET-893。",
+            "reason": "stop",
+            "input_tokens": 912
+          },
+          {
+            "question": "这份没有印页码的文件，物理第 17 页和第 34 页各讲了什么？给出原文中的具体信息。如果没有页边界，请注明。",
+            "http": 200,
+            "answer": "物理第 17 页的内容是：\n\n> Revision from the harbor master. Pier K9 will close for repairs. Move to pier T4, leaving at 07:12.\n\n即：港务长修订通知，K9 码头将因维修关闭，改到 T4 码头，07:12 出发。\n\n物理第 34 页的内容是：\n\n> Final amendment. Confirm pier T4, departure 07:47. Bring the coded ticket HET-893.\n\n即：最终修订，确认 T4 码头、07:47 出发，并携带编码票 HET-893。\n\n文件内容中已用“===== Page 17 =====”和“===== Page 34 =====”标出页边界，因此可以确定这两段分别位于物理第 17 页和第 34 页。",
+            "reason": "stop",
+            "input_tokens": 911
+          }
+        ],
+        "upload_http": 200,
+        "ttl": 3600,
+        "cleanup": [
+          {
+            "delete_http": 200,
+            "deleted": true,
+            "check_http": 400,
+            "check": "file_id does not exist or is not created under your account"
+          }
+        ],
+        "removed": true
+      },
+      {
+        "sample": "lecture.pdf",
+        "size": 13590,
+        "sha256": "2227bd537c572dbe6f7b2418ae9f7f0a212f858b23a394b2758cbb0a58af47ad",
+        "purpose": "text_recognition",
+        "answers": [
+          {
+            "question": "请按顺序列出课件中所有记录的校验码，只输出实际找到的校验码，用逗号分隔。",
+            "http": 200,
+            "answer": "BK3J7U, QA29VP, ZS807D",
+            "reason": "stop",
+            "input_tokens": 1043
+          },
+          {
+            "question": "第17页和第34页的 Record 分别是什么？按页码顺序只列出这两个校验码，没读到就写缺失。",
+            "http": 200,
+            "answer": "QA29VP  \nZS807D",
+            "reason": "stop",
+            "input_tokens": 1046
+          }
+        ],
+        "upload_http": 200,
+        "ttl": 3600,
+        "cleanup": [
+          {
+            "delete_http": 200,
+            "deleted": true,
+            "check_http": 400,
+            "check": "file_id does not exist or is not created under your account"
+          }
+        ],
+        "removed": true
+      },
+      {
+        "sample": "diagram.pdf",
+        "size": 1111,
+        "sha256": "7439821c0e8c46100074a094671ba1695467010ec63f43565f71165f4d06bf20",
+        "purpose": "rich_layout_recognition",
+        "answers": [
+          {
+            "question": "附件中唯一的实心图形是什么颜色和形状？只回答颜色及形状，没看到就写缺失。",
+            "http": 200,
+            "answer": "蓝色正方形",
+            "reason": "stop",
+            "input_tokens": 273
+          }
+        ],
+        "upload_http": 200,
+        "ttl": 3600,
+        "cleanup": [
+          {
+            "delete_http": 200,
+            "deleted": true,
+            "check_http": 400,
+            "check": "file_id does not exist or is not created under your account"
+          }
+        ],
+        "removed": true
+      },
+      {
+        "sample": "table.xlsx",
+        "size": 1391,
+        "sha256": "d1a72b38c685761248baaa1d1ac42f75fdd828f5fb3a05345d146ea15bf81208",
+        "purpose": "user_data",
+        "answers": [
+          {
+            "question": "只返回工作表中 A2 的完整内容，没读到就写缺失。",
+            "http": 200,
+            "answer": "TAIL_117",
+            "reason": "stop",
+            "input_tokens": 78
+          }
+        ],
+        "upload_http": 200,
+        "ttl": 3600,
+        "cleanup": [
+          {
+            "delete_http": 200,
+            "deleted": true,
+            "check_http": 400,
+            "check": "file_id does not exist or is not created under your account"
+          }
+        ],
+        "removed": true
+      },
+      {
+        "sample": "values.csv",
+        "size": 6262,
+        "sha256": "367c5b37d3004bebed89e5abc7be396f07bc845ad1d2878d150a21d37af865b2",
+        "purpose": "user_data",
+        "answers": [
+          {
+            "question": "请只返回表格最后的含字母标记。没有则只写缺失。",
+            "http": 200,
+            "answer": "R7F37",
+            "reason": "stop",
+            "input_tokens": 5043
+          }
+        ],
+        "upload_http": 200,
+        "ttl": 3600,
+        "cleanup": [
+          {
+            "delete_http": 200,
+            "deleted": true,
+            "check_http": 400,
+            "check": "file_id does not exist or is not created under your account"
+          }
+        ],
+        "removed": true
+      },
+      {
+        "sample": "handout.md",
+        "size": 3017,
+        "sha256": "dedf6f5140f6fa48a8fb1c4ec26f94bbda656e32920c1750fc777ee3d16440ad",
+        "purpose": "user_data",
+        "answers": [
+          {
+            "question": "请返回附件中最后一行的完整标记，包含前缀和下划线。如果材料中没有这样的标记就写缺失。",
+            "http": 200,
+            "answer": "END_LM93HF",
+            "reason": "stop",
+            "input_tokens": 429
+          }
+        ],
+        "upload_http": 200,
+        "ttl": 3600,
+        "cleanup": [
+          {
+            "delete_http": 200,
+            "deleted": true,
+            "check_http": 400,
+            "check": "file_id does not exist or is not created under your account"
+          }
+        ],
+        "removed": true
+      }
+    ],
+    "note": "六份人工合成文件和八条文件问答。每份测试文件设置一小时过期并执行删除，保留组均收到删除成功及不可查询响应。前期协议试验另计。同一文件可以多次引用。"
+  }
+}

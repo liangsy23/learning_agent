@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src @@CONNECT@@; base-uri 'none'; form-action 'none';">
+<title>阿蓝 · 主对话学习实验室</title>
+<link rel="icon" href="@@ICON@@">
+<style>@@CSS@@</style>
+</head>
+<body>
+<div class="layout">
+  <a href="#ask" class="skip">跳到输入框</a>
+  <aside id="rail" aria-label="学习空间"></aside>
+  <main>
+    <header id="bar"></header>
+    <section id="thread" aria-label="当前对话" tabindex="-1"><div id="turn"></div></section>
+    <footer id="composer">
+      <div id="quick" aria-label="接着问"></div>
+      <form id="form">
+        <button type="button" class="ico" aria-label="粘贴我的资料" data-act="paste" id="add"></button>
+        <textarea id="ask" rows="1" aria-label="给阿蓝发消息" placeholder="在这里直接问，或让阿蓝帮你做件事…" maxlength="7000"></textarea>
+        <button class="go ico" type="submit" id="send" aria-label="发送"></button>
+      </form>
+      <div id="privacy"></div>
+    </footer>
+  </main>
+</div>
+<dialog id="dialog" aria-labelledby="dialogTitle"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<div class="sr" id="announce" aria-live="polite"></div>
+<noscript>这个本地交互样本需要启用 JavaScript。架构复审和验证记录可以单独阅读。</noscript>
+<script>window.ALAN_ICON='@@ICON@@';window.ALAN_BOOK=@@DATA@@;</script>
+<script>@@CORE@@</script>
+<script>@@ROUTER@@</script>
+<script>window.ALAN_PACKS=@@PACKS@@;</script>
+<script>@@GRADE@@</script>
+<script>@@CLIENT@@</script>
+<script>@@APP@@</script>
+</body>
+</html>

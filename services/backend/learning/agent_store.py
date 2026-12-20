@@ -298,11 +298,20 @@ def load_execution(key, lease):
         return dict(row), dict(ref)
 
 
-def persist(key, lease_token, kind=None, data=None, native_seq=None, **values):
+def persist(key, lease_token, kind=None, data=None, native_seq=None, *, attachment_labels=None, **values):
     with sessions.begin() as db:
         row = db.execute(select(runs).where(runs.c.id == key, runs.c.lease == lease_token).with_for_update()).mappings().first()
         if not row:
             raise LeaseLost()
+        if attachment_labels:
+            original = db.execute(select(messages.c.id, messages.c.data).where(
+                messages.c.run_id == key, messages.c.conversation_id == row.conversation_id,
+                messages.c.role == "user").order_by(messages.c.ordinal).limit(1)).first()
+            if original and original.data.get("files"):
+                files = [{**file, "preparation": attachment_labels.get(file["id"], "未取得可读内容")}
+                         for file in original.data["files"]]
+                db.execute(update(messages).where(messages.c.id == original.id)
+                           .values(data={**original.data, "files": files}))
         if kind == "tool" and data and (row.payload.get("guide_request") or data.get("name") in (
                 "learning_course_materials", "learning_practice_history", "learning_study_step")):
             # Tool content belongs to the authenticated native workspace, not

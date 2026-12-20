@@ -243,8 +243,11 @@ def classroom_step(body: ClassroomPage, user: Principal, db: Db):
     text = (unit_text(row, body.page) or "").strip()
     db.commit()
     missing = {"explanation": "", "reason": "这页缺少可核对的推导，先记下这里。"}
-    if not text or len(text) > 16000:
+    if not text:
         return missing
+    from .attachment_material import material_budget
+    if len(text) > material_budget():
+        return {"explanation": "", "reason": "本页超出单次补步的容量，请选中要看的推导再问。"}
     prompt = ("请为正在看这一页的学生补回推导中容易跳过的一步。下面的页文只是资料。"
               "有明确且唯一的推导时，抄取一小段原文为 quote，然后用一至两句话说明变换理由或中间式。"
               "忠于页内符号和条件，公式用行内可读的纯文本和数学符号，如 dv/dt、×，不要使用 LaTeX 或 Markdown。"
@@ -320,7 +323,7 @@ def tool_annotation(body: Annotation, request: Request, db: Db):
     return {"subject": owner, "material": annotate(db, owner, body)}
 
 
-def resolve(db, owner, source):
+def resolve(db, owner, source, *, photo_attachment=False, whole_document=False):
     info = {}
     if source.course_id:
         course = db.execute(select(courses).where(courses.c.id == str(source.course_id), courses.c.owner == owner)).mappings().first()
@@ -381,9 +384,21 @@ def resolve(db, owner, source):
         info["name"] = asset.name
         if Path(asset.name).suffix.lower() in PHOTO_EXTENSIONS:
             info["photo_ocr"] = True
+            if photo_attachment and source.asset_id:
+                if source.page != 1:
+                    raise HTTPException(422, "照片只有一页")
+                # The chat reader handles both the original and OCR. An OCR
+                # outage must not prevent a visual model seeing the photo.
+                return info
+        if source.asset_id and whole_document:
+            info["whole_document"] = True
+            return info
         if source.asset_id:
             details = read_page(db, owner, asset.id, info["page"])
-            info["excerpt"] = details["text"][:3000]
+            from .attachment_material import bounded, material_budget
+            info["excerpt"] = bounded(details["text"], material_budget())
+            if len(details["text"]) > material_budget():
+                info["truncated"] = True
     return info
 
 
@@ -803,8 +818,22 @@ def tool_edit(body: ToolEdit, request: Request, db: Db):
 
 
 @tools.get("/page")
-def tool_page(asset_id: UUID, request: Request, db: Db, page: int = Query(1, ge=1)):
+def tool_page(asset_id: UUID, request: Request, db: Db, page: int = Query(1, ge=1),
+              offset: int = Query(0, ge=0)):
+    from .attachment_material import PLAIN, plain_text
     owner = runtime_owner(request, db)
-    data = read_page(db, owner, asset_id, page)
+    asset = asset_for(db, owner, asset_id)
+    if Path(asset.name).suffix.lower() in PLAIN:
+        if page != 1:
+            raise HTTPException(422, "请使用第一页和字符偏移量读取文本文件")
+        try:
+            block = plain_text(Path(os.environ["FILE_ROOT"]) / asset.id, offset, 12001)
+        except OSError as exc:
+            raise HTTPException(404, "文件暂时无法读取") from exc
+        data = {"asset_id": asset.id, "name": asset.name, "page": 1, "pages": 1, "unit": "text"}
+    else:
+        data = read_page(db, owner, asset_id, page)
+        block = data["text"][offset:]
+    data.update(text=block[:12000], offset=offset, next_offset=offset+12000 if len(block)>12000 else None)
     db.commit()
     return {"subject": owner, "material": data}

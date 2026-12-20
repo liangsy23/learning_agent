@@ -86,25 +86,48 @@ def authorize_agent_session(body: RuntimeSession, request: Request, db: Db):
     return {"subject": owner, "allowed": True, "conversation_id": ref.conversation_id if ref else None}
 
 
+class ConversationRead(RuntimeSession):
+    before: int | None = Field(default=None, ge=1)
+    message_id: UUID | None = None
+    offset: int = Field(default=0, ge=0)
+
+
 @router.post("/conversation")
-def current_agent_conversation(body: RuntimeSession, request: Request, db: Db):
+def current_agent_conversation(body: ConversationRead, request: Request, db: Db):
     access = authorize_agent_session(body, request, db)
     owner = access["subject"]
     from .agent_schema import messages
-    from .agent_native import public_products
     cid = access["conversation_id"]
-    rows = db.execute(select(messages).where(messages.c.conversation_id == cid).order_by(messages.c.ordinal.desc()).limit(30)).mappings().all() if cid else []
+    query = select(messages).where(messages.c.conversation_id == cid)
+    if body.message_id:
+        row = db.execute(query.where(messages.c.id == str(body.message_id))).mappings().first() if cid else None
+        if row is None:
+            raise HTTPException(404, "本次对话里没有这条消息")
+        end = body.offset + 12000
+        return {"subject": owner, "message_id": row.id, "role": row.role,
+                "text": row.text[body.offset:end], "offset": body.offset,
+                "next_offset": end if end < len(row.text) else None}
+    if body.before is not None:
+        query = query.where(messages.c.ordinal < body.before)
+    rows = db.execute(query.order_by(messages.c.ordinal.desc()).limit(31)).mappings().all() if cid else []
     from .agent_files import hidden_snapshot_ids
     hidden = hidden_snapshot_ids(db, owner) if any(r.data.get("files") for r in rows) else set()
     from .agent_context import handoff_message, report_catalog
     output, budget = [], 32000
-    for row in rows:
+    for row in rows[:30]:
         entry = handoff_message(row, hidden)
         size = len(str(entry))
         if size > budget:
-            break
-        output.append(entry);budget -= size
-    return {"subject": owner, "messages": output[::-1], "reports": report_catalog(db, cid) if cid else [], "scope": "最近30条及32000字符以内的同一会话记录，报告目录可用于全文续读"}
+            if output:
+                break
+            entry = {k: entry[k] for k in ("id", "role", "text")}
+            entry.update(metadata_truncated=True, text_truncated=len(row.text) > len(entry["text"]))
+        output.append(entry)
+        budget -= size
+    cursor = rows[len(output)-1].ordinal if len(rows) > len(output) else None
+    return {"subject": owner, "messages": output[::-1], "next_before": cursor,
+            "reports": report_catalog(db, cid) if cid else [],
+            "scope": "同一会话。用 next_before 继续向前翻，用 message_id 和 offset 读取长消息。"}
 
 
 class ReportRead(RuntimeSession):

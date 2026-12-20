@@ -58,7 +58,14 @@ def chinese_number(raw):
 
 def clear_schedule(text, now):
     """Resolve ordinary date/time requests without waiting for the model."""
+    if re.search(r"(?:不要|不必|不需要|不用|无需|(?<![分区])别|取消|停止|暂停|不想|不准|禁止)"
+                 r"[^，。！？,!?]{0,16}(?:提醒|帮我|替我|给我|叫我|闹钟)", text):
+        return Intent(kind="clarify", question="这次没有新建安排。想取消已有提醒，还是另有安排？")
+    if re.search(r"如果|假如|假设|比如|举例|怎么说|怎么办", text):
+        return Intent(kind="clarify", question="这次是在讨论，还是要新建一项安排？")
     text = text.replace("明晚","明天晚上").replace("今晚","今天晚上").replace("明早","明天早上").replace("每星期","每周")
+    if len(ACTION.findall(text)) > 1 or len(CLOCK.findall(text)) > 1 or re.search(r"周[一二三四五六日天].*周[一二三四五六日天]", text):
+        return None
     action = ACTION.search(text)
     if not action:
         return None

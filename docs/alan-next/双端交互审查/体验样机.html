@@ -1,0 +1,1245 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>阿蓝 · 学习体验样机</title>
+<style>
+:root{
+ --paper:#fff;--panel:#f7f7f6;--shade:#f0f1f1;--wash:#f8f9fa;--ink:#202223;--sub:#64696c;--weak:#717678;
+ --rule:#e6e7e7;--edge:#d6d9db;--blue:#245bb2;--tint:#edf3fc;--warm:#9d5529;--good:#216d51;
+ --solid:#1e2022;--over:#fff;--shadow:0 3px 18px #151e2920;--rail:244px;
+ --radius:12px;--safe:env(safe-area-inset-bottom,0px);color-scheme:light;
+ font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;
+ color:var(--ink);background:var(--paper);font-synthesis:none;
+}
+@media(prefers-color-scheme:dark){
+ :root{color-scheme:dark;--paper:#202121;--panel:#191a1a;--shade:#313333;--wash:#282929;--ink:#f0f1ef;--sub:#bbbdbd;--weak:#a4abab;--rule:#393b3c;--edge:#515454;--blue:#91bcff;--tint:#25364a;--warm:#ecab77;--good:#79cfac;--solid:#ededeb;--over:#202222;--shadow:0 5px 22px #0003}
+}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden}
+button,input,textarea,select{font:inherit;color:inherit;margin:0;min-width:0}
+button{background:transparent;border:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;padding:0;text-align:inherit;line-height:1.48;transition:background .14s,color .14s,border-color .14s;touch-action:manipulation}
+button,select,input[type=range]{-webkit-tap-highlight-color:transparent}
+a{color:var(--blue);text-decoration:underline;text-underline-offset:4px}
+button:hover,.row:hover{background:var(--wash)}
+button:active{background:var(--shade)}
+button:disabled{cursor:default;opacity:.44}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+textarea{resize:none}
+h1,h2,h3,p,figure,blockquote{margin:0}
+h1,h2,h3,strong,b{font-weight:600}
+h1{font-size:26px;line-height:1.35;letter-spacing:-.6px}
+h2{font-size:20px;line-height:1.46}
+h3{font-size:16px;line-height:1.56}
+p+p{margin-top:12px}
+svg{flex:none}
+.ico{width:20px;height:20px;vertical-align:middle;display:inline-block;flex:none}
+.muted,small{color:var(--sub)}
+small,.small{font-size:13px}
+.big{font-size:17px}
+.fine{font-size:12px;line-height:1.6;color:var(--sub)}
+.blue{color:var(--blue)}
+.align{display:flex;align-items:center;gap:10px;min-width:0}
+.wrap{flex-wrap:wrap}
+.grow{flex:1;min-width:0}
+.end{justify-content:flex-end}
+.stack>*+*{margin-top:14px}
+.ellipsis{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;display:block}
+.icon{width:40px;height:40px;flex:none;border-radius:8px;color:var(--sub)}
+.icon:hover{color:var(--ink);background:var(--shade)}
+.link{min-height:38px;color:var(--blue);font-size:14px;gap:5px;border-radius:5px}
+.link:hover{background:none;text-decoration:underline;text-underline-offset:5px}
+.action,.primary,.quiet{min-height:40px;border:1px solid var(--edge);border-radius:10px;padding:7px 15px;font-size:14px;font-weight:500;text-align:center}
+.action:hover{background:var(--shade)}
+.primary{background:var(--solid);color:var(--over);border-color:var(--solid)}
+.primary:hover{background:color-mix(in srgb,var(--solid) 84%,var(--over))}
+.quiet{border-color:transparent;color:var(--sub);padding:7px 9px}
+.danger{color:#bf4540}
+.success{color:var(--good)}
+.fill{width:100%}
+.bar{display:flex;align-items:center;gap:6px}
+.bar .ico,.link .ico,.action .ico,.primary .ico{width:18px;height:18px}
+.border{border-bottom:1px solid var(--rule)}
+.hr{height:1px;background:var(--rule);margin:15px 0}
+[hidden]{display:none!important}
+.anon{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(100%)}
+#app{display:grid;grid-template-columns:var(--rail) minmax(0,1fr);height:100%;height:100dvh;isolation:isolate}
+#app.folded{--rail:66px}
+#app.folded aside .label,#app.folded aside .recents,#app.folded aside .brand{display:none}
+#app.folded .sideHead,#app.folded .snav{justify-content:center;padding-inline:0}
+#app.folded aside{padding-inline:10px}
+aside.rail{display:flex;flex-direction:column;background:var(--panel);min-height:0;border-right:1px solid color-mix(in srgb,var(--rule) 70%,transparent);padding:0 12px 14px;gap:2px;overflow:auto}
+.sideHead{height:72px;display:flex;align-items:center;justify-content:space-between;flex:none;padding-left:12px;margin-bottom:6px}
+.brand{display:flex;align-items:center;font-size:20px;letter-spacing:1px;gap:10px;font-weight:600}
+.brand .ico{width:27px;height:27px;color:var(--blue)}
+.snav{display:flex;width:100%;justify-content:flex-start;padding:9px 12px;gap:12px;min-height:43px;flex:none;border-radius:8px;font-size:14px}
+.snav:hover,.recents button:hover,.rail .icon:hover{background:var(--shade)}
+.snav[aria-current=page]{background:color-mix(in srgb,var(--ink) 7%,var(--panel));font-weight:600}
+.recents{margin:21px 0}
+.recents small{display:block;padding:0 12px 6px;color:var(--weak)}
+.recents button{font-size:13.5px;width:100%;text-align:left;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:9px 12px;border-radius:6px}
+.recents button[aria-current=page]{background:var(--shade)}
+.railBottom{margin-top:auto;padding-top:16px}
+.railBottom .snav:first-child{color:var(--sub);font-size:13px}
+#stage{position:relative;min-width:0;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+header.top{display:flex;align-items:center;height:68px;flex:none;gap:10px;padding:0 28px;z-index:2;background:var(--paper)}
+.top .title{font-size:17px;font-weight:550;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1;min-width:0}
+.top .mobileName{display:none}
+.top .title small{font-weight:400;margin-left:14px}
+.top .icon{color:var(--ink)}
+.top .tag{color:var(--sub);display:flex;align-items:center;gap:6px;font-size:13px;min-height:40px}
+.top .tag .ico{width:17px;height:17px}
+main{min-height:0;min-width:0;display:flex;position:relative;overflow:hidden}
+.scroll{overflow:auto;overscroll-behavior:contain;min-height:0;min-width:0;flex:1;scrollbar-color:var(--edge) transparent;scrollbar-width:thin}
+.inner{width:min(100%,862px);margin:0 auto;padding:28px 42px 78px}
+.inner.narrow{max-width:762px}
+.outerTitle{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:23px}
+.row{display:flex;align-items:center;gap:15px;text-align:left;min-height:65px;width:100%;padding:13px 0;border-bottom:1px solid var(--rule);justify-content:flex-start;line-height:1.5;min-width:0}
+.row .lead{width:24px;text-align:center;color:var(--sub);flex:none}
+.row small,.bookline small,.topic small,.meta{display:block;color:var(--sub);font-weight:400;margin-top:5px}
+.row b{font-weight:500;display:block}
+.row .tail{color:var(--sub);font-size:13px;font-variant-numeric:tabular-nums}
+.row .right{color:var(--weak);width:17px;height:17px}
+.section{margin-top:32px}
+.headline{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:5px;min-height:40px;color:var(--sub);font-size:14px}
+.headline h2{color:var(--ink);font-size:18px}
+.headline .icon{height:40px}
+.school{max-width:886px}
+.schoolTop{display:grid;grid-template-columns:1fr 1fr;column-gap:42px;border-bottom:1px solid var(--rule);margin-bottom:12px}
+.schoolTop .slot{min-width:0;padding-bottom:22px}
+.schoolTop .slot:only-child{grid-column:1/-1}
+.schoolTop .headline{margin:0}
+.bookline{display:flex;align-items:center;gap:14px;width:100%;text-align:left;justify-content:flex-start;padding:10px 0 8px}
+.bookline .lbl{display:block;font-size:17px;font-weight:600;line-height:1.55;text-wrap:pretty}
+.bookline .detail{display:block;font-size:14px;color:var(--sub);margin-top:6px;line-height:1.6;overflow-wrap:anywhere}
+.time{font-size:22px;letter-spacing:-.6px;line-height:1.15;font-weight:550;font-variant-numeric:tabular-nums}
+.bookline .marker{font-size:12px;color:var(--sub);margin-top:6px;display:block}
+.bookline .right{width:18px;color:var(--weak)}
+.bookline .cover,.paperIcon{width:49px;height:62px;display:flex;align-items:center;justify-content:center;color:var(--blue);background:var(--tint);border-left:3px solid var(--blue);border-radius:1px 5px 5px 1px;flex:none}
+.cover .ico{width:25px;height:25px}
+.course-row{gap:18px;min-height:62px}
+.course-row .cname{text-wrap:pretty;font-size:16px;line-height:1.5;font-weight:500}
+.course-row .csub{color:var(--sub);font-size:13px;flex:none}
+.course-row .courseHint{color:var(--weak);font-size:13px;flex:0 1 37%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.course-row .turn{width:17px;height:17px;color:var(--weak)}
+.noData{padding:50px 0;max-width:470px;line-height:1.8}
+.noData p{color:var(--sub);margin:12px 0 22px}
+.day{line-height:1.6;font-size:16px;min-width:60px;font-variant-numeric:tabular-nums}
+.entry{border-left:2px solid var(--edge);padding-left:16px}
+.marked{border-left-color:var(--blue)}
+.subnav{display:flex;align-items:center;gap:22px;border-bottom:1px solid var(--rule);margin:15px 0;overflow-x:auto}
+.subnav button{padding-bottom:12px;border-bottom:2px solid transparent;color:var(--sub);font-size:14px;min-height:44px;flex:none}
+.subnav button[aria-pressed=true]{border-color:var(--ink);color:var(--ink);font-weight:600}
+.subnav button:hover{background:none;color:var(--ink)}
+.searchbar{display:flex;align-items:center;border:1px solid var(--edge);border-radius:11px;padding:6px 12px;gap:10px}
+.searchbar input{flex:1;border:0;background:none;outline:none;height:35px}
+.searchbar:focus-within{border-color:var(--blue)}
+.searchbar .ico{color:var(--sub)}
+nav.bottom,.phone{display:none}
+
+
+/* 对话、伴读、学习活动 */
+.talk,.doc{min-height:0;min-width:0;flex:1;display:flex;flex-direction:column;background:var(--paper)}
+.logInner,.composerInner{width:min(100%,792px);margin-inline:auto;padding-inline:34px;min-width:0}
+.logInner{padding-top:20px;padding-bottom:18px}
+.logInner p{line-height:1.88;overflow-wrap:anywhere}
+.user{display:flex;justify-content:flex-end;margin-bottom:24px}
+.prompt{max-width:85%;padding:12px 18px;background:var(--shade);border-radius:19px;line-height:1.65;overflow-wrap:anywhere;white-space:pre-wrap}
+.answer{font-size:16px;line-height:1.85}
+.answer>p{margin-bottom:17px}
+.sourceLink{display:inline-flex;color:var(--sub);font-size:13px;align-items:center;gap:7px;min-height:36px;max-width:100%;margin:0 auto 6px 0;justify-content:flex-start}
+.sourceLink .ico{width:16px;height:16px}
+.sourceLink:hover{color:var(--blue);background:transparent}
+.replyTools{display:flex;align-items:center;gap:5px;margin:10px -9px}
+.replyTools .icon{width:36px;height:38px}
+.replyTools .ico{width:17px;height:17px}
+.replyTools .quiet{font-size:13px}
+.composer{flex:none;background:var(--paper);padding:8px 0 max(16px,var(--safe));position:relative;z-index:1}
+.composerInner{position:relative}
+.editBox{border:1px solid var(--edge);box-shadow:0 2px 10px #192c4010;border-radius:24px;padding:7px;background:var(--paper)}
+.editBox:focus-within{border-color:var(--weak)}
+.editLine{display:flex;align-items:flex-end;gap:5px;min-width:0}
+.editBox textarea{width:100%;padding-left:8px;border:0;outline:none;background:none;padding:7px 4px;font-size:16px;line-height:25px;min-height:39px;max-height:126px;flex:1;height:39px}
+.editLine .icon{width:39px;height:39px;border-radius:50%;color:var(--ink)}
+.editLine .icon.send{color:var(--over);background:var(--solid)}
+.editLine .extra{margin-left:1px}
+.editLine .icon.faint{color:var(--sub)}
+.editLine .icon.plus{background:var(--shade)}
+.editLine .icon.plus:hover{background:var(--edge)}
+.editLine .ico{width:21px;height:21px}
+.editLine .onlyText{padding-left:12px}
+.attached{display:flex;align-items:center;gap:4px;margin:0 7px 3px 12px;color:var(--blue);font-size:13px}
+.attached .icon{width:32px;height:32px}
+.attached .icon .ico{width:16px}
+.hintfoot{text-align:center;margin-top:9px;color:var(--weak);font-size:12px}
+.hello{padding-top:clamp(16px,8vh,94px);max-width:635px;margin:0 auto}
+.hello h1{font-size:29px;margin-bottom:30px;letter-spacing:-.8px}
+.welcome{color:var(--sub);display:block;font-weight:450}
+.recommend{border:1px solid var(--rule);border-radius:16px;padding:21px 24px 22px;box-shadow:0 3px 12px #172a3506}
+.recommend h2{font-size:19px;letter-spacing:-.4px}
+.recommend p{margin:10px 0 14px;line-height:1.8;font-size:15px;color:var(--sub)}
+.recommend .headline{margin-bottom:10px;min-height:0}
+.recommend .headline .icon{height:32px;width:32px;margin-right:-7px}
+.recommend .sourceLink{margin:0}
+.recommend+.row{margin-top:23px}
+.recommend .action{border-radius:22px}
+.question{border:1px solid var(--edge);border-radius:var(--radius);padding:22px 24px;margin:20px 0 5px}
+.question h3{margin:6px 0 16px;font-size:18px;font-weight:550}
+.choice{justify-content:flex-start;text-align:left;gap:13px;border-top:1px solid var(--rule);font-size:16px;width:100%;padding:13px 4px}
+.choice .letter{flex:none;text-align:center;width:25px;color:var(--sub);font:15px ui-monospace,monospace}
+.choice .ico{margin-left:auto}
+.choice.picked{color:var(--blue)}
+.choice.correct{color:var(--good)}
+.choice.no{color:var(--warm)}
+.explain{padding:12px 0 13px;font-size:15px;line-height:1.8}
+.figure{border:1px solid var(--edge);border-radius:var(--radius);padding:18px 22px 16px;min-width:0;background:var(--paper);line-height:1.6;margin:14px 0}
+.figure .cap{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.figure .cap .icon{margin:-5px -8px -5px 0}
+.figure h3{font-size:16px;line-height:1.5}
+.figure svg.graph{display:block;width:100%;height:auto;overflow:visible;margin:4px 0}
+.figure figcaption{color:var(--sub);font-size:12px;margin-top:6px;text-wrap:pretty}
+.graph text{fill:var(--sub);font:13px "Segoe UI","Microsoft YaHei",sans-serif}
+.graph .label{font-size:13px;font-weight:500;fill:var(--blue);stroke:var(--paper);stroke-width:4px;paint-order:stroke;stroke-linejoin:round}
+.indicators{display:flex;align-items:center;margin:12px 0 2px;font-size:13px;gap:27px;color:var(--sub)}
+.indicators .stat{display:flex;gap:7px;align-items:baseline}
+.indicators strong{color:var(--ink);font-size:19px;font-weight:550;line-height:1.35;font-variant-numeric:tabular-nums}
+.indicators .value{margin-left:auto}
+.indicators .value strong{font-size:23px;color:var(--blue)}
+.slide{display:flex;gap:14px;padding:12px 0 0;border-top:1px solid var(--rule);align-items:center;font-size:14px}
+.slide input{width:100%;height:38px;accent-color:var(--blue);flex:1;cursor:pointer;min-width:52px}
+.slide output{font-weight:600;font-variant-numeric:tabular-nums;min-width:4ch;text-align:right}
+.slide .icon{height:40px;width:40px;margin-right:-8px}
+.answer .bar,.plotLinks{gap:9px}
+.figure .small{margin-top:8px}
+.formula{font-family:"Cambria Math","Times New Roman",serif;font-size:1.23em;letter-spacing:.05px}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:20px 0}
+.flow .right{width:16px;color:var(--sub)}
+.flow button{font-size:14px;border-bottom:2px solid var(--edge);padding:6px 0;min-height:44px}
+.flow button[aria-pressed=true]{border-color:var(--blue);color:var(--blue)}
+.flowtext{min-height:92px}
+.handoff{display:flex;align-items:center;gap:10px;border-left:2px solid var(--blue);padding:6px 0 6px 14px;margin-top:18px;color:var(--sub);font-size:14px}
+.handoff b{color:var(--ink)}
+.reply+.reply{margin-top:20px}
+.reply .user{margin:19px 0}
+.loading{display:flex;align-items:center;gap:12px;color:var(--sub);min-height:60px}
+.pulse{width:10px;height:10px;border-radius:50%;background:var(--ink);animation:blink 1.2s infinite alternate}
+@keyframes blink{to{opacity:.25}}
+.readerHead{display:flex;align-items:center;gap:12px;min-height:50px;border-bottom:1px solid var(--rule);padding:0 23px}
+.readerHead .icon{width:36px;height:36px}
+.readerHead .pager{margin-left:auto}
+.pane{width:clamp(380px,39%,570px);min-height:0;display:flex;flex-direction:column;border-left:1px solid var(--rule)}
+.pane .logInner,.pane .composerInner{padding-inline:20px}
+.pane .logInner{padding-top:24px}
+.pane .answer{font-size:15px}
+.pane .figure,.pane .question{padding:16px}
+.pane .indicators{gap:14px;align-items:stretch}
+.pane .indicators .stat{display:block;font-size:12px}
+.pane .indicators strong{display:block}
+.pane .slide{gap:8px;font-size:13px}
+.pane .hintfoot{display:none}
+.pane .composer{padding-bottom:17px}
+.docPage{width:min(100%,748px);margin-inline:auto;padding:40px clamp(25px,5vw,78px) 96px;line-height:1.94;font-size:16px}
+.docPage h1{font-size:26px;margin:12px 0 26px}
+.docPage h2{margin:23px 0 10px;font-size:18px}
+.docPage blockquote{padding:6px 0 6px 18px;border-left:3px solid var(--edge);background:none;margin:19px 0;color:var(--sub)}
+.docPage .equation{font:23px/1.65 "Cambria Math",serif;padding:19px 0;text-align:center}
+.docPage .focus{background:linear-gradient(to top,var(--tint) 58%,transparent 58%)}
+.docFoot{display:flex;align-items:center;justify-content:center;gap:15px;padding:10px 14px max(15px,var(--safe));border-top:1px solid var(--rule)}
+.notearea{width:100%;padding:4px 0;font-size:16px;line-height:2;border:0;outline-offset:4px;min-height:265px;display:block;background:none;resize:vertical}
+.textInput,.textArea{width:100%;padding:10px 12px;border-radius:8px;background:var(--paper);border:1px solid var(--edge);font-size:16px}
+.textArea{min-height:116px;resize:vertical}
+.noteTitle{width:100%;padding:10px 0 18px;background:transparent;border:0;border-bottom:1px solid var(--rule);font-weight:600;font-size:22px}
+.noteTitle:focus,.notearea:focus{outline:none;border-color:var(--blue)}
+dialog{width:min(490px,calc(100% - 26px));border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:17px;padding:0;box-shadow:0 21px 64px #12181820;max-height:88dvh;overscroll-behavior:contain}
+dialog.wide{width:min(858px,calc(100% - 32px))}
+dialog::backdrop{background:#111a2547}
+.dialogTop{display:flex;align-items:center;gap:10px;padding:16px 17px 11px 24px;position:sticky;top:0;background:var(--paper);z-index:1}
+.dialogTop h2{font-size:18px}
+.dialogContent{padding:3px 24px 25px;overflow-wrap:anywhere}
+.dialogContent .row{min-height:52px;padding-block:12px;gap:13px;border-bottom:0}
+.dialogContent .row .lead{color:var(--ink)}
+.dialogContent .row small{font-size:13px;margin-top:3px}
+.dialogContent .row b{font-weight:500}
+.dialogContent .row+.row{border-top:1px solid var(--rule)}
+.dialogContent p{font-size:15px;line-height:1.8}
+.dialogContent .small{font-size:13px}
+.dialogContent .headline{margin-top:13px}
+.dialogContent .bar{margin-top:21px;justify-content:flex-end}
+.dialogContent label{display:block;color:var(--sub);font-size:14px;margin:12px 0 5px}
+.dialogContent .formrow{display:flex;gap:12px}
+.formrow>*{flex:1;min-width:0}
+.dialogContent .figure{border:none;padding:0;margin:0}
+.dialogContent .figure label{margin:0}
+.srMsg,#notice{position:fixed;bottom:calc(22px + var(--safe));left:50%;transform:translateX(-50%);z-index:8;max-width:calc(100% - 28px);pointer-events:none}
+#notice:not(:empty){padding:10px 16px;border-radius:10px;background:var(--solid);color:var(--over);font-size:14px;box-shadow:var(--shadow);text-align:center;width:max-content}
+.alarm{font-weight:500;font-size:22px;font-variant-numeric:tabular-nums}
+@media(min-width:961px){
+ .topic,.question,.figure,.recommend,.docPage{container-type:inline-size}
+ .wideApp:not(.folded) .pane .action{padding-inline:12px}
+}
+@media(max-width:1130px) and (min-width:901px){
+ #app{--rail:198px}
+ .docPage{padding:30px 27px 65px}
+ .inner{padding-inline:30px}
+ .schoolTop{column-gap:23px}
+}
+@media(max-width:900px){
+ #app,#app.folded{display:block}
+ #stage{height:100%}
+ aside.rail,.largeOnly{display:none!important}
+ nav.bottom{display:flex;justify-content:space-around;gap:6px;align-items:center;padding:4px 13px max(4px,var(--safe));border-top:1px solid var(--rule);background:var(--paper)}
+ nav.bottom button{flex:1;min-height:54px;flex-direction:column;gap:3px;color:var(--sub);font-size:11px}
+ nav.bottom button[aria-current=page]{color:var(--blue);font-weight:550}
+ nav.bottom .ico{width:22px;height:22px}
+ .phone{display:inline-flex}
+ header.top{height:59px;padding:0 15px;gap:6px}
+ .top .title{font-size:19px;font-weight:600}
+ .top .title small{display:none}
+ .top .mobileName{display:inline}
+ .top .icon{width:44px;height:46px}
+ .inner{padding:20px 28px 60px}
+ .outerTitle h1{font-size:23px}
+ .composer{padding-bottom:12px}
+ .hintfoot{display:none}
+ .logInner{padding-top:11px}
+ .hello{padding-top:7vh}
+ .hello h1{font-size:25px}
+ .sourceLink,.quiet,.link{min-height:42px}
+ .action,.primary{min-height:44px}
+ .editBox{padding:5px 6px}
+ .editLine .icon{width:44px;height:44px}
+ .editBox{border-radius:27px}
+ .editBox textarea{margin-bottom:2px}
+ .pane{width:100%;border:0;position:absolute;inset:0;z-index:3;background:var(--paper)}
+ .pane .composer{padding-bottom:max(12px,var(--safe))}
+ .tabRoot{border-top:0}
+ .dialogTop .icon{width:44px;height:44px}
+ #notice{bottom:calc(80px + var(--safe))}
+}
+@media(max-width:640px){
+ .inner{padding:16px 21px 38px}
+ header.top{padding-left:18px;padding-right:10px;gap:1px}
+ header.top.detail{padding-left:6px;gap:3px;border-bottom:1px solid var(--rule)}
+ header.top .title{font-size:21px}
+ header.top.detail .title{font-size:16px}
+ header.top.chat .title{font-size:17px;text-align:center}
+ header.top.chat{padding-left:6px}
+ .hero{margin-bottom:18px}
+ .school{padding-top:0}
+ .schoolTop{display:block;border-bottom:0}
+ .schoolTop .slot{border-bottom:1px solid var(--rule);padding:9px 0 13px}
+ .bookline{gap:15px;min-height:70px;padding:4px 0 8px}
+ .bookline .lbl{font-size:16px;letter-spacing:.05px}
+ .bookline .detail{font-size:13px;margin-top:4px}
+ .bookline .cover{width:44px;height:54px}
+ .bookline .time{font-size:18px;letter-spacing:-.4px}
+ .school .headline h2{font-size:17px}
+ .school .headline{font-size:13px}
+ .school .link{font-size:13px}
+ .school .courseList{margin-top:13px}
+ .course-row{min-height:57px;gap:10px}
+ .course-row .courseHint{display:none}
+ .course-row .csub{font-size:12px}
+ .course-row .cname{font-size:16px}
+ .stack>*+*{margin-top:11px}
+ .section{margin-top:24px}
+ .logInner,.composerInner{padding-inline:17px}
+ .composerInner{padding-inline:13px}
+ .logInner{padding-bottom:11px}
+ .prompt{font-size:15px}
+ .user{margin-bottom:16px}
+ .hello{padding-top:3.8vh}
+ .hello h1{font-size:23px;margin-bottom:23px}
+ .recommend{padding:16px 18px 18px}
+ .recommend h2{font-size:18px}
+ .recommend+.row{margin-top:10px}
+ .question,.figure{padding:15px 16px;margin-top:12px}
+ .question h3{font-size:16px;line-height:1.7}
+ .question .action,.question .primary{padding-inline:13px}
+ .question .bar{flex-wrap:wrap}
+ .indicators{gap:16px;align-items:stretch;margin-top:11px}
+ .indicators .stat{font-size:12px;display:block}
+ .indicators strong{display:block;font-size:18px}
+ .indicators .value strong{font-size:21px}
+ .slide{gap:7px;font-size:13px}
+ .figure h3{font-size:15px}
+ .answer{font-size:15.5px}
+ .replyTools .icon{height:44px;width:44px}
+ .docPage{padding:24px 22px 80px;font-size:16px}
+ .docPage h1{font-size:23px;margin:10px 0 18px}
+ .readerHead{padding:0 13px;gap:7px}
+ .readerHead .icon{width:42px;height:43px}
+ .docFoot{gap:7px;justify-content:space-between;padding-inline:14px}
+ .docFoot button{padding-inline:12px}
+ .pane .logInner{padding-inline:16px}
+ .pane .composerInner{padding-inline:12px}
+ dialog,dialog.wide{width:100%;max-width:100%;max-height:88dvh;margin:auto auto 0;border:none;border-radius:19px 19px 0 0}
+ .dialogContent{padding:0 21px calc(22px + var(--safe))}
+ .dialogTop{padding:11px 11px 9px 21px}
+ .dialogContent .bar{justify-content:flex-start;flex-wrap:wrap}
+ .dialogContent .row{min-height:56px}
+ .dialogContent .row small{font-size:12.5px}
+ .dialogContent .formrow{gap:8px}
+ .dialogContent .textInput{padding:10px}
+ .flow{gap:6px}
+ .flow button{font-size:13px}
+}
+@media(max-height:520px){
+ header.top{height:48px}
+ nav.bottom{padding-block:0}
+ nav.bottom button{min-height:43px;gap:1px}
+ nav.bottom .ico{width:18px;height:18px}
+ .editBox textarea{max-height:68px}
+ .hello{padding-top:0}
+ .attached{margin-bottom:0}
+ .composer{padding-block:4px}
+}
+@media(max-width:365px){
+ .inner{padding-inline:16px}
+ .dialogContent,.logInner{padding-inline:14px}
+ .recommend,.question,.figure{padding-inline:13px}
+ .action,.primary{padding-inline:11px}
+ .bookline{gap:11px}
+ .course-row{gap:8px}
+ .docFoot button{padding-inline:10px}
+ .replyTools{gap:0}
+ .indicators{gap:10px}
+ .slide{gap:6px}
+ .slide .icon{width:32px}
+ .slide label{max-width:78px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<dialog id="sheet" aria-labelledby="dt"></dialog>
+<div id="notice" role="status"></div>
+<noscript>请在允许 JavaScript 的浏览器打开这份离线样机。</noscript>
+<script>
+;(()=>{
+'use strict'
+
+// 所有内容均为本地样例。打开文件不请求外网，不调用模型和设备权限。
+const $ = (q,el=document)=>el.querySelector(q)
+const $$ = (q,el=document)=>[...el.querySelectorAll(q)]
+const escapeText = s=>String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]))
+const paths={
+ brand:"M3 16C5 16 5.5 7 8 7S10 17 12 17 14.5 4 17 4 18.5 14 21 14M4 20H20",
+ left:"M15 5 8 12l7 7", right:"M9 5l7 7-7 7",down:"m6 9 6 6 6-6",up:"M12 20V4m-7 7 7-7 7 7",
+ back:"M20 12H4m7-7-7 7 7 7",next:"M4 12h16m-7-7 7 7-7 7",
+ close:"m6 6 12 12M18 6 6 18",plus:"M5 12h14m-7-7v14",mark:"m4 12 5 5L20 6",
+ chat:"M6 19 3 21l1-5.4A8.7 8.7 0 0 1 3 12C3 6.8 6.6 3 12 3s9 3.8 9 9-3.6 8.7-9 8.7c-2.5 0-4.3-.7-6-1.7Z",
+ study:"M5 19.2V5.5A2.5 2.5 0 0 1 7.5 3H19v18H7.5A2.5 2.5 0 1 1 7.5 16H19M9 7h6",
+ follow:"M20.5 11.5v6A3.5 3.5 0 0 1 17 21H6.5A3.5 3.5 0 0 1 3 17.5v-11A3.5 3.5 0 0 1 6.5 3H16m-8 8 4 4 9-10",
+ search:"M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Zm-2.2 5.3L21 21",
+ folder:"M3 6a2 2 0 0 1 2-2h4l2.6 2.8H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6Zm0 4h18",
+ attach:"M20 10.5 11 19.4a5.4 5.4 0 1 1-7.6-7.6l9-9a3.6 3.6 0 0 1 5 5.1l-8.7 8.7a1.8 1.8 0 1 1-2.5-2.5l7.9-8",
+ calendar:"M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM7 3v4m10-4v4M3 10h18M7 14h3m4 0h2",
+ mic:"M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0ZM5 10v1a7 7 0 0 0 14 0v-1m-7 8v3",
+ paper:"M6 3h8l5 5v13H5V3Z M14 3v5h5M8 12h8M8 16h6",
+ library:"M4 4v16M8 4v16M12 4v16M16 5l5 14",
+ edit:"m14 5 5 5m-15 10 1-5L17 3a1.4 1.4 0 0 1 2 0l2 2a1.4 1.4 0 0 1 0 2L9 19Zm9 0h8",
+ note:"M14 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8M10 14l1-4 8-8 3 3-8 8Z",
+ book:"M12 6C9 4 6 4 2 4v15c4 0 7 0 10 2 3-2 6-2 10-2V4c-4 0-7 0-10 2ZM12 6v15",
+ save:"M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4Z",
+ loop:"M4 5v6h6M4.6 10A8.5 8.5 0 1 1 6.5 18.2",
+ plot:"M3 3v17h18M5 15c4-14 7-14 10-5s4 7 6 2",
+ map:"M4 4h6v5H4zm10 11h6v5h-6zM7 9v6a2.5 2.5 0 0 0 2.5 2.5H14M10 6.5h9m-3-3 3 3-3 3",
+ bell:"M5 11a7 7 0 1 1 14 0v2l2 4H3l2-4Zm5 9a2.5 2.5 0 0 0 4 0",
+ more:"M5 12h.01M12 12h.01M19 12h.01",
+ expand:"M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6",
+ menu:"M3 6h18M3 12h13m-13 6h18",
+ panel:"M3 6c0-1 1-2 2-2h14c1 0 2 1 2 2v12c0 1-1 2-2 2H5c-1 0-2-1-2-2ZM9 4v16",
+ clock:"M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3.5 2",
+ person:"M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 7 0 1 1 16 0",
+ info:"M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 11v6m0-10v.5",
+ adjust:"M3 6h5m4 0h9M3 18h9m4 0h5M3 12h11m4 0h3M8 4v4m8 2v4m-3 2v4",
+ copy:"M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM3 15V4a1 1 0 0 1 1-1h11",
+ pause:"M8 5v14m8-14v14",play:"M7 4v16l13-8Z",stop:"M7 7h10v10H7Z",
+ pin:"M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 0 1 14 0Zm-4.5 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z"
+}
+function I(k,c=''){return `<svg class="ico ${c}" aria-hidden="true" viewBox="0 0 24 24" fill="${k==='stop'?'currentColor':'none'}" stroke="currentColor" stroke-width="${k==='more'?3.5:1.75}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[k]}"/></svg>`}
+const ic=(k,l,a,c='')=>`<button class="icon ${c}" title="${l}" aria-label="${l}" data-do="${a}">${I(k)}</button>`
+const B=(label,action,css='action',k='')=>`<button data-do="${action}" class="${css}">${k?I(k):''}${label}</button>`
+const L=(l,a,k='')=>B(l,a,'link',k)
+const P=(l,a,k='')=>B(l,a,'primary',k)
+const row=(icon,label,sub,a,tail='',cls='')=>`<button class="row ${cls}" data-do="${a}">${icon?`<span class="lead">${I(icon)}</span>`:''}<span class="grow"><b>${label}</b>${sub?`<small>${sub}</small>`:''}</span>${tail?`<span class="tail">${tail}</span>`:''}${I('right','right')}</button>`
+const header=(l,r='',css='')=>`<div class="headline ${css}"><h2>${l}</h2>${r}</div>`
+const tabs=(list,n,op)=>`<div class="subnav">${list.map((s,i)=>`<button data-do="${op}:${i}" aria-pressed="${i===n}">${s}</button>`).join('')}</div>`
+const group=s=>`<div class="bar wrap">${s}</div>`
+const inner=(html,cl='')=>`<div class="scroll" id="bodyScroll"><div class="inner ${cl}">${html}</div></div>`
+const tip=(t)=>`<div class="handoff">${I('info')}<span>${t}</span></div>`
+const courses=['电磁场与微波','通信网理论基础 B','信息论与编码基础 B','通信系统建模与仿真','数字信号处理','通信电子电路','移动通信','信号与系统','篮球','通信网理论基础']
+const series=['第 5 章　传输线上的驻波','路由选择与转发','第 5 章　信道容量','系统建模实验','采样与频谱','谐振回路','多径传播','时域与频域','投篮动作记录','网络层期末提纲']
+const excerpts=[
+ '入射波与反射波在传输线上叠加。电压幅度最大处称为波腹，最小处称为波节。两者的幅度之比就是电压驻波比。',
+ '路由器匹配目的地址时，如果命中多条前缀，使用匹配位数最多的那一条。可以先把前缀写成二进制，再逐位比较。',
+ '二元对称信道中，每一位以概率 p 翻转。若 p 等于 1，接收方把每一位再翻一次，就可以恢复原来的输入。',
+ '先搭建不含信道噪声的基准模型，对照输入与输出，再改变单一参数观察结果。',
+ '采样会使频谱在频域以采样频率为间隔重复。相邻频谱一旦重叠，就发生混叠。',
+ '理想串联谐振时，电感和电容的电抗相互抵消，电路呈纯电阻性。',
+ '同一信号经过多条路径到达接收端，传播时延和相位可能不同，叠加后强度会改变。',
+ '一个信号可以从时间变化和频率组成两个角度观察。时域的平移会改变频谱的相位。',
+ '今天练习了原地投篮。下一次记录投篮位置、出手次数和命中数，比较近距离动作是否更稳定。',
+ '复习时先画出两台主机之间的路由器，再标注各跳使用的源、目的地址。'
+]
+const schedule=[['周一','08:00','09:35',1,'未来学习大楼 309–311'],['周一','14:00','15:35',0,'理科楼 301'],['周二','09:20','10:55',2,'教学楼 208'],['周四','10:10','11:45',3,'信息实验楼 402']]
+const topicTitles={home:'阿蓝',guide:'传输线上的驻波',plot:'传输线上的驻波',map:'概念之间的关系',study:'学习',follow:'跟进',library:'查找资料',week:'下周课表',course:'课程',read:'阅读',note:'我的笔记',quiz:'回忆练习',chat:'对话'}
+const names={home:'对话',study:'学习',follow:'跟进'}
+const icons={home:'chat',study:'study',follow:'follow'}
+const materials=i=>series[i]+' · '+courses[i]
+const rawFile=i=>i===2?'13221411_信息论与编码理论.第5章.信道容量.pdf':series[i].replace('　',' ')+' · 教学节选'
+const materialsTitle=i=>i===2?'第 5 章　信道容量':series[i]
+const quiz=[
+ {q:'入射波幅度是 1，反射波幅度是 0.5。电压驻波比是多少？',answers:['1.5','2','3'],why:['1.5 是波腹处的最大幅度。还要除以波节处的最小幅度。','2 是入射与反射的幅度之比。驻波比比较的是叠加之后的最大值和最小值。','你找对了要比较的两个量。'],correct:2,hint:'两列波同相时会相加，反相时会相减。先分别算出这两个数。',result:'同相时是 1.5，反相时是 0.5。相除得到 3。'},
+ {q:'如果电压反射系数改为 0.2，电压驻波比会变成多少？',answers:['1.2','1.5','5'],why:['这是相加后的幅度，还差一步。','对。反射变小，波峰和波谷也更接近。','你算的是 1 ÷ 0.2。要比较的是合成波的峰值和谷值。'],correct:1,hint:'最大幅度是 1.2，最小幅度是 0.8。哪一个该放在分母？',result:'1.2 ÷ 0.8 = 1.5。'},
+ {q:'二元对称信道中，每个比特一定会翻转。每次使用的信道容量是多少？',answers:['0 比特','0.5 比特','1 比特'],correct:2,hint:'如果知道每一位都会翻转，能不能把它翻回来？',why:['必然翻转的映射是可逆的。','完全随机翻转和确定翻转是两种情形。','对。每个输出都唯一对应一个输入。'],result:'接收端再翻转一次即可还原，所以每次使用仍能传输 1 比特。'}
+]
+quiz.push(
+ {q:'负载端的反射电压幅度是 0.5，入射幅度是 1。反射系数的幅度是多少？',answers:['0.5','1.5','2'],correct:0,hint:'用反射电压的幅度除以入射电压的幅度。',why:['对，分子是反射波。','1.5 是两列波同相时的幅度。','这个结果把分子和分母放反了。'],result:'|Γ| = 0.5 ÷ 1 = 0.5。'},
+ {q:'入射波幅度为 1，反射波幅度为 0.5。两者叠加后的最小幅度是多少？',answers:['0','0.5','1.5'],correct:1,hint:'相反方向的两个向量相加，长度相减。',why:['两列波幅度相等，才有可能完全抵消。','对，反相时两列波的幅度相减。','这是同相时的最大值。'],result:'最小幅度是 1 − 0.5 = 0.5。'}
+)
+const app=$('#app'),modal=$('#sheet')
+const compact=matchMedia('(max-width:900px)')
+const state={
+ scene:'evening',folded:false,term:0,cid:0,lesson:-1,courseTab:0,lib:0,query:'',page:12,anchorPage:12,
+ rho:.5,relation:0,qi:0,chosen:{},hints:{},draft:{},messages:{},busy:null,bound:null,
+ noteTitle:'反射系数与驻波比',note:'',savedNote:'',savedTitle:'',noteCourse:0,
+ plan:null,hidden:false,followDone:false,task:'交通信网实验报告',muted:false,feedback:'',sheet:'',expanded:false,
+ noteOrigin:12,entry:'',session:Math.random().toString(36).slice(2),activity:'',empty:false,view:'home'
+}
+const s=state
+let toastTimer,answerTimer
+function toast(message){
+ clearTimeout(toastTimer);$('#notice').textContent=message
+ toastTimer=setTimeout(()=>$('#notice').textContent='',2600)
+}
+const escapes={morning:'study',evening:'study',empty:'study',school:'study',recommend:'home',reading:'read',tools:'home',review:'guide',start:'home',split:'read',scene:'home'}
+function init(){
+ let key=location.hash.slice(1)
+ if(key==='morning')s.scene='morning'
+ if(key==='empty'){s.empty=true;s.scene='empty'}
+ if(key==='split')s.activity='plot'
+ if(key==='quiz')s.qi=2
+ if(key==='course')s.cid=1
+ if(key==='note'){editKey='plot';s.note=noteTemplate();s.savedNote=s.note;s.savedTitle=s.noteTitle;rememberNote()}
+ s.view=escapes[key]|| (Object.hasOwn(topicTitles,key)?key:'home')
+ s.entry=s.view
+ history.replaceState(snap(0),'','#'+(key||s.view))
+ render()
+ if(key==='tools'||key==='scene')show(key)
+}
+function scope(){return s.view==='read'&&s.activity?'read'+s.cid+'-'+s.page:s.view}
+function snap(depth=history.state?.depth||0){
+ return {session:s.session,depth,at:s.view,cid:s.cid,lesson:s.lesson,courseTab:s.courseTab,activity:s.activity,
+ page:s.page,noteId:editKey,qi:s.qi,query:s.query,lib:s.lib,term:s.term,sheet:s.sheet,scroll:['#bodyScroll','#docScroll','#chatScroll'].map(k=>$(k)?.scrollTop||0),
+ focus:document.activeElement?.dataset?.do}
+}
+function mark(){if(history.state?.session===s.session)history.replaceState(snap(),'')}
+function dismiss(){
+ if(s.sheet){modal.close();s.sheet='';modal.innerHTML=''}
+}
+function push(view,opts={},replace=false){
+ if(s.sheet)replace=true
+ else mark()
+ dismiss()
+ if(!Object.hasOwn(topicTitles,view))return
+ let depth=(history.state?.depth||0)+(replace?0:1)
+ Object.assign(s,{view,activity:'',lesson:-1},opts)
+ history[replace?'replaceState':'pushState'](snap(depth),'','#'+view)
+ render()
+}
+function root(view,opts={}){push(view,opts,false)}
+function back(){
+ if(history.state?.depth>0)history.back()
+ else if(s.sheet){dismiss();history.replaceState(snap(),'')}
+ else if(s.view==='read'&&s.activity)push('read',{activity:''},true)
+ else if(s.view==='home'||s.view==='study'||s.view==='follow')show('scene')
+ else push(section(),{},true)
+}
+function restore(a){
+ if(!a||a.session!==s.session)return
+ dismiss()
+ Object.assign(s,{view:a.at,cid:a.cid,lesson:a.lesson,activity:a.activity,courseTab:a.courseTab,page:a.page,qi:a.qi,query:a.query,lib:a.lib,term:a.term})
+ if(a.at==='note'&&notes.has(a.noteId))openSaved(a.noteId,true)
+ render()
+ if(a.sheet)show(a.sheet,true)
+ requestAnimationFrame(()=>{
+  ;['#bodyScroll','#docScroll','#chatScroll'].forEach((sel,i)=>{if($(sel))$(sel).scrollTop=a.scroll[i]||0})
+  if(a.focus){const f=$$('[data-do]').find(el=>el.dataset.do===a.focus&&el.offsetWidth>0);f?.focus({preventScroll:true})}
+ })
+}
+window.addEventListener('popstate',ev=>restore(ev.state))
+function section(){
+ if(['study','read','course','week','note','library'].includes(s.view))return 'study'
+ if(s.view==='follow'||s.view==='quiz')return 'follow'
+ return 'home'
+}
+function nav(phone=false){return Object.keys(names).map(v=>`<button data-do="root:${v}" class="${phone?'':'snav'}" ${section()===v?'aria-current="page"':''} title="${names[v]}" aria-label="${names[v]}">${I(icons[v])}<span class="label">${names[v]}</span></button>`).join('')}
+function rail(){
+ const item=(k,t,a)=>`<button class="snav" title="${t}" aria-label="${t}" data-do="${a}">${I(k)}<span class="label">${t}</span></button>`
+ return `<aside class="rail"><div class="sideHead"><div class="brand">${I('brand')}阿蓝</div>${ic('panel',s.folded?'展开侧栏':'收起侧栏','fold')}</div>
+ ${item('search','搜索','search')}
+ <nav aria-label="主导航">${nav()}</nav>
+ ${!s.empty?`<div class="recents"><small>最近打开</small>
+ <button data-do="goto:plot" ${s.view==='plot'?'aria-current="page"':''}>传输线上的驻波</button>
+ <button data-do="source:0">课件 · 电磁场与微波</button>
+ <button data-do="course:1">通信网理论基础 B</button>
+ <button data-do="source:2">信息论 · 信道容量</button>
+ ${s.savedNote?B(escapeText(s.savedTitle||'未命名笔记'),'noteedit',''):''}
+ </div>`:''}<div class="railBottom">
+ ${item('library','全部资料','library')+item('adjust','样机场景','show:scene')+item('person','偏好与记忆','show:prefs')}</div></aside>`
+}
+
+
+function top(){
+ const v=s.view,more=ic('more','更多','show:menu')
+ const backBtn=ic('back','返回上一处','back')
+ const start=ic('menu','对话记录','show:history','phone')
+ const mode=ic('note','新对话','newChat')
+ const title=(name,sub='')=>`<div class="title">${name}${sub?`<small>${sub}</small>`:''}</div>`
+ let left='',main=title(topicTitles[v]),right=more,cl=''
+ if(v==='home'||v==='chat'){
+   cl='chat';left=start;main=title('阿蓝')
+   right=ic('search','搜索','search','largeOnly')+more
+   if(v==='chat')right=mode+more
+ }else if(v==='study'){
+   right=ic('mic','课堂录音','show:record')+ic('search','搜索课程与全部资料','search')+more
+ }else if(v==='follow'){
+   right=ic('plus','添加提醒','show:task')+more
+ }else{
+   cl='detail';left=backBtn
+   if(v==='course'){main=title(courses[s.cid]);right=ic('search','在本课查找','courseSearch')+more}
+   if(v==='library'){main=title('全部资料');right=ic('plus','添加资料','show:import')+more}
+   if(v==='week'){main=title(s.scene==='morning'?'本周课表':'下周课表');right=more}
+   if(v==='read'){main=title(courses[s.cid],materialsTitle(s.cid));right=ic('info','资料信息','show:info')+(s.activity?'':more)}
+   if(v==='note'){main=title('笔记',courses[s.noteCourse]);right=B('保存','save','primary')+more}
+   if(['guide','quiz','map','plot'].includes(v))right=ic('note','新对话','newChat','largeOnly')+more
+ }
+ return `<header class="top ${cl}">${left}${main}${right}</header>`
+}
+function learning(){
+ if(s.empty)return inner(`<section class="noData"><h1>先打开一份学习资料</h1>
+ <p>发一份课件来，就能边读边问。暂时不用建课程，也可以从课表开始。</p>${group(P('添加课件','show:import','plus')+B('导入课表','show:week','quiet','calendar'))}</section>`)
+ const now=s.scene==='morning'
+ const resume=`<section class="slot"><div class="headline"><span>继续阅读</span></div>
+ <button class="bookline" data-do="source:0"><span class="cover">${I('book')}</span><span class="grow"><span class="lbl">传输线上的驻波</span>
+ <span class="detail">电磁场与微波 · 第 ${s.anchorPage} 页</span></span>${I('right','right')}</button></section>`
+ const course=`<section class="slot"><div class="headline"><span>${now?'下一节课 · 还有 12 分钟':'明天上午'}</span>${L(now?'本周课表':'下周课表','goto:week')}</div>
+ <button class="bookline" data-do="${now?'source:1':'lesson:0'}"><span><span class="time">08:00</span><span class="marker">${now?'至 09:35':'周一'}</span></span>
+ <span class="grow"><span class="lbl">通信网理论基础 B</span><span class="detail">未来学习大楼 309–311${now?' · 打开课件':''}</span></span>${I('right','right')}</button></section>`
+ const groups=s.term===2?[9]:s.term===1?courses.map((_,i)=>i):courses.slice(0,9).map((_,i)=>i)
+ return inner(`<div class="schoolTop">${now?course+resume:resume+course}</div>
+ <section class="courseList">${header('我的课程',B(['本学期','全部学期','大二下'][s.term]+I('down'),'show:terms','quiet'))}
+ ${groups.map((i)=>`<button class="row course-row" data-do="course:${i}"><span class="grow cname">${courses[i]}</span><span class="courseHint">${i<4?series[i]:''}</span>${i===9?'<span class="csub">大二下</span>':i===0&&s.savedNote?'<span class="csub">刚记过笔记</span>':''}${I('right','turn')}</button>`).join('')}
+ </section><div class="headline">${L('添加资料','show:import','plus')}${L('管理课表','show:week','calendar')}</div>`,'school')
+}
+function week(){
+ return inner(`<div class="outerTitle"><h1>12 月 14 日至 20 日</h1>${L('管理','show:week')}</div>
+ <div class="small muted">按学校所在地显示 · 北京时间</div>
+ ${schedule.map(([day,from,to,i,place],j)=>`${j===0||day!==schedule[j-1][0]?`<section class="headline section">${day}　12 月 ${[14,14,15,17][j]} 日</section>`:''}<button class="row" data-do="lesson:${j}"><span class="day">${from}<small>${to}</small></span><span class="entry grow ${j===0?'marked':''}"> <b>${courses[i]}</b><small>${place}</small></span>${I('right','right')}</button>`).join('')}
+ <p class="muted small section">这一周共 4 节课。可选择课次查看相关材料。</p>`,'narrow')
+}
+function course(){
+ const i=s.cid
+ const scheduled=s.lesson>=0?schedule[s.lesson]:schedule.find(x=>x[3]===i)
+ const has=[...notes].filter(([k,n])=>n.saved&&n.i===i).map(([k,n])=>row('edit',escapeText(n.name),'我的笔记','editSaved:'+k)).join('')
+ let list=row('paper',series[i],i===0?'讲义 · 上次读到第 '+s.anchorPage+' 页':i===2?'课件 · 第 2 页':'课程节选','source:'+i)
+ if(!s.courseTab)list+=has
+ else if(s.courseTab===1)list=(has||'<p class="muted section">这门课还没有笔记。</p>')+L('写一篇笔记','notehere','note')
+ else if(s.courseTab===2)list=scheduled?row('calendar',scheduled[0]+' '+scheduled[1]+'–'+scheduled[2],scheduled[4],'goto:week')+row('mic','课堂录音','查看录音如何关联到本节课','show:record'):'<p class="muted section">还没有排课，仍可阅读和记笔记。</p>'
+ return inner(`<section class="stack">
+ ${scheduled?`<p class="muted">${s.lesson>=0?'本节课':'课表'} · ${scheduled[0]} ${scheduled[1]}–${scheduled[2]}<br>${scheduled[4]}</p>`:''}
+ ${s.lesson>=0?'<div class="small muted">本课最近资料 · 未指定本节课件</div>':''}<h1>${series[i]}</h1>
+ <p>${excerpts[i]}</p>
+ ${group(P(s.lesson>=0?'打开这份资料':'继续阅读','source:'+i,'book')+B('记笔记','notehere','quiet','edit'))}</section>
+ <section class="section">${tabs(['课程资料','笔记','课堂记录'],s.courseTab,'tab')}${list}</section>
+ <div class="headline">${L('添加资料','show:import','plus')}${i===0?L('看概念关系','goto:map','map'):''}</div>`,'narrow')
+}
+function results(){
+ const q=s.query.toLowerCase().trim(),m=(...a)=>!q||a.join(' ').toLowerCase().includes(q)
+ const items=[]
+ if(!s.empty){
+ if([0,1].includes(s.lib))for(const [key,n] of notes)if(n.saved&&m(n.name,n.saved,courses[n.i]))items.push(row('edit',escapeText(n.name),'笔记 · '+courses[n.i],'editSaved:'+key))
+ if(s.lib===0||s.lib===2)series.forEach((title,i)=>{
+   if(m(title,courses[i],rawFile(i),excerpts[i],i===0?'电压反射系数 0.5 驻波比 波峰 波谷':'',i===2?'翻转概率 互信息':'')){
+    let x=courses[i]+(i===0?' · 上次读到第 '+s.anchorPage+' 页':i===2?' · 第 2 页':i===9?' · 大二下':'')
+    if(q&&excerpts[i].includes(q))x=excerpts[i].slice(0,60)
+    items.push(row('paper',title,x,'source:'+i))
+   }
+ })
+ if([0,1,3].includes(s.lib)&&m('随手记的问题','公式中的电压是哪一个幅值'))items.splice(q?0:1,0,row('edit','随手记的问题','未归类 · 公式中的电压是哪一个幅值？','show:loose'))
+ if(s.lib===0&&q){
+  courses.forEach((l,i)=>{if(m(l))items.unshift(row('study',l,i===9?'课程 · 大二下':'课程 · 本学期','course:'+i))})
+  if(m('传输线上的驻波 电压反射系数 波峰 波谷 驻波比'))items.push(row('chat','传输线上的驻波','对话 · 反射系数为什么不是驻波比？','goto:plot'))
+ }
+ }
+ if(!items.length)return `<div class="noData"><h3>${q?'没找到匹配的内容':'暂时没有资料'}</h3><p>${q?'可以只输入课程名里的几个字，或换个关键词。':'可以先添加资料，之后再整理。'}</p>${q?B('清除筛选','resetFilter'):B('添加资料','show:import')}</div>`
+ return `<div class="headline">${q?'搜索结果 · '+items.length:s.lib===0?'最近使用及全部资料':['','我的笔记','课件与教材','未归类'][s.lib]}</div>`+items.join('')
+}
+function library(){
+ return inner(`<div class="searchbar">${I('search')}<input type="search" aria-label="搜索课程、资料和对话" placeholder="搜索课程、正文或对话" id="search" value="${escapeText(s.query)}">${ic('close','清空搜索','resetFilter')}</div>${tabs(['全部','笔记','课件','未归类'],s.lib,'filter')}<div id="matches" aria-live="polite">${results()}</div>`,'narrow')
+}
+function readBody(i,n){
+ if(i!==0)return `<small>${courses[i]}　/　课程节选</small><h1>${series[i]}</h1><p>${excerpts[i]}</p>${i===2?`<h2>把翻转当作一种编码</h2><p>输入 0 时收到 1，输入 1 时收到 0。看起来每一位都错了，但接收端只需要再翻一次。</p><div class="equation">0 → 1 → 0　　1 → 0 → 1</div>${B('不看答案，再试一次','bsc','action','follow')}`:`<h2>想一想</h2><p>如果用一句话给同学讲清楚，你会先举哪个例子？</p>`}`
+ const lead=`<small>电磁场与微波　/　第五章　/　第 ${n} 页</small>`
+ if(n===11)return lead+`<h1>入射与反射</h1><p>一列波沿线传播，到达负载时，若负载与传输线不匹配，一部分电压波会沿原路返回。</p>
+ <h2>电压反射系数</h2><p>在负载端，用反射电压与入射电压的复振幅之比描述反射情况。</p><p class="equation">Γ = V⁻ / V⁺</p><p>接下来只考虑反射系数是非负实数的无耗传输线。</p>`
+ if(n===13)return lead+`<h1>从测量反推反射</h1><p>实际测量中，可以先读出最大、最小电压，求出驻波比 S，再反推电压反射系数的幅度。</p><div class="equation">|Γ| = (S − 1) / (S + 1)</div><h2>例题</h2><p>如果驻波比为 3，那么反射系数的幅度正好是 0.5。只凭幅度还不能确定相位。</p>`
+ return lead+`<h1>传输线上的驻波</h1><p>${excerpts[0]}</p>
+ <h2>5.2　电压驻波比</h2>
+ <p>令无耗传输线上的入射电压幅度为 1。取负载端电压反射系数 Γ 为非负实数。</p>
+ <blockquote><span class="focus">两列波同相时幅度相加，反相时幅度相减。</span> 因此最大幅度为 1 + Γ，最小幅度为 1 − Γ。</blockquote>
+ <div class="equation">S = (1 + Γ) / (1 − Γ)</div>
+ <p>当 Γ = 0.5，电压驻波比为 3。沿线相邻波峰与波谷相距四分之一波长。</p>
+ <div class="section">${L('动手调一调反射系数','side:plot','plot')}</div>`
+}
+function reader(){
+ const n=s.page,has=s.cid===0,open=!!s.activity
+ const pageBar=has?`<div class="readerHead"><small class="grow">讲义节选</small>${n>11?ic('left','上一页','page:-1'):''}<span class="small">第 ${n} 页</span>${n<13?ic('right','下一页','page:1'):''}</div>`:''
+ return `<article class="doc" ${compact.matches&&open?'inert':''}>${pageBar}
+ <div id="docScroll" class="scroll"><div class="docPage">${readBody(s.cid,n)}</div></div>
+ <div class="docFoot">${B('记笔记','notehere','quiet','note')}${has?B('随堂练习','side:guide','action'):s.cid===2?B('练一题','side:quiz','action'):''}${s.activity==='chat'?'':P('问这一页','side:chat','chat')}</div>
+ </article>${open?`<section class="pane" aria-label="伴读"><div class="readerHead"><b class="grow">${has?'伴读 · 第 '+n+' 页':'伴读'}</b>${compact.matches?B('回到原文','back','link','back'):ic('close','关闭伴读','back')}</div>${conversation(s.activity,true)}</section>`:''}`
+}
+function noteTemplate(){
+ const x=+s.rho.toFixed(2)
+ return `电磁场与微波 · 第 5 章，第 12 页\n\n比较合成波的最大和最小电压。两列波同相时相加，反相时相减。\n\n入射电压幅度归一为 1，Γ = ${x} 时，最大幅度是 ${num(1+x)}，最小幅度是 ${num(1-x)}，驻波比是 ${ratio(x)}。`
+}
+function note(){
+ return inner(`<div class="align">${L(s.noteCourse===0?'回到第 '+s.noteOrigin+' 页':series[s.noteCourse],'noteSource','paper')}<span class="grow"></span><span id="saved" class="fine">${s.savedTitle===s.noteTitle&&s.savedNote===s.note&&s.savedNote?'本次预览已保存':'本页草稿'}</span></div>
+ <input class="noteTitle" id="noteTitle" aria-label="笔记标题" placeholder="标题" value="${escapeText(s.noteTitle)}" maxlength="90">
+ <textarea class="notearea" id="note" aria-label="笔记正文" placeholder="从这里开始写…" rows="11">${escapeText(s.note)}</textarea>
+ <span class="fine">样机仅在本次打开期间保留笔记，刷新后清空。</span>${s.savedNote?group(L('在资料库查看','savedLibrary','folder')):''}`,'narrow')
+}
+function follow(){
+ const plan=s.plan
+ return inner(`${!s.empty&&!s.muted&&!s.followDone?`<div class="headline">今天</div>
+ <div class="align"><h2 class="grow">把那道信道容量题再想一遍</h2>${ic('more','管理这条建议','show:skip')}</div>
+ <p class="muted" style="margin:10px 0">这道题上次卡在了“每一位都翻转”。重新做一次，原来的答案和理由都会保留。</p>
+ ${L('信息论与编码 · 第 2 页','source:2','paper')}${group(P('重做原题','bsc')+B('今天跳过','skip','quiet'))}`:''}
+ <section class="${!s.empty&&!s.followDone?'section':''}">${header('已安排',L('添加提醒','show:task','plus'))}
+ ${!s.empty&&s.task?row('calendar',escapeText(s.task),escapeText(s.taskTime||'周一 20:30 · 提前一小时提醒'),'show:taskEdit'):''}
+ ${plan?row(plan.paused?'pause':'loop','驻波比练习',planLabel()+(plan.paused?' · 已暂停':' · 仅演示'),'show:manage'):''}
+ ${!plan&&(s.empty||!s.task)?'<p class="muted">还没有需要跟进的事。</p>':''}</section>
+ ${plan?tip('这里只预览安排，不会创建真实提醒。'):''}
+ ${s.followDone?row('loop','今天跳过的建议','随时可以恢复','undoSkip'):''}
+ <section class="section">${L('提醒与推荐偏好','show:prefs','adjust')}</section>`,'narrow')
+}
+
+
+function num(x){return String(+x.toFixed(2))}
+function ratio(x){return x>=1?'∞':num((1+x)/(1-x))}
+function fig(big=false){
+ return `<figure class="figure"><div class="cap"><h3>沿线电压幅度</h3>${big?'':ic('expand','放大交互图','show:figure')}</div>
+ <div class="indicators"><span class="stat">最大幅度 <strong data-max></strong></span><span class="stat">最小幅度 <strong data-min></strong></span><span class="stat value">驻波比 <strong data-ratio></strong></span></div>
+ <svg class="graph" role="img" aria-label="沿线电压幅度图"></svg>
+ <div class="slide"><label for="rho${big?'Big':''}">反射系数 Γ</label><input type="range" id="rho${big?'Big':''}" data-slider min="0" max="1" step="0.05" value="${s.rho}"><output for="rho${big?'Big':''}">${s.rho.toFixed(2)}</output>${ic('loop','恢复到 0.50','resetRho')}</div>
+ <figcaption>无耗线，入射幅度为 1，Γ 取非负实数。横轴为距负载的距离。</figcaption>
+ ${big?`<p class="section small">纵轴表示合成电压与入射电压的幅度比。沿线任一点的值为 √(1 + Γ² + 2Γ cos(4πd/λ))。调节参数，比较波峰和波谷的变化。</p>`:''}</figure>`
+}
+function draw(svg){
+ const width=Math.max(234,Math.round(svg.clientWidth||svg.parentElement.clientWidth||300))
+ const height=Math.round(Math.max(171,Math.min(width*.43,245))),left=28,right=width-19,top=24,base=height-34
+ if(svg.clientWidth<100)return
+ const rho=s.rho,x=d=>left+(right-left)*d,y=v=>base-(base-top)*v/2
+ svg.setAttribute('viewBox','0 0 '+width+' '+height)
+ svg.setAttribute('width',width);svg.setAttribute('height',height)
+ svg.setAttribute('aria-label',`反射系数 ${rho}，最大幅度 ${num(1+rho)}，最小幅度 ${num(1-rho)}，驻波比 ${ratio(rho)}`)
+ const line=(x1,y1,x2,y2,stroke='var(--rule)',dash='')=>`<line x1="${x1}" x2="${x2}" y1="${y1}" y2="${y2}" stroke="${stroke}" stroke-dasharray="${dash}"/>`
+ let scale=''
+ for(let v of [0,1,2])scale+=line(left,y(v),right,y(v),v===0?'var(--edge)':'var(--rule)',v===0?'':'4 4')+`<text x="${left-11}" y="${y(v)+4}" text-anchor="end">${v}</text>`
+ ;['0','λ/4','λ/2','3λ/4','λ'].forEach((z,i)=>{let X=x(i/4);scale+=line(X,top,X,base,'var(--rule)','3 5')+`<text x="${X}" y="${base+21}" text-anchor="middle">${z}</text>`})
+ const path=Array.from({length:241},(_,i)=>{const d=i/240;return (i?'L':'M')+x(d).toFixed(2)+' '+y(Math.sqrt(Math.max(0,1+rho*rho+2*rho*Math.cos(4*Math.PI*d)))).toFixed(2)}).join('')
+ const dot=(d,v,name)=>`<circle cx="${x(d)}" cy="${y(v)}" r="4" fill="var(--paper)" stroke="var(--blue)" stroke-width="2"/><text class="label" text-anchor="middle" x="${x(d)}" y="${y(v)+(name==='波峰'?-10:rho>=.75?-11:21)}">${name}</text>`
+ svg.innerHTML=scale+`<path d="${path}L${right} ${base}H${left}Z" fill="var(--blue)" opacity=".055"/><path d="${path}" stroke="var(--blue)" stroke-width="2.5" fill="none" stroke-linejoin="round"/>`+(rho===0?`<text x="${x(.5)}" y="${y(1)-11}" class="label" text-anchor="middle">沿线幅度相等</text>`:dot(.5,1+rho,'波峰')+dot(.75,1-rho,'波谷'))
+}
+let chartObserver=new ResizeObserver(entries=>{for(const {target} of entries){const svg=$('svg.graph',target);if(svg)draw(svg)}})
+function updateGraph(){
+ const r=s.rho
+ for(const f of $$('.figure')){
+   $('[data-max]',f).textContent=num(1+r)
+   $('[data-min]',f).textContent=num(1-r)
+   $('[data-ratio]',f).textContent=ratio(r)
+   $('[data-slider]',f).value=r
+   $('[data-slider]',f).setAttribute('aria-valuetext',`${r.toFixed(2)}，驻波比 ${r===1?'趋于无穷大':ratio(r)}`)
+   $('output',f).value=r.toFixed(2)
+   draw($('.graph',f))
+ }
+ for(const el of $$('[data-math]'))el.textContent=r===1?'最小幅度为 0，驻波比趋于无穷大。':r===0?'没有反射。沿线幅度都为 1，驻波比为 1。':`现在是 ${num(1+r)} ÷ ${num(1-r)} ${Math.abs((1+r)/(1-r)-Number(ratio(r)))<1e-7?'=':'≈'} ${ratio(r)}。`
+}
+function bindCharts(){
+ chartObserver.disconnect()
+ for(const f of $$('.figure'))chartObserver.observe(f)
+ updateGraph()
+}
+function sourceLink(i=0){
+ return `<button class="sourceLink" data-do="source:${i}">${I('paper')}<span class="ellipsis">${courses[i]} · 第 ${i===0?12:2} 页</span>${I('right')}</button>`
+}
+function actions(quizMode=false){
+ return `<div class="replyTools">${ic('copy','复制讲解','copy')+ic('note','记到笔记','capture')+ic('more','这条讲解的更多操作','show:answer')}
+ <span class="grow"></span>${s.plan?B('查看复习安排','show:manage','quiet','bell'):quizMode?L('设置复习','show:plan','bell'):''}</div>`
+}
+function recommend(){
+ if(s.empty)return `<section class="hello"><h1>今天想弄懂什么？</h1><p class="muted">可以直接提问，也可以从一份资料开始。</p>${group(B('添加资料','show:import','action','plus')+B('体验一节示例课','example','quiet'))}</section>`
+ const blocked=s.hidden||s.muted||s.plan
+ return `<section class="hello"><h1>${s.scene==='morning'?'早上好':'晚上好'}<span class="welcome">从哪里开始？</span></h1>
+ ${!blocked?`<article class="recommend"><div class="headline">${sourceLink()}${ic('more','这条建议的选项','show:why')}</div>
+ <h2>反射系数是 0.5，驻波比是多少？</h2><p>上次你问过这道题。先试着算一次，再拖动反射系数，看看波峰和波谷怎么变。</p>
+ ${group(P('先试一题','startGuide')+B('直接看图','startPlot','quiet','plot'))}</article>`:`<div class="muted small">${s.plan?'可以继续上次的练习。':s.muted?'已关闭学习建议。':'已收起这条建议。'} ${s.plan?L('做一题','applyQuiz'):L('撤销','unhide')}</div>`}
+ ${s.plan?row('clock','驻波比练习',planLabel()+(s.plan.paused?' · 已暂停':' · 样机预览'),'show:manage'):row('book','继续阅读 · 传输线上的驻波','电磁场与微波 · 第 '+s.anchorPage+' 页','source:0')}
+ </section>`
+}
+function choiceCard(item,inline=false){
+ const a=quiz[item],n=a.original??item,done=Number.isInteger(s.chosen[item]),idx=s.chosen[item],correct=idx===a.correct
+ const option=(text,i)=>{
+  let cl=done&&i===idx?(correct?'correct':'no'):''
+  return `<button class="choice ${cl}" data-do="choose:${i}" aria-pressed="${i===idx}"><span class="letter">${'ABC'[i]}</span>${text}${i===idx?I(correct?'mark':'close'):''}</button>`
+ }
+ const next=n===2?B('看原文','source:2','action','book'):n===1?B('再看交互图','learn:plot','action','plot'):P('拖动图验证','learn:plot','plot')
+ return `<section class="question" data-quiz="${item}" id="qcard${inline?item:''}"><small ${inline?'':'id="countdown"'}>${n===2?'错题回看':n===1?'换个数再试一次':'先想一想'}</small><h3>${a.q}</h3>
+ <div role="group" aria-label="选择答案">${a.answers.map(option).join('')}</div>
+ <div aria-live="polite">${!done?
+ `<div class="border"></div>${s.hints[item]?`<div class="explain">${a.hint}</div>`:L('给我一点提示','hint')}
+ <div class="align">${n!==2?B('先看动态图','learn:plot','quiet','plot'):B('回到原文','source:2','quiet','book')}<span class="grow"></span>${L('看解法','explain')}</div>`:
+ `<div class="explain border" id="feedback${inline?item:''}"><strong class="${correct?'success':''}">${idx===-1?'一起算一下':correct?'答对了':'再想一步'}</strong><p>${a.why[idx]||''} ${correct||idx===-1?a.result:''}</p></div>
+ <div style="margin-top:14px">${group(next+(correct?(n===2?B('完成复习','finishReview','quiet'):L(s.plan?'查看安排':'设置复习',s.plan?'show:manage':'show:plan')):B('再试一次','retry','quiet','loop'))+(idx!==-1&&!correct?L('看解法','explain'):''))}</div>`}</div></section>`
+}
+function question(v,inside){
+ const n=v==='quiz'?2:s.qi===2?0:s.qi
+ return `<div class="answer">${!inside?sourceLink(n===2?2:0):''}<p>${n===2?'上次的回答会保留。这次可以换个角度想。':'先把入射电压的幅度看成 1。想想两列波碰在一起时，什么时候最强、什么时候最弱。'}</p>${choiceCard(n)}</div>`
+}
+function graphContent(inside=false){
+ return `<div class="answer">${!inside?sourceLink():''}<p><strong>看波峰和波谷。</strong>同相时，两列波相加得到 1.5。反相时相减，剩下 0.5。所以驻波比是 1.5 ÷ 0.5 = 3。</p>
+ ${fig()}<p class="small muted"><span data-math></span> 把 Γ 往左拖，看看曲线什么时候变平。</p>
+ ${group(B('换个数考我','applyQuiz','action','follow')+B('看概念关系','learn:map','quiet','map'))}${actions(true)}</div>`
+}
+function relation(){
+ const items=['电压反射系数','峰、谷幅度','电压驻波比']
+ const lines=[
+ ['反射有多强？','在这个例子里，入射波幅度为 1，反射波幅度为 0.5，负载端 Γ 为 0.5。'],
+ ['为什么要做加减？','波峰处两列波同相，幅度相加得到 1.5。波谷处反相，幅度相减剩下 0.5。'],
+ ['为什么是比值？','把波峰与波谷的幅度相除，就得到驻波比。没有反射时，沿线各处都一样，驻波比等于 1。']
+ ]
+ const i=s.relation
+ return `<section class="answer"><p>从反射到驻波比，需要经过哪一步？</p>
+ <div class="question"><div class="flow" role="group" aria-label="选择一个概念查看关系">${items.map((v,j)=>(j?I('next','right'):'')+`<button data-do="rel:${j}" aria-pressed="${j===i}">${v}</button>`).join('')}</div>
+ <div class="flowtext" aria-live="polite"><strong>${lines[i][0]}</strong><p>${lines[i][1]}</p></div>
+ <div class="hr"></div>${sourceLink()}
+ ${group(B('看幅度图','learn:plot','action','plot')+B('考我这一步','relQuiz','quiet'))}</div></section>`
+}
+function prompt(text){return `<div class="user"><div class="prompt">${escapeText(text)}</div></div>`}
+function generic(inside){
+ if(!inside)return s.messages[scope()]?.length?'':`<div class="hello"><h1>想从什么问题开始？</h1><p class="muted">这是离线体验。可以试试驻波比、信道容量，或者选一份课堂资料。</p>${group(B('为什么驻波比是 3？','startPlot')+B('选资料','library','quiet','paper'))}</div>`
+ const i=s.cid
+ if(i!==0)return `<div class="answer"><strong>本页要点</strong><p>${excerpts[i]}</p>${i===2?B('拿这页考我','side:quiz','action','follow'):B('我来写一句总结','notehere','action','edit')}</div>`
+ const content={11:'这里比较的是负载端的两列电压波。若只比较各自的幅度，得到的是反射系数的大小。',12:'驻波比比较同一条线上合成电压的最大值和最小值。反射系数为 0.5 时，这两个数分别为 1.5 和 0.5。',13:'已知驻波比，代入公式可以求出反射系数的幅度。不过相位信息不能由驻波比唯一确定。'}
+ return `<div class="answer"><p>${content[s.page]}</p>${group(B('看动态图','learn:plot','action','plot')+B('一步步带我做','learn:guide','quiet'))}</div>`
+}
+function composer(inside){
+ let text=s.draft[scope()]||''
+ const ref=inside?`第 ${s.page} 页 · ${series[s.cid]}`:s.bound!==null?series[s.bound]:''
+ const extra=inside&&s.additional?.[scope()]!==undefined?s.additional[scope()]:null
+ return `<div class="composer"><div class="composerInner"><div class="editBox">
+ ${ref?`<div class="attached">${I('paper')}<span class="grow ellipsis">${ref}</span>${inside?'':ic('close','移除资料','unlink')}</div>`:''}
+ ${extra!==null?`<div class="attached">${I('attach')}<span class="ellipsis grow">${series[extra]}</span>${ic('close','移除补充资料','unextra')}</div>`:''}
+ <div class="editLine">${ic('plus','添加资料或选择学习方式','show:add','extra')}<textarea rows="1" id="ask" class="${compact.matches?'onlyText':''}" aria-label="向阿蓝提问" placeholder="${inside?'问这一页…':'问阿蓝…'}">${escapeText(text)}</textarea><div id="sendBox" class="align"></div></div></div>
+ <div class="hintfoot">离线样机 · 仅演示指定学习场景，不发送消息或通知</div></div></div>`
+}
+function syncComposer(){
+ const area=$('#ask')
+ if(!area)return
+ area.style.height='auto';area.style.height=Math.min(126,Math.max(39,area.scrollHeight))+'px'
+ const text=area.value.trim()
+ const pending=s.busy?.key===scope()
+ const box=$('#sendBox'),id=pending?'stop':text?'send':'add'
+ $('.editLine .extra').hidden=compact.matches&&!text
+ area.classList.toggle('onlyText',compact.matches&&!text)
+ if(box.dataset.mode===id)return
+ box.dataset.mode=id
+ box.innerHTML=pending?ic('stop','停止','stop','send'):text?ic('up','发送','send','send'):compact.matches?ic('plus','添加资料或选择学习方式','show:add','plus'):ic('plot','选择学习方式','show:tools','faint')
+}
+function response(msg,index){
+ const {text,kind,src}=msg
+ let h=''
+ if(kind==='pending')h=`<div class="loading" role="status"><span class="pulse"></span>准备示例讲解…</div>`
+ else if(kind==='stopped')h=`已停止。${L('重新回答','again:'+index)}`
+ else if(kind==='wave'&&scope()==='chat'&&index===s.messages.chat.findLastIndex(m=>m.kind==='wave'))h=graphContent()
+ else if(kind==='wave')h=`<p>反射系数比较反射与入射电压。驻波比比较叠加之后的波峰和波谷。Γ 为 0.5 时，电压驻波比是 3。</p>${group(B('动手看波形','learn:plot','action','plot')+L('再出一题','applyQuiz'))}`
+ else if(kind==='channel')h=`<p>每一位都翻转时，输出仍然能唯一确定输入。再翻一次就还原了，因此每次使用的容量是 1 比特。</p>${group(B('看原文','source:2')+L('考我一道','bsc'))}`
+ else if(kind==='source')h=`<p>${excerpts[src]}</p>${L('看原文','source:'+src,'paper')}${msg.extra!==undefined?`<p class="small muted">补充资料 · ${courses[msg.extra]}</p><p>${excerpts[msg.extra]}</p>${L('查看补充资料','source:'+msg.extra,'paper')}`:''}`
+ else if(kind==='plan')h=`<p>可以先确定复习的内容和时间。这份样机只预览安排。</p>${B('预览复习安排','show:plan')}`
+ else if(kind==='quiz'&&Number.isInteger(msg.ex))h=sourceLink(msg.src===2?2:0)+choiceCard(msg.ex,true)
+ else if(kind==='quiz')h=`<p>先试一题，做完再看解释。</p>${B('开始作答',src===2?'bsc':'learn:guide')}`
+ else if(kind==='map')h=`<p>本例可以沿着“反射系数、峰谷幅度、驻波比”的关系往下看。</p>${B('看概念关系','learn:map','action','map')}`
+ else h=`<p>这是离线样机，暂时只能演示两门课程中的几个问题。这句话没有发送出去。</p>${group(B('看驻波比','startPlot')+B('做信道容量题','bsc','quiet'))}`
+ return `<article class="reply">${prompt(text)}<div class="answer">${h}</div></article>`
+}
+function conversation(v=s.view,inside=false){
+ const items=s.messages[scope()]||[]
+ const content=v==='home'?recommend():v==='guide'||v==='quiz'?question(v,inside):
+   v==='plot'?(inside?'':prompt('反射系数是 0.5，为什么驻波比不是 2？'))+graphContent(inside):
+   v==='map'?relation():generic(inside)
+ return `<div class="talk"><div class="scroll" id="chatScroll"><div class="logInner">${content}${items.map(response).join('')}</div></div>${composer(inside)}</div>`
+}
+
+
+function planLabel(){
+ return !s.plan?'':s.plan.freq+' '+s.plan.time+' · 北京时间'
+}
+function planForm(){
+ const {freq,time}=s.plan||{freq:'每天',time:'20:00'}
+ return `<p>从 ${freq==='仅一次'?'下一次练习':'下一次安排'}开始，每次准备一道传输线练习，先作答，再看解释。</p>
+ <div class="formrow"><div><label for="freq">重复</label><select id="freq" class="textInput">${['仅一次','每天','周一至周五','每周一'].map(v=>`<option ${freq===v?'selected':''}>${v}</option>`).join('')}</select></div>
+ <div><label for="time">北京时间</label><input type="time" value="${time}" id="time" required class="textInput"></div></div>
+ <div id="when" class="small muted" style="margin:12px 0" aria-live="polite"></div>${tip('本次只保存到样机的“跟进”，不会发送通知。')}
+ ${group(B('取消','back','quiet')+P(s.plan?'保存更改':'确认安排','commitPlan'))}`
+}
+function checkTime(){
+ let t=$('#time')?.value||'',f=$('#freq')?.value
+ if(!$('#when'))return
+ let begin=s.scene==='morning'?'周一 07:48':'周日 20:10'
+ let day=s.scene==='morning'?(t>'07:48'?'周一':f==='每周一'?'下周一':'周二'):(t>'20:10'&&['每天','仅一次'].includes(f)?'周日':'周一')
+ $('#when').textContent=!t?'请选择时间。':`场景时间为${begin}。首次练习在${day} ${t}。`+(t<'08:00'||t>='22:00'?' 这个时段免打扰，只在跟进页留存。':'')
+}
+function taskForm(edit){
+ const t=edit?s.task:''
+ return `<label for="taskName">要提醒我的事</label><input id="taskName" value="${escapeText(t)}" class="textInput" placeholder="如周一交实验报告" maxlength="45">
+ <label for="taskWhen">时间或条件</label><input id="taskWhen" class="textInput" maxlength="46" value="${escapeText(edit?s.taskTime||'周一 20:30 · 提前一小时提醒':'周一 20:30')}">
+ ${tip('样机仅保留一条临时提醒。添加会更新这条示例，不会访问日历。')}
+ ${group((edit?B('标为完成','finishTask','quiet','mark'):'')+P('保存到跟进','saveTask'))}`
+}
+function sheetContent(k){
+ const m=s.view==='study'?'学习':s.view==='follow'?'跟进':'更多'
+ switch(k){
+ case 'scene':return ['体验样机',`<p class="muted small">这里是合成课程和离线交互。试选一个场景，或按 Esc 返回。刷新后清空本次更改。</p><div class="hr"></div>`+
+ row('chat','晚自习 · 从建议开始','先试一道题，或直接看图','demo:home')+
+ row('plot','对话中的交互图','调参数、看原文、换一个数练习','demo:plot')+
+ row('study','晚上 20:10 · 继续阅读','保留明早上课的地点','demo:evening')+
+ row('clock','早上 07:48 · 准备上课','12 分钟后开课，本节资料优先','demo:morning')+
+ row('book','阅读与伴读','电脑并排，手机可返回原页','demo:split')+
+ row('plus','第一次打开','没有课表、课程或阅读记录','demo:empty')+
+ row('follow','跟进','重做错题或管理复习安排','demo:follow')+row('info','关于这份样机','能力范围与使用说明','show:about')]
+ case 'about':return ['关于这份样机',`<div class="stack"><p>阿蓝交互研究 v1.0 · 离线预览</p><p>所有课程、讲义、对话与提醒均为样例。可以调参数、做题、检索、临时修改笔记，或体验伴读和安排复习。</p><p>不连接服务器或模型，不读取真实资料，不启用录音。输入的文字在本地按少量关键词匹配示例，刷新后清空。</p><p>电脑上用 Ctrl / ⌘ + K 搜索，Esc 关闭浮层。缩窄窗口可试手机排版。</p>${group(P('切换场景','show:scene'))}</div>`]
+ case 'menu':return [m, (s.view==='study'?row('plus','添加学习资料','','show:import')+row('calendar','导入与管理课表','','show:week'):s.view==='follow'?row('bell','提醒偏好','','show:prefs'):row('note','新对话','','newChat'))+
+ (s.view!=='study'?row('folder','全部资料','','library'):'')+
+ (s.view==='study'||s.view==='read'||s.view==='course'||s.view==='follow'?'':row('clock','对话记录','','show:history'))+
+ row('book','学习方式','在对话中使用讲解、图与练习','show:tools')+
+ (s.view!=='follow'?row('adjust','偏好与记忆','','show:prefs'):'')+
+ row('info','样机场景','本地演示，不发送消息或通知','show:scene')]
+ case 'history':return ['对话记录',row('note','新对话','','newChat')+(s.history||[]).map((h,j)=>row('chat',escapeText(h.at(-1).text.slice(0,30)),'本次演示','openChat:'+j)).join('')+(s.messages.chat?.length?row('chat',escapeText(s.messages.chat.at(-1).text.slice(0,30)),'本次演示','goto:chat'):'')+
+ row('chat','传输线上的驻波','上次讨论了驻波比','goto:plot')+row('chat','二元对称信道','翻转概率为 1 的情况','bsc')+row('search','搜索资料与对话','','search')+row('adjust','样机场景','','show:scene')]
+ case 'terms':return ['切换学期',['本学期','全部学期','大二下'].map((v,i)=>row(i===s.term?'mark':'calendar',v,['9 门','10 门','1 门'][i],'term:'+i)).join('')]
+ case 'add':return ['添加',row('attach','选一份学习资料','只使用内置讲义','show:attach')+row('study','选择学习方式','引导学习、图解、练习','show:tools')+row('note','我的笔记',s.savedNote?'继续写笔记':'先记下来','openNote')+row('mic','课堂录音','预览录音流程','show:record')]
+ case 'attach':return ['选一份学习资料',[0,2,1].map(i=>row('paper',series[i],courses[i],'attach:'+i)).join('')+tip('选择后可以继续输入问题，材料不会自动发送。')]
+ case 'tools':return ['学习方式',`<p class="muted small">本次演示用《传输线上的驻波》讲义。也可以直接在对话里说“画图”或“考我”。</p><div class="hr"></div>`+
+ row('chat','一步步带我学','先试一题，卡住时再给提示','startGuide')+row('plot','用图解释','看看参数改变了什么','startPlot')+
+ row('map','梳理概念关系','从反射系数走到驻波比','goto:map')+row('clock','做一道限时题','60 秒，仅在本机计时','timed')]
+ case 'record':return ['课堂录音',`<p class="muted">${s.lesson>=0?courses[s.cid]+' · '+schedule[s.lesson][0]:'当前没有正在上的课。可以先录，再归入课程。'}</p>${tip('此处仅预览操作。不会使用麦克风或录制声音。')}${group(P('预览开始后的状态','show:recording','mic'))}`]
+ case 'recording':return ['录音状态预览',`<p class="alarm">${s.recPaused?'已暂停':'录音中'} · 08:16</p><p>${s.lesson>=0?courses[s.cid]:'临时录音'} · 模拟时刻</p>${group(B(s.recPaused?'继续':'暂停','recPause','action',s.recPaused?'play':'pause')+P('结束并查看去向','show:recorded'))}`]
+ case 'recorded':return ['结束后的去向',`<p>先保存到设备，上传完成后再生成转写。上传失败时保留本地文件和重试入口。</p>${tip('这是流程示意，没有生成文件。')}${group(P('知道了','back'))}`]
+ case 'import':return ['添加学习资料',`<p class="small muted">用内置资料预览导入，不读取设备文件。</p>`+row('paper','传输线上的驻波','第 5 章 · 讲义节选','source:0')+row('paper','信道容量','保留原文件名，展示时突出章节名','source:2')+row('calendar','从课表开始','预览下周的课程','goto:week')]
+ case 'week':return ['课表与课程',row('calendar','查看示例课表','4 节课 · 北京时间','goto:week')+row('study','查看全部课程','包括没有排课的课','allTerms')+tip('样机不访问教务系统，实装时导入前先核对周次、校区与冲突。')]
+ case 'loose':return ['随手记的问题',`<p>公式中的电压是哪一个幅值？</p><p class="muted small">未归类的笔记也能直接找到。是否归入课程由你决定。</p>${group(P('去看相关讲义','source:0'))}`]
+ case 'info':return ['资料信息',`<div class="stack"><small>展示标题</small><h3>${materialsTitle(s.cid)}</h3><small>原始名称</small><p>${rawFile(s.cid)}</p><small>来源</small><p>${courses[s.cid]} · 样例资料</p>${group(L('进入课程','course:'+s.cid,'study'))}</div>`]
+ case 'why':return ['为什么推荐这道题',`<p>示例记录中，你在讲义第 12 页问过“为什么不是 2”，还没独立试过。只用这一页和当时的问题就足够了。</p>${sourceLink()}<div class="hr"></div>`+row('close','收起这条建议','本次体验不再显示','hide')+row('adjust','关闭学习建议','可以在偏好中恢复','mute')]
+ case 'skip':return ['这条建议',`<p>来自“信息论与编码”上次答错的一道题。重做会保留原答。</p>${sourceLink(2)}${group(B('今天跳过','skip')+L('推荐偏好','show:prefs'))}`]
+ case 'prefs':return ['偏好与记忆',`<h3>学习建议</h3>${row(s.muted?'plus':'mark',s.muted?'已关闭，点击开启':'已开启，点击关闭','关闭后仍可主动做题和查看安排','toggleMute')}
+ ${s.hidden?row('loop','恢复收起的内容','','unhide'):''}
+ <div class="hr"></div><h3>用于建议的记录</h3><p class="small muted">上次在讲义第 12 页问过驻波比。一次答错不会被写成长期能力判断。</p>${row('paper','查看第 12 页','','source:0')}
+ <div class="hr"></div><h3>提醒</h3><p class="muted small">免打扰 22:00–08:00 · 北京时间。样机不会发送通知。</p>${s.plan?row('bell','管理复习安排',planLabel(),'show:manage'):L('查看跟进','goto:follow')}`]
+ case 'plan':return [s.plan?'修改复习安排':'预览复习安排',planForm()]
+ case 'manage':return ['驻波比练习',!s.plan?L('预览复习安排','show:plan'):`<p>${planLabel()} · ${s.plan.paused?'已暂停':'已安排'}</p><p class="muted">每次一道题，先作答，再看讲解。样机不会发送提醒。</p>${group(P('先做一次','applyQuiz'))}<div class="hr"></div>`+row('edit','修改时间或频率','','show:plan')+row(s.plan.paused?'play':'pause',s.plan.paused?'恢复安排':'暂停安排','','togglePlan')+row('close','取消安排','','show:cancelPlan')]
+ case 'cancelPlan':return ['取消这项复习安排？',`<p>保留已做过的题和笔记。</p>${group(B('保留','show:manage','quiet')+P('确认取消','deletePlan'))}`]
+ case 'task':case 'taskEdit':return [k==='task'?'添加跟进':'编辑跟进',taskForm(k==='taskEdit')]
+ case 'figure':return ['驻波比与反射系数',fig(true)+`<p data-math></p>`]
+ case 'answer':return ['这条讲解',row('paper','回到讲义','电磁场与微波 · 第 12 页','source:0')+row('edit','记到笔记','保存当前参数和计算结果','capture')+row('bell',s.plan?'查看复习安排':'预览复习安排','先确认，不会直接订阅',s.plan?'show:manage':'show:plan')]
+ case 'copied':return ['复制讲解',`<label for="copyText">可选中后复制</label><textarea readonly id="copyText" class="textArea">${escapeText(noteTemplate())}</textarea>`]
+ case 'limit':return ['限时练习',`<p>只做一道题，60 秒。时间到会停下来，仍可查看提示和继续作答，样机不计入正式成绩。</p>${group(B('取消','back','quiet')+P('开始计时','timeStart','clock'))}`]
+ default:return ['学习',L('回到学习页','root:study')]
+ }
+}
+function show(key,replace=false){
+ let existing=!!s.sheet
+ if(!replace&&!existing){mark();history.pushState({...snap(),sheet:key,depth:(history.state?.depth||0)+1},'')}
+ s.sheet=key
+ if(existing)history.replaceState({...history.state,sheet:key},'')
+ const [title,body]=sheetContent(key)
+ modal.className=key==='figure'?'wide':''
+ modal.innerHTML=`<div class="dialogTop"><h2 id="dt" class="grow">${title}</h2>${ic('close','关闭','back')}</div><div class="dialogContent">${body}</div>`
+ if(!modal.open)modal.showModal()
+ modal.scrollTop=0
+ bindCharts()
+ if(key==='plan')checkTime()
+ if(key==='copied')$('#copyText').select()
+}
+modal.addEventListener('cancel',ev=>{ev.preventDefault();back()})
+modal.addEventListener('click',ev=>{
+ if(ev.target!==modal)return
+ const r=modal.getBoundingClientRect()
+ if(ev.clientY<r.top||ev.clientY>r.bottom||ev.clientX<r.left||ev.clientX>r.right)back()
+})
+
+
+const notes=new Map()
+let editKey=''
+function rememberNote(){
+ if(editKey)notes.set(editKey,{title:s.noteTitle,text:s.note,saved:s.savedNote,name:s.savedTitle,i:s.noteCourse,p:s.noteOrigin})
+}
+function openNote(i,fromPlot=false){
+ rememberNote()
+ const key=fromPlot?'plot':String(i)
+ const note=notes.get(key)
+ editKey=key
+ s.noteCourse=i
+ s.noteOrigin=fromPlot?12:i===0?(s.view==='read'?s.page:(note?.p||s.anchorPage)):i===2?2:1
+ s.noteTitle=note?.title??(fromPlot?'反射系数与驻波比':series[i]+' · 随记')
+ s.note=note?.text??(fromPlot?noteTemplate():'')
+ if(fromPlot&&note&&!s.note.includes(noteTemplate().split('\n').at(-1)))s.note+='\n\n'+noteTemplate().split('\n').at(-1)
+ s.savedTitle=note?.name||''
+ s.savedNote=note?.saved||''
+ rememberNote()
+ push('note')
+}
+function openSaved(key,restoreOnly=false){
+ rememberNote()
+ const note=notes.get(key)
+ if(!note)return
+ editKey=key;s.noteCourse=note.i;s.noteOrigin=note.p;s.noteTitle=note.title;s.note=note.text;s.savedTitle=note.name;s.savedNote=note.saved
+ if(!restoreOnly)push('note')
+}
+function render(){
+ app.className=s.folded?'folded':''
+ const v=s.view,hw=s.view==='read'&&s.activity
+ const content=v==='study'?learning():v==='follow'?follow():v==='library'?library():v==='course'?course():
+   v==='week'?week():v==='read'?reader():v==='note'?note():conversation()
+ app.innerHTML=rail()+`<div id="stage">${hw&&compact.matches?'':top()}<main id="main" tabindex="-1" aria-label="${topicTitles[v]}">${content}</main>
+ ${['study','follow','home','chat'].includes(v)?`<nav class="bottom" aria-label="主导航">${nav(true)}</nav>`:''}</div>`
+ syncComposer()
+ bindCharts()
+ $('#notice').textContent=''
+ document.title=topicTitles[v]+' · 阿蓝离线样机'
+ if(hw&&compact.matches)$('#stage').style.gridTemplateRows='minmax(0,1fr)'
+ tick()
+}
+function rerender({bottom=false,focus='',reveal=''}={}){
+ const prev=['#bodyScroll','#docScroll','#chatScroll'].map(k=>$(k)?.scrollTop||0)
+ const prevFocus=document.activeElement?.dataset?.do
+ render()
+ ;['#bodyScroll','#docScroll','#chatScroll'].forEach((k,i)=>{if($(k))$(k).scrollTop=prev[i]})
+ const btn=$$('[data-do]').find(el=>el.dataset.do===(focus||prevFocus)&&el.offsetWidth>0)
+ btn?.focus({preventScroll:true})
+ if(bottom&&$('#chatScroll'))$('#chatScroll').scrollTop=$('#chatScroll').scrollHeight
+ if(reveal)$(reveal)?.scrollIntoView({block:'nearest'})
+}
+function learn(v){
+ if(v==='guide'&&s.qi===2)s.qi=0
+ if(s.view==='read'&&(v==='chat'||s.cid===0||s.cid===2&&v==='quiz')){
+   const offset=$('#docScroll')?.scrollTop||0
+   push('read',{activity:v},!!s.activity&&history.state?.depth>0)
+   if($('#docScroll'))$('#docScroll').scrollTop=offset
+ }else push(v)
+}
+function askAgain(n){
+ s.qi=n;delete s.chosen[n];delete s.hints[n];s.timed=0
+ if(n===2&&s.view==='read'&&s.cid===2)learn('quiz')
+ else if(n===2)push('quiz',{qi:2})
+ else learn('guide')
+}
+function suggestKind(text,src){
+ if(/安排|每天|提醒|订阅/.test(text))return 'plan'
+ if(/考我|练习|出题|自测/.test(text))return src===null||src===0||src===2?'quiz':'other'
+ if(/图谱|概念关系|关系图/.test(text))return 'map'
+ if(/信道|翻转|比特/.test(text))return 'channel'
+ if(/驻波|传输线|反射|电压|波峰|波谷|画图|为什么是\s*3/.test(text))return 'wave'
+ if(src!==null&&/这页|本页|讲义|解释|总结|这一页|这份/.test(text))return 'source'
+ return 'other'
+}
+function stop(){
+ if(s.busy){
+   clearTimeout(answerTimer)
+   s.busy.msg.kind='stopped'
+   s.busy=null
+   rerender({bottom:true})
+ }
+}
+function send(again){
+ const oldKey=scope(),text=(again?.text??$('#ask')?.value??'').trim()
+ if(s.busy?.key===oldKey||!text)return
+ if(s.busy)stop()
+ let src=again?again.src:s.view==='read'?s.cid:s.bound
+ s.draft[oldKey]=''
+ if(s.view==='home')push('chat')
+ const key=scope(),msg={text,kind:'pending',src,extra:s.view==='read'?s.additional?.[key]:undefined}
+ if(again)Object.assign(again,msg)
+ else (s.messages[key]??=[]).push(msg)
+ s.busy={key,msg:again||msg}
+ rerender({bottom:true,focus:'stop'})
+ answerTimer=setTimeout(()=>{
+   if(s.busy?.key!==key)return
+   const result=s.busy.msg
+   result.kind=suggestKind(text,src)
+   if(result.kind==='quiz'){
+     if(/翻转|信道|信息论/.test(text))result.src=2
+     const original=result.src===2?2:0
+     result.ex=quiz.push({...quiz[original],original})-1
+   }
+   s.busy=null
+   if(scope()===key&&!s.sheet){
+     const typing=document.activeElement?.id==='ask'
+     const pos=$('#ask')?.selectionStart
+     rerender({bottom:true})
+     if(typing&&$('#ask')){$('#ask').focus({preventScroll:true});$('#ask').setSelectionRange(pos,pos)}
+   }
+ },1350)
+}
+function demo(v){
+ s.empty=v==='empty'
+ s.scene=v==='morning'?'morning':s.empty?'empty':'evening'
+ if(v==='home'){s.muted=false;s.hidden=false}
+ s.bound=null
+ s.term=0
+ s.timed=0
+ s.qi=0
+ s.followDone=false
+ s.chosen={};s.hints={}
+ s.rho=.5
+ push(escapes[v]||v,{cid:0,activity:v==='split'?'plot':'',page:12,query:'',lib:0})
+}
+let tickTimer
+function tick(){
+ clearTimeout(tickTimer)
+ const clock=$('#countdown')
+ if(!s.timed||!clock||s.qi!==0||s.view==='quiz'||s.activity==='quiz')return
+ const d=Math.max(0,Math.ceil((s.timed-Date.now())/1000))
+ if(d>0)tickTimer=setTimeout(tick,1000)
+ clock.textContent=d?`限时练习 · 剩余 ${d} 秒`:'时间到。仍然可以继续作答。'
+}
+function run(action,node){
+ const [op,t]=action.split(':'),i=Number(t)
+ const qnum=Number(node?.closest('[data-quiz]')?.dataset?.quiz??(s.view==='quiz'||s.activity==='quiz'?2:s.qi))
+ const qsuffix=quiz[qnum]?.original!==undefined?qnum:''
+ switch(op){
+ case 'show':show(t);break
+ case 'back':back();break
+ case 'fold':s.folded=!s.folded;rerender();break
+ case 'root':root(t,{term:s.term});break
+ case 'goto':if(['study','week','course'].includes(t))s.empty=false;push(t);break
+ case 'demo':demo(t);break
+ case 'example':demo('home');break
+ case 'newChat':
+   stop()
+   if(s.messages.chat?.length)s.history=[...(s.history||[]),s.messages.chat]
+   s.messages.chat=[];s.bound=null;s.draft.chat='';push('chat');$('#ask')?.focus();break
+ case 'openChat':{const h=s.history.splice(i,1)[0];if(s.messages.chat?.length)s.history.push(s.messages.chat);s.messages.chat=h;push('chat');break}
+ case 'search':case 'library':case 'courseSearch':case 'savedLibrary':
+   push('library',{query:op==='courseSearch'?courses[s.cid]:'',lib:op==='savedLibrary'?1:0})
+   if(op==='search'||op==='courseSearch')$('#search')?.focus()
+   break
+ case 'resetFilter':s.query='';s.lib=0;rerender();$('#search')?.focus();break
+ case 'filter':s.lib=i;rerender();$('#bodyScroll').scrollTop=0;break
+ case 'tab':s.courseTab=i;rerender();break
+ case 'term':push('study',{term:i},true);break
+ case 'allTerms':s.empty=false;push('study',{term:1});break
+ case 'lesson':if(s.scene==='morning'&&i===0)push('read',{cid:1,page:1});else push('course',{cid:schedule[i][3],lesson:i,courseTab:0});break
+ case 'course':push('course',{cid:i,courseTab:0});break
+ case 'source':
+   s.empty=false
+   push('read',{cid:i,page:i===0?(s.view==='study'||s.view==='library'?s.anchorPage:12):i===2?2:1})
+   break
+ case 'noteSource':push('read',{cid:s.noteCourse,page:s.noteCourse===0?s.noteOrigin:s.noteCourse===2?2:1});break
+ case 'side':if(t==='guide')s.qi=0;learn(t);break
+ case 'page':s.page=Math.min(13,Math.max(11,s.page+i));s.anchorPage=s.page;rerender();$('#docScroll').scrollTop=0;mark();break
+ case 'openNote':if(editKey&&notes.has(editKey))openSaved(editKey);else openNote(s.view==='read'?s.cid:0);break
+ case 'notehere':openNote(s.view==='course'||s.view==='read'?s.cid:0);break
+ case 'editSaved':openSaved(t);break
+ case 'noteedit':push('note');break
+ case 'capture':openNote(0,true);break
+ case 'save':
+    if(!s.noteTitle.trim()||!s.note.trim()){toast('请填写笔记标题和正文');$(s.noteTitle.trim()?'#note':'#noteTitle').focus();break}
+    s.savedTitle=s.noteTitle;s.savedNote=s.note;rememberNote();rerender();toast('已保存在本次预览的资料库');break
+ case 'copy':
+    if(navigator.clipboard?.writeText)navigator.clipboard.writeText(noteTemplate()).then(()=>toast('讲解已复制'),()=>show('copied'))
+    else show('copied')
+    break
+ case 'attach':
+    if(s.view==='read'&&s.activity){
+       s.additional??={}
+       if(s.cid===i)delete s.additional[scope()]
+       else s.additional[scope()]=i
+    }else s.bound=i
+    if(!$('#ask'))push('chat');else back()
+    break
+ case 'unextra':delete s.additional[scope()];rerender();break
+ case 'unlink':s.bound=null;rerender();break
+ case 'startGuide':s.qi=0;s.timed=0;delete s.chosen[0];delete s.hints[0];learn('guide');break
+ case 'startPlot':s.rho=.5;learn('plot');break
+ case 'learn':learn(t);break
+ case 'resetRho':s.rho=.5;updateGraph();break
+ case 'rel':s.relation=i;rerender();break
+ case 'choose':
+    s.chosen[qnum]=i
+    if(qsuffix==='')s.timed=0
+    rerender({reveal:'#feedback'+qsuffix});break
+ case 'hint':s.hints[qnum]=true;rerender({reveal:'#qcard'+qsuffix});break
+ case 'explain':run('choose:-1',node);break
+ case 'retry':{delete s.chosen[qnum];delete s.hints[qnum];rerender({reveal:'#qcard'+qsuffix});break}
+ case 'applyQuiz':askAgain(1);break
+ case 'relQuiz':askAgain([3,4,0][s.relation]);break
+ case 'bsc':askAgain(2);break
+ case 'timed':show('limit');break
+ case 'timeStart':askAgain(0);s.timed=Date.now()+60000;rerender();break
+ case 'skip':case 'finishReview':s.followDone=true;if(s.sheet)back();else if(s.view==='follow')rerender();else push('follow');break
+ case 'undoSkip':s.followDone=false;rerender();break
+ case 'hide':s.hidden=true;back();break
+ case 'mute':s.muted=true;back();break
+ case 'toggleMute':s.muted=!s.muted;show('prefs');break
+ case 'unhide':s.muted=false;s.hidden=false;if(s.sheet)back();else rerender();break
+ case 'recPause':s.recPaused=!s.recPaused;show('recording');break
+ case 'commitPlan':
+    if(!$('#time').reportValidity())break
+    s.plan={time:$('#time').value,freq:$('#freq').value,paused:s.plan?.paused||false}
+    push('follow');toast('复习安排已加入样机，不会发出通知');break
+ case 'togglePlan':if(s.plan)s.plan.paused=!s.plan.paused;show('manage');break
+ case 'deletePlan':s.plan=null;back();break
+ case 'saveTask':if(!$('#taskName').value.trim()||!$('#taskWhen').value.trim()){
+     const field=$('#taskName').value.trim()?$('#taskWhen'):$('#taskName')
+     field.setCustomValidity('请填写内容');field.reportValidity();break
+   }
+   s.task=$('#taskName').value.trim();s.taskTime=$('#taskWhen').value.trim();s.empty=false;back();break
+ case 'finishTask':s.task='';back();break
+ case 'send':send();break
+ case 'stop':stop();break
+ case 'again':send(s.messages[scope()][i]);break
+ }
+}
+document.addEventListener('click',ev=>{
+ const b=ev.target.closest('[data-do]')
+ if(b&&!b.disabled)run(b.dataset.do,b)
+})
+document.addEventListener('input',ev=>{
+ const el=ev.target
+ if(el.hasAttribute('data-slider')){s.rho=Number(el.value);updateGraph()}
+ if(el.id==='ask'){s.draft[scope()]=el.value;syncComposer()}
+ if(el.id==='search'){s.query=el.value;$('#matches').innerHTML=results();mark()}
+ if(el.id==='note'||el.id==='noteTitle'){s[el.id]=el.value;$('#saved').textContent='本页草稿';rememberNote()}
+ if(el.id==='time'||el.id==='freq')checkTime()
+ if(el.id==='taskName'||el.id==='taskWhen')el.setCustomValidity('')
+})
+document.addEventListener('keydown',ev=>{
+ if(ev.isComposing||ev.keyCode===229)return
+ if(modal.open)return
+ if(ev.key==='Escape'&&s.view==='read'&&s.activity){ev.preventDefault();back()}
+ if(ev.target.id==='ask'&&ev.key==='Enter'&&!ev.shiftKey&&!compact.matches){ev.preventDefault();send()}
+ if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='k'){ev.preventDefault();run('search')}
+ if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='s'&&s.view==='note'){ev.preventDefault();run('save')}
+})
+compact.addEventListener('change',()=>{rerender();bindCharts()})
+init()
+})()
+</script>
+</body>
+</html>

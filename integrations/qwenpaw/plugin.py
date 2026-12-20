@@ -34,11 +34,11 @@ async def probe(call, arguments):
 
 
 async def conversation(call, arguments):
-    if arguments:
+    if set(arguments) - {"before", "message_id", "offset"}:
         raise ValueError("Conversation context does not accept identity arguments")
     async with httpx.AsyncClient(trust_env=False, timeout=15) as client:
         response = await client.post(os.environ["LEARNING_BACKEND"] + "/internal/runtime/conversation",
-            headers={"Authorization": "Bearer " + os.environ["TOOL_TICKET"]}, json={
+            headers={"Authorization": "Bearer " + os.environ["TOOL_TICKET"]}, json={**arguments,
                 "user_id": call.identity.user_id, "session_id": call.identity.session_id,
                 "agent_id": os.environ.get("LEARNING_AGENT_ID", "default"), "channel": call.identity.channel})
         response.raise_for_status();data = response.json()
@@ -138,7 +138,12 @@ def study_tool(path, name, description, properties, required=()):
 class Plugin:
     def register(self, context):
         context.register_skills(SkillSpec())
-        context.register_tool(ToolSpec("learning_conversation", "读取阿蓝中同一会话的近期消息、更正和学习题卡记录。定时工作执行前先读取，按最新用户指示执行。", {"type":"object", "properties":{}, "additionalProperties":False}, conversation, enabled=True))
+        context.register_tool(ToolSpec("learning_conversation",
+            "读取同一会话的消息、更正和学习题卡。用上次的 next_before 作为 before 往前翻。"
+            "用 message_id 取长消息原文，按 next_offset 继续。定时工作执行前先读取，按最新用户指示执行。",
+            {"type":"object", "properties":{"before":{"type":"integer","minimum":1},
+                "message_id":{"type":"string"}, "offset":{"type":"integer","minimum":0}},
+             "additionalProperties":False}, conversation, enabled=True))
         context.register_tool(ToolSpec("learning_report", "读取当前阿蓝会话的完整研究报告。message_id 来自会话背景；长报告按 next_offset 继续读取，不能把正文节选当作完整内容。", {"type":"object","properties":{"message_id":{"type":"string"},"offset":{"type":"integer","minimum":0}},"required":["message_id"],"additionalProperties":False}, report, enabled=True))
         offset = {"type": "integer", "minimum": 0}
         context.register_tool(
@@ -237,8 +242,10 @@ class Plugin:
             classroom_tool(
                 "workspace/page",
                 "learning_material_page",
-                "读取本人 PDF 或 PPTX 原页与批注用完整 asset_id。传 material 短编号时只返回课程库该页摘录，可用 evidence，不含批注版本。",
-                {"asset_id": text, "page": {"type": "integer", "minimum": 1}},
+                "完整 asset_id 按页读本人课件和批注。文本、CSV、代码用 page=1。长内容按 next_offset 继续。"
+                "传 material 短编号只返回课程库该页摘录，可用 evidence，不含批注版本，不支持偏移。",
+                {"asset_id": text, "page": {"type": "integer", "minimum": 1},
+                 "offset": {"type": "integer", "minimum": 0}},
                 ("asset_id", "page"),
             )
         )

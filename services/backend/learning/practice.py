@@ -227,7 +227,8 @@ def prompt(run, attachments, history):
     payload = run["payload"]
     spec = payload["practice"]
     source = payload.get("source_info") or {}
-    details = {k: str(source[k])[:6000] for k in ("course", "name", "page", "quote", "excerpt",
+    from .attachment_material import bounded, material_budget
+    details = {k: bounded(str(source[k]), material_budget()) for k in ("course", "name", "page", "quote", "excerpt",
                "note_title", "note_content") if source.get(k)}
     context = {"学生目标": spec.get("request") or run["text"], "讲义或笔记": details, "选定关系": spec.get("focus"),
                "参考片段": payload.get("knowledge_context"), "附件": attachments,

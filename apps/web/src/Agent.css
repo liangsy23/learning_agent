@@ -47,7 +47,9 @@
 .assistant .agent-visual a{font-size:.82rem;display:inline-flex;min-height:40px;align-items:center}
 .assistant .agent-research-plan input{width:100%;box-sizing:border-box}
 .assistant .agent-file{display:flex;gap:16px;align-items:center;padding:12px 0;font-size:14px}
-.assistant .agent-file button{min-width:0;overflow-wrap:anywhere;text-align:left;color:var(--calm-blue,#2864d7)}
+.assistant .agent-file button{min-width:0;overflow-wrap:anywhere;text-align:left;color:inherit}
+.assistant .agent-file button:hover span{text-decoration:underline}
+.assistant .agent-file small{display:block;font-size:12px;line-height:1.5;margin-top:3px;color:var(--calm-muted,#626c77)}
 .assistant .agent-file img{display:block;max-width:min(220px,100%);max-height:180px;border-radius:10px;margin-bottom:6px;object-fit:contain}
 .assistant .agent-file img[hidden]{display:none}
 .assistant .agent-attachment-list{display:flex;flex-wrap:wrap;gap:6px;padding:0 8px 8px}

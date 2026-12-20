@@ -1,0 +1,548 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "阿蓝公开学习结果 · 第二步候选 1",
+  "description": "按授权投影后的公开学习结果。任意原生事件与答案键不得直接下发。语义、来源、身份、状态和版本仍由服务端核验。",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "alan.study/1"
+    },
+    "task_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+    },
+    "step_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+    },
+    "product_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "payload": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/graph"
+        },
+        {
+          "$ref": "#/$defs/question"
+        },
+        {
+          "$ref": "#/$defs/attempt"
+        },
+        {
+          "$ref": "#/$defs/recovery"
+        }
+      ]
+    }
+  },
+  "required": [
+    "schema",
+    "task_id",
+    "step_id",
+    "product_id",
+    "revision",
+    "seq",
+    "payload"
+  ],
+  "$defs": {
+    "graph": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "graph"
+        },
+        "focus": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+              },
+              "term": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "pattern": "\\S"
+              },
+              "definition": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 640,
+                "pattern": "\\S"
+              }
+            },
+            "required": [
+              "id",
+              "term",
+              "definition"
+            ]
+          },
+          "minItems": 2,
+          "maxItems": 24,
+          "uniqueItems": true
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+              },
+              "from": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+              },
+              "to": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+              },
+              "relation": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 48,
+                "pattern": "\\S"
+              },
+              "claim": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000,
+                "pattern": "\\S"
+              },
+              "condition": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "pattern": "\\S"
+              },
+              "evidence": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+                },
+                "minItems": 1,
+                "maxItems": 12,
+                "uniqueItems": true
+              },
+              "kind": {
+                "enum": [
+                  "quotation",
+                  "derived",
+                  "prerequisite",
+                  "contrast",
+                  "counterexample"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "from",
+              "to",
+              "relation",
+              "claim",
+              "condition",
+              "evidence",
+              "kind"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 36,
+          "uniqueItems": true
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+              },
+              "source_id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+              },
+              "revision": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+              },
+              "locator": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "const": "page"
+                      },
+                      "page": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "page"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "const": "audio"
+                      },
+                      "start_ms": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "end_ms": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "start_ms",
+                      "end_ms"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "const": "range"
+                      },
+                      "first": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "last": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "unit": {
+                        "enum": [
+                          "row",
+                          "cell",
+                          "paragraph",
+                          "sentence"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "first",
+                      "last",
+                      "unit"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "const": "message"
+                      },
+                      "message_id": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "message_id"
+                    ]
+                  }
+                ]
+              },
+              "role": {
+                "enum": [
+                  "original",
+                  "correction",
+                  "derivation",
+                  "student_answer",
+                  "example"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "source_id",
+              "revision",
+              "locator",
+              "role"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 72,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "type",
+        "focus",
+        "nodes",
+        "edges",
+        "sources"
+      ]
+    },
+    "question": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "question"
+        },
+        "question_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+        },
+        "question_version": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200,
+          "pattern": "\\S"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8,
+                "pattern": "\\S"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1200,
+                "pattern": "\\S"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "text"
+            ]
+          },
+          "minItems": 3,
+          "maxItems": 4,
+          "uniqueItems": true
+        },
+        "source_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+          },
+          "minItems": 1,
+          "maxItems": 12,
+          "uniqueItems": true
+        },
+        "objective_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+        },
+        "submission": {
+          "enum": [
+            "pending",
+            "draft"
+          ]
+        },
+        "hint_seen": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "question_id",
+        "question_version",
+        "prompt",
+        "options",
+        "source_ids",
+        "objective_id",
+        "submission",
+        "hint_seen"
+      ]
+    },
+    "attempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "attempt"
+        },
+        "attempt_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+        },
+        "question_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+        },
+        "question_version": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+        },
+        "selected": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8,
+              "pattern": "\\S"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1200,
+              "pattern": "\\S"
+            }
+          },
+          "required": [
+            "id",
+            "label",
+            "text"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "hint_seen": {
+          "type": "boolean"
+        },
+        "verdict": {
+          "enum": [
+            "choice_correct",
+            "choice_wrong",
+            "review_required"
+          ]
+        },
+        "explanation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 3000,
+          "pattern": "\\S"
+        },
+        "source_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+          },
+          "minItems": 1,
+          "maxItems": 12,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "type",
+        "attempt_id",
+        "question_id",
+        "question_version",
+        "selected",
+        "reason",
+        "hint_seen",
+        "verdict",
+        "explanation",
+        "source_ids"
+      ]
+    },
+    "recovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "recovery"
+        },
+        "cause": {
+          "enum": [
+            "source_stale",
+            "incomplete",
+            "unsupported",
+            "ambiguous",
+            "receipt_unknown",
+            "cancelled",
+            "partial",
+            "upstream_unavailable"
+          ]
+        },
+        "retained": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][A-Za-z0-9._~-]{0,99}$"
+          },
+          "minItems": 0,
+          "maxItems": 100,
+          "uniqueItems": true
+        },
+        "retry": {
+          "enum": [
+            "none",
+            "only_missing",
+            "resume",
+            "check_receipt",
+            "pick_source",
+            "text_mode"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "type",
+        "cause",
+        "retained",
+        "retry",
+        "message"
+      ]
+    }
+  }
+}

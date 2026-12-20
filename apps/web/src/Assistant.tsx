@@ -470,7 +470,9 @@ export function Assistant(props: Props) {
             {(message.data.products||[]).map((p,index)=>p.research_outline?<ResearchPlan key={'research'+index} outline={p.research_outline} disabled={busy||waiting||disabled} onConfirm={items=>void sendText('按这个范围开始研究',{engine:'deeptutor',capability:'deep_research',research_from:message.id,config:{...p.research_outline!.research_config,confirmed_outline:items}})}/>:p.visualization?<NativeVisualization key={'visual'+index} value={p.visualization} conversation={client.conversation!.id} message={message.id} index={(message.data.products||[]).slice(0,index).filter(v=>v.visualization).length} collect={()=>void collect(message.id,(message.data.products||[]).slice(0,index).filter(v=>v.visualization).length)}/>:p.research_report?.partial?<p key={'partial'+index} role="status">部分研究未完成：{p.research_report.failed_block_titles?.join('、')||'可补充资料后继续'}</p>:null)}
             {message.data.files?.map(file=><div className="agent-file" key={file.id}><button type="button" onClick={()=>props.openStudy({asset_id:file.id,name:file.name})}>
               {mine&&/\.(png|jpe?g|webp)$/i.test(file.name)&&<img src={'/api/files/'+file.id+'/image'} alt="" loading="lazy" onError={e=>{e.currentTarget.hidden=true;}}/>}
-              <span>{file.name}</span></button><a href={'/api/files/'+file.id} download={file.name}>下载</a></div>)}
+              <span>{file.name}</span>
+              {mine&&file.preparation&&<small>{file.preparation}</small>}
+            </button><a href={'/api/files/'+file.id} download={file.name}>下载</a></div>)}
             {!mine&&message.data.reminders?.map(r=><ReminderReceipt key={r.goal_id} goal={r} open={props.viewAdvice}/>)}
             {!mine&&message.data.study_prompt&&<details className="study-section review-question">
               <summary>查看原题与选项</summary>

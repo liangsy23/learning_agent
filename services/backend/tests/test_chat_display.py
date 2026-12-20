@@ -89,9 +89,10 @@ def test_internal_scroll_headline_is_not_displayed_on_reload():
     assert clean_reply("`例子⟦ 指标｜锚点：p ⟧`") == "`例子⟦ 指标｜锚点：p ⟧`"
 
 
-def test_native_reading_page_markers_stay_out_of_ordinary_answers_without_damaging_links_or_code():
+def test_native_reading_preserves_page_markers_links_and_code():
     from learning.reply_style import clean_reply
-    assert clean_reply('增益为1.8 [p.2]，上限6.8 V [pp.2–3]。')=='增益为1.8，上限6.8 V。'
+    literal = '增益为1.8 [p.2]，上限6.8 V [pp.2–3]。'
+    assert clean_reply(literal) == clean_reply(literal, streaming=True) == literal
     literal='`[p.2]`\n```text\n[p.2]\n```\n[p.2](https://example.com/page)'
     assert clean_reply(literal)==literal
 

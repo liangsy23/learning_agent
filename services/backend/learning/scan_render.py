@@ -42,6 +42,7 @@ def render(path, page, *, preview=False):
 
 
 if __name__ == "__main__":
-    import resource
-    resource.setrlimit(resource.RLIMIT_AS, (1024**3, 1024**3))
+    if sys.platform != "win32":
+        import resource
+        resource.setrlimit(resource.RLIMIT_AS, (1024**3, 1024**3))
     sys.stdout.buffer.write(render(sys.argv[1], int(sys.argv[2]), preview="--preview" in sys.argv[3:]))

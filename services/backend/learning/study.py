@@ -28,7 +28,7 @@ class Task(BaseModel):
     source: Source
 
 
-def run_model(url, owner, skill_name, goal, schema, data):
+def run_model(url, owner, skill_name, goal, schema, data, *, images=()):
     with httpx.Client(
         trust_env=False, timeout=15, headers={"X-Agent-Id": "default"}
     ) as client:
@@ -65,18 +65,19 @@ def run_model(url, owner, skill_name, goal, schema, data):
               or (skill_name == "quiz" and data.get("relation")))
              and not data.get("general") and len(prompt) <= 22000)
     session = "study-" + uuid4().hex
+    media = {"images": images} if images else {}
     try:
         if quick:
             try:
                 return generate(url, owner, session, prompt, schema, "workspace",
-                                session_thinking="off").model_dump()
+                                session_thinking="off", **media).model_dump()
             except httpx.HTTPStatusError as exc:
                 if exc.response.status_code != 422 or "Invalid session thinking" not in exc.response.text:
                     raise
             except (ValueError, KeyError):
                 # One fresh, read-only attempt if a rapid extraction was malformed.
                 session = "study-" + uuid4().hex
-        return generate(url, owner, session, prompt, schema, "workspace").model_dump()
+        return generate(url, owner, session, prompt, schema, "workspace", **media).model_dump()
     except (ValueError, KeyError) as e:
         raise HTTPException(502, "学习助手输出不完整，请重试") from e
 

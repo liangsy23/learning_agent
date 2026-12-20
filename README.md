@@ -1,14 +1,24 @@
 # 阿蓝 · Learning Agent
 
+**[下载 Android 0.7.0 正式包](https://github.com/liangsy23/learning_agent/releases/tag/huangzhenghao-android-v0.7.0)**　对应 v6 的提交 `08e9ae0`，支持 Android 8.0 及以上。下方 v7 源码仍在开发，未打入这个安装包。
+
+**研究与参赛资料**　[大学生需求调研](docs/alan-next/大学生需求调研-v1/README.md) · [产品介绍 v8](docs/alan-next/阿蓝产品介绍-v8.md) · [参赛叙事 v8](docs/alan-next/阿蓝参赛叙事-v8.md) · [对抗评审](docs/alan-next/双文档对抗评审-v8/README.md)。v8 是文档版本，包含产品设想。已交付的功能和验证范围见[项目日志](preject_log.md)。
+
+**v7 开发中**　[阿蓝参赛叙事与开发路线](docs/alan-next/阿蓝参赛叙事与开发路线-v7.md) · [基础 AI 能力审查](docs/alan-next/基础AI能力审查-v6/README.md)
+
 **阿蓝 v6 · 2026-12-14**　Web 0.7.0-dev.12、后端与 Worker 0.7.0-dev.15、QwenPaw 学习插件 0.7.0-dev.8、Android 0.7.0（versionCode 23），数据库版本 0030。
 
 主对话支持从课件查页、追问和接续练习。消息下方按学习技能或回答内容显示后续操作。双端共用[课程封面与操作规则](shared/study-ui.json)，支持中英文课程名，未匹配时用稳定图案兜底。[双端交互验收与截图](docs/alan-next/交互草图/落地验收-v6/README.md)
 
 在 `apps/web` 依次运行 `npm ci`、`npm run build`、`node scripts/test-study-ui.mjs`。Android 构建复用 Web 依赖，在 `apps/android` 运行 `./gradlew -PalanApplicationId=dev.learning.agent.alan :app:assembleRelease` 可构建正式包名的 APK，安装前需自行签名。
 
+**2026-12-14 交互草图 v6.0**　[打开交互草图](docs/alan-next/交互草图/阿蓝交互草图-v6.html)。点击学习页的状态面板切换情境。课表和时间使用演示数据，刷新重置。
+
 [huangzhenghao 分支](https://github.com/liangsy23/learning_agent/tree/huangzhenghao)包含本轮学习流程、阅读工作台与主对话附件的源码。
 
-手机测试使用本地构建的 APK，服务地址可在登录页编辑。[线上入口](https://learn.huangzhenghao.xyz) · [发布记录](preject_log.md) · [品牌说明](docs/brand/README.md) · [桌面工作空间](docs/desktop-workspace.md)
+**2026-12-14 交互研究 v2.0**　[交互研究与复验说明](docs/alan-next/交互研究与信息架构/README.md) · [v1 手机与电脑审查和旧样机对照](docs/alan-next/双端交互审查/README.md)。只更新研究方案，未改变当前产品版本。
+
+Android 0.7.0 正式包的服务地址可在登录页编辑。[线上入口](https://learn.huangzhenghao.xyz) · [发布记录](preject_log.md) · [品牌说明](docs/brand/README.md) · [桌面工作空间](docs/desktop-workspace.md)
 
 DeepTutor 和 QwenPaw 提供资料阅读、练习、研究与任务调度。此前线上验收覆盖了课前推荐、资料库和同一条消息的图片与文档理解。完整能力及历史候选的验证进度见[能力矩阵](docs/upstream-capability-matrix.md)、[候选构建记录](docs/integration-release-candidate.md)和[验收工具](acceptance/upstream-parity/README.md)。
 

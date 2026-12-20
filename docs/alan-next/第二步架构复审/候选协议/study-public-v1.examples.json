@@ -1,0 +1,241 @@
+[
+  {
+    "schema": "alan.study/1",
+    "task_id": "task1",
+    "step_id": "step1",
+    "product_id": "product1",
+    "revision": 1,
+    "seq": 1,
+    "payload": {
+      "type": "graph",
+      "focus": "recover",
+      "edges": [
+        {
+          "id": "recover",
+          "from": "flip",
+          "to": "decoder",
+          "relation": "决定",
+          "claim": "每一位都翻转时，接收端取反就能还原。真正难办的是每一位都有一半概率翻转，你不知道哪几位变了。",
+          "condition": "限定为逐位独立翻转、接收端知道 p 的二元对称信道。p = 0.5 表示每一位以一半概率翻转。",
+          "kind": "derived",
+          "evidence": [
+            "p2",
+            "formula"
+          ]
+        },
+        {
+          "id": "residual",
+          "from": "decoder",
+          "to": "remaining",
+          "relation": "消除",
+          "claim": "若见到输出就能唯一复原输入，观察输出后便没有剩余疑问，H(X|Y) = 0。",
+          "condition": "只凭某一小段消息碰巧全猜对，不能断定所有可能输入都能还原。",
+          "kind": "derived",
+          "evidence": [
+            "p3",
+            "p2"
+          ]
+        },
+        {
+          "id": "uncertain",
+          "from": "flip",
+          "to": "noise",
+          "relation": "代入",
+          "claim": "翻转标志只有两种取值。p 和 1−p 互换时，两种可能性只是调换了名字，熵相同。",
+          "condition": "这里计算的是翻转标志的不确定性。输入本身是否均匀是另一个问题。",
+          "kind": "derived",
+          "evidence": [
+            "p1",
+            "formula"
+          ]
+        },
+        {
+          "id": "limit",
+          "from": "noise",
+          "to": "cap",
+          "relation": "从 1 减",
+          "claim": "二元对称信道的容量为 1 − H₂(p)。p 从 0 增至 0.5，容量减小。继续增至 1，容量又增大。",
+          "condition": "这是单次使用的理论上限。给定某种输入分布时，互信息可能小于这个数。",
+          "kind": "derived",
+          "evidence": [
+            "p2",
+            "formula"
+          ]
+        },
+        {
+          "id": "best",
+          "from": "remaining",
+          "to": "cap",
+          "relation": "取最优",
+          "claim": "先用 H(X) − H(X|Y) 求出某种输入下能减少多少疑问，再换不同输入分布，取其中最大的互信息。",
+          "condition": "最大化的对象是输入分布。信道本身的翻转概率在比较时固定。",
+          "kind": "derived",
+          "evidence": [
+            "p3",
+            "formula"
+          ]
+        }
+      ],
+      "nodes": [
+        {
+          "id": "flip",
+          "term": "翻转概率",
+          "definition": "每次传一个比特，输出与输入相反的概率。0 是从不翻转，1 是每次都翻转。"
+        },
+        {
+          "id": "decoder",
+          "term": "复原规则",
+          "definition": "接收端只见输出时采用的判断规则。若每位都翻转，把它们逐位取反便能恢复原文。"
+        },
+        {
+          "id": "remaining",
+          "term": "剩余疑问",
+          "definition": "知道输出 Y 后，输入 X 还剩多少不确定性。这个量也受输入分布影响。"
+        },
+        {
+          "id": "noise",
+          "term": "噪声熵",
+          "definition": "翻不翻这件事有多难预料。一定翻与一定不翻都没有随机性。"
+        },
+        {
+          "id": "cap",
+          "term": "信道容量",
+          "definition": "在所有输入分布中，单次信道使用能达到的最大互信息，单位为比特每次使用。"
+        }
+      ],
+      "sources": [
+        {
+          "id": "p2",
+          "source_id": "capacity",
+          "revision": "ed1",
+          "locator": {
+            "kind": "page",
+            "page": 2
+          },
+          "role": "original"
+        },
+        {
+          "id": "p1",
+          "source_id": "capacity",
+          "revision": "ed1",
+          "locator": {
+            "kind": "page",
+            "page": 1
+          },
+          "role": "original"
+        },
+        {
+          "id": "p3",
+          "source_id": "capacity",
+          "revision": "ed1",
+          "locator": {
+            "kind": "page",
+            "page": 3
+          },
+          "role": "original"
+        },
+        {
+          "id": "formula",
+          "source_id": "formula",
+          "revision": "ed1",
+          "locator": {
+            "kind": "range",
+            "first": 1,
+            "last": 4,
+            "unit": "paragraph"
+          },
+          "role": "derivation"
+        }
+      ]
+    }
+  },
+  {
+    "schema": "alan.study/1",
+    "task_id": "task1",
+    "step_id": "step2",
+    "product_id": "product2",
+    "revision": 1,
+    "seq": 2,
+    "payload": {
+      "type": "question",
+      "prompt": "二元对称信道每次都翻转。收到 1011，发出的四位是什么？",
+      "options": [
+        {
+          "id": "kA",
+          "label": "A",
+          "text": "1011"
+        },
+        {
+          "id": "kB",
+          "label": "B",
+          "text": "0100"
+        },
+        {
+          "id": "kC",
+          "label": "C",
+          "text": "0000"
+        },
+        {
+          "id": "kD",
+          "label": "D",
+          "text": "无法唯一确定"
+        }
+      ],
+      "objective_id": "recover",
+      "submission": "pending",
+      "question_id": "recover1",
+      "question_version": "v1",
+      "source_ids": [
+        "p2",
+        "formula"
+      ],
+      "hint_seen": false
+    }
+  },
+  {
+    "schema": "alan.study/1",
+    "task_id": "task1",
+    "step_id": "step3",
+    "product_id": "product3",
+    "revision": 1,
+    "seq": 3,
+    "payload": {
+      "type": "attempt",
+      "attempt_id": "submission1",
+      "selected": {
+        "id": "kA",
+        "label": "A",
+        "text": "1011"
+      },
+      "reason": "我按收到的顺序写。",
+      "verdict": "choice_wrong",
+      "explanation": "1011 是收到的串。这里每一位都发生了翻转，原串与它恰好相反。",
+      "question_id": "recover1",
+      "question_version": "v1",
+      "source_ids": [
+        "p2",
+        "formula"
+      ],
+      "hint_seen": false
+    }
+  },
+  {
+    "schema": "alan.study/1",
+    "task_id": "task1",
+    "step_id": "step4",
+    "product_id": "product4",
+    "revision": 1,
+    "seq": 4,
+    "payload": {
+      "type": "recovery",
+      "cause": "incomplete",
+      "retained": [
+        "product1",
+        "product2",
+        "product3"
+      ],
+      "retry": "only_missing",
+      "message": "第一题的作答已经保存。第二题缺选项，只重试第二题。"
+    }
+  }
+]

@@ -39,7 +39,7 @@ NO_EXECUTION = re.compile(
 OTHER_TYPE = re.compile(r"简答|问答题|多选|判断题|填空|大题|推导题|解答题|编程题|证明题|非选择|不要(?:出)?(?:单选|选择)")
 WORKED_SHORT = (r"(?:那|先|再|请|想)?(?:带我|用|来|给我|换|看|举|讲)(?:做|看|讲|来|举)?"
                 r"(?:个|一个|道|一道)?(?:同类|类似|典型)?例题(?:带我做|试试|吧|讲讲|看看|练练|讲一下|来讲)?")
-COUNT = re.compile(r"([一二两三四五六七八九十几]|\d{1,3})\s*(?:道|题)")
+COUNT = re.compile(r"([一二两三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九几]|\d{1,5})\s*(?:道|题)")
 
 SKILLS = {
     "graph": re.compile(r"(?:整理|生成|画|做|制|列|给我|来[一张个]|梳理|转成|变成|建|变为|整理成).{0,18}(?:知识图谱|知识图|思维导图|概念图|关系图|图谱)|^(?:知识图谱|思维导图)$"),
@@ -64,7 +64,26 @@ def explicit_skill(text):
     request = instruction(text)
     if not request or re.search(r"(?:" + DONT + r"|不要|不用|不想|无需|不必).{0,10}(?:做|整理|画|对比|生成|用|制作|列|给|检查|出|引导)", request):
         return None
-    return next((kind for kind, pattern in SKILLS.items() if pattern.search(request)), None)
+    matched = [kind for kind, pattern in SKILLS.items() if pattern.search(request)]
+    # One fixed-format activity cannot replace a multi-part request. Let
+    # ordinary chat handle the original instructions, with the same evidence.
+    if not matched:
+        return None
+    if len(matched) > 1:
+        clauses = re.split(r"[,。;!?\n]|然后|并且|并|再|同时", request)
+        if sum(any(SKILLS[kind].search(clause) for kind in matched) for clause in clauses) > 1:
+            return None
+    if matched[0] == "lab" and not csv_audit_request(request):
+        return None
+    return matched[0]
+
+
+def csv_audit_request(request):
+    """The deterministic lab card can only check data quality."""
+    return bool(re.fullmatch(
+        r"(?:请|帮我|给我|麻烦|再|仔细|直接|先)*(?:检查|核对|查看|找出|查一下|看看)(?:一下)?"
+        r"(?:这[份张组个]|附件|表格|里面|里|中|的|我|这次|\s)*(?:实验数据|测量数据|实验记录|数据|表格)"
+        r"(?:中|的|里|是否|有没有|有无|有|存在|缺测|缺失值?|异常值?|重复|空值|和|及|、|\s)*吗?[。.!！?？]?", request))
 
 
 def instruction(text):
@@ -116,7 +135,11 @@ def question_count(text, requested=None):
     if not match:
         return 1
     token = match[1]
-    return int(token) if token.isdecimal() else dict(zip("一二两三四五六七八九十几", [1,2,2,3,4,5,6,7,8,9,10,3]))[token]
+    if token.isdecimal():
+        return int(token)
+    digits = dict(zip("一二两三四五六七八九几", [1,2,2,3,4,5,6,7,8,9,3]))
+    tens, unit, ones = token.partition("十")
+    return digits.get(tens, 1) * 10 + digits.get(ones, 0) if unit else digits[token]
 
 
 def explicit_capability(text):

@@ -27,3 +27,7 @@ def test_structured_generation_keeps_its_native_tool_deny_all_scope(monkeypatch)
     assert result.answer=='3.2 V'
     assert seen[0]['request_context']=={'source':'workspace','subagent_allowed_tools':[],'subagent_skills':[]}
     assert seen[0]['user_id']=='owner' and seen[0]['session_id']=='study-1'
+    image = {"type": "image", "image_url": "data:image/png;base64,dGVzdA=="}
+    runtime_json.generate('http://native','owner','study-2','photo',Result,'workspace',images=[image])
+    assert seen[1]['input'][0]['content'] == [{'type':'text','text':'photo'},image]
+    assert seen[1]['request_context']==seen[0]['request_context']

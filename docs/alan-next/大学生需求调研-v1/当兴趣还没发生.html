@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>阿蓝 · 当兴趣还没发生</title>
+<style>
+:root{color-scheme:light;--ink:#1a2928;--muted:#657370;--paper:#fcfcf9;--line:#dfe5df;--teal:#116756;--pale:#edf4ee;--blue:#45597d}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--paper)}
+header,nav,.row,.brand,.inline,.identity{display:flex;align-items:center;gap:12px}
+header{max-width:1160px;margin:auto;justify-content:space-between;padding:25px 32px}
+.brand{font-weight:700;font-size:19px;white-space:nowrap}
+.brand svg{width:32px;fill:none;stroke:var(--teal);stroke-width:2.4;stroke-linecap:round}
+.sub{font-size:13px;color:var(--muted);font-weight:400;letter-spacing:.06em}
+button,select,a{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
+button,select,.download{display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:14px;border:1px solid var(--line);border-radius:12px;padding:8px 15px;background:#fff;line-height:1.5;min-height:41px;text-decoration:none;font-weight:500}
+button:hover,select:hover,.download:hover{background:#eef1eb}
+:focus-visible{outline:3px solid #cf9139;outline-offset:3px}
+main{max-width:810px;padding:12px 27px 52px;margin:auto}
+.user{margin:5px 0 33px auto;width:fit-content;max-width:89%;background:#eef0ec;border-radius:23px 23px 6px 23px;padding:13px 20px;white-space:pre-line}
+.identity{font-weight:680;gap:9px;margin-bottom:10px;font-size:14px}
+.badge{background:#1e544b;border-radius:50%;width:28px;height:28px;display:grid;place-items:center;color:white;font:italic 21px Georgia}
+p{margin:.5em 0 1em}
+h1,h2,h3{font-weight:650;letter-spacing:-.025em;line-height:1.4;margin:0}
+h2{font-size:24px} h3{font-size:18px}
+.box{background:#fff;border-radius:24px;border:1px solid var(--line);overflow:hidden;margin-top:19px;box-shadow:0 6px 25px #123e2f06}
+.sound{display:grid;grid-template-columns:minmax(218px,.87fr) 1.13fr;gap:20px;padding:22px 33px 22px 20px;background:#123e38;color:#fbfcf6;align-items:center}
+.sound small{color:#b6d0c9}
+.track{min-width:0}
+.over{display:block;font-size:11px;letter-spacing:.2em;font-weight:600;color:#bdd9c8;margin-bottom:8px}
+#disc{display:block;width:100%;max-height:260px;margin:auto}
+#disc .dot{fill:#37635c}
+#disc .hit{fill:#a7ebc6}
+#disc .active{stroke:#f9d985;stroke-width:3;fill:#f9d985}
+#wave{display:block;height:48px;width:100%;margin:16px auto 2px}
+.transport{display:flex;align-items:center;gap:12px;margin-top:19px;flex-wrap:wrap}
+.sound button{border-radius:30px;padding:9px 22px;background:#c3f3d3;border:none;color:#10362d;font-weight:660}
+.sound .download{color:#ebfff4;background:transparent;border:1px solid #759a8e;border-radius:30px;gap:9px}
+.sound button:hover{background:#efc978}.sound a:hover{background:#ffffff12}
+.row{justify-content:space-between;flex-wrap:wrap}
+.body{padding:22px 26px}
+small,.small{font-size:13px;color:var(--muted);line-height:1.65}
+.inline{flex-wrap:wrap;gap:7px}
+output{font-variant-numeric:tabular-nums}
+.round{font-size:21px;padding:0;width:38px;min-height:38px;border-radius:50%;line-height:1}
+button:disabled{opacity:.38;cursor:default}
+#num{font-size:17px;font-weight:650;min-width:51px;text-align:center}
+.seg{display:flex;gap:2px;padding:4px;background:#f0f3ef;border-radius:13px}
+.seg button{background:transparent;min-height:35px;border:none;color:var(--muted);padding:6px 13px}
+.seg button[aria-pressed=true]{color:var(--ink);background:white;border-radius:10px;box-shadow:0 1px 5px #374b4314}
+details{margin-top:20px}
+summary{cursor:pointer;list-style:none;font-weight:560;font-size:15px;display:flex;align-items:center;gap:10px}
+summary::-webkit-details-marker{display:none}
+summary:before{content:"+";font-weight:400;display:grid;place-items:center;width:26px;flex:0 0 26px;height:26px;border:1px solid #b4cec0;border-radius:50%;color:var(--teal);font-size:20px;line-height:1}
+details[open]>summary:before{content:"−"}
+.reveal{border-top:1px solid var(--line);padding-top:18px}
+.explain{margin-top:14px;padding:17px 19px;background:var(--pale);border-radius:15px;font-size:15px}
+.explain p:last-child{margin-bottom:0}
+#steps{display:flex;gap:6px;margin:9px 0}
+#steps span{display:grid;place-items:center;padding:3px 0;background:#c5e2d1;border-radius:5px;font-variant-numeric:tabular-nums;font-weight:600}
+.explain a,a.source{font-size:13px;text-decoration:underline;text-underline-offset:3px}
+#steps .long{background:#f5d69c}
+#help{margin:0 0 10px}
+footer{max-width:756px;padding-top:15px;border-top:1px solid var(--line);margin:38px auto 0;color:var(--muted);font-size:12px}
+.trace{padding:16px 22px;border-radius:17px;background:#f0f3ef;margin-bottom:25px;font-size:14px}
+.trace label{display:flex;align-items:center;gap:8px;font-size:14px}
+.trace input{width:17px;height:17px;accent-color:var(--teal)}
+.trace h3{margin-bottom:9px}
+.trace p{margin-bottom:0}
+.trace .inline{gap:12px;margin:12px 0}
+[hidden]{display:none!important}
+.bar{height:25px;background:#eff2ed;border-radius:7px;overflow:hidden}
+.bar i{display:block;background:#36796b;height:100%;transition:width .28s}
+.bar.b i{background:#ac7444}
+.series{display:grid;align-items:center;gap:12px;grid-template-columns:45px 1fr 58px;margin-top:16px;font-size:17px}
+.series b{text-align:right}
+table{margin:18px 0 6px;width:100%;border-collapse:collapse;text-align:left;font-size:14px;font-variant-numeric:tabular-nums}
+td,th{padding:10px 4px;border-bottom:1px solid var(--line)}
+input[type=range]{width:100%;accent-color:var(--teal)}
+#sim{padding:16px;background:var(--pale);border-radius:13px;margin-top:17px}
+.paper{padding:24px;background:#f3eee3;color:#463c30}
+.quote{font-family:Georgia,"SimSun",serif;font-size:18px;margin-top:15px;padding:12px 0}
+.quote+.quote{border-top:1px solid #d6cdba}
+.choices{display:grid;gap:9px;margin-top:14px}
+.choices button{justify-content:flex-start;text-align:left;padding:13px 15px}
+.choices button[aria-pressed=true]{border-color:var(--teal);background:#ecf4ed}
+.fine{display:flex;align-items:center;gap:12px;font-size:14px;color:var(--muted)}
+.fine svg{width:17px;flex:none}
+@media(max-width:650px){
+header{padding:16px;gap:9px}.brand{font-size:16px;gap:5px}.brand svg{width:25px}.sub{display:none}
+select,nav button{padding:6px 9px;font-size:13px}nav{gap:6px}
+main{padding:12px 16px 28px}.user{font-size:15px;margin:0 0 20px auto}
+.sound{grid-template-columns:1fr;padding:12px 17px 18px;gap:5px}.track{text-align:center}
+#disc{max-height:170px}.over{display:none}h2{font-size:20px}#wave{height:34px;margin-top:6px}
+.transport{justify-content:center;gap:10px;margin-top:11px}.body{padding:18px 15px}
+.body .row{gap:12px}.controls{justify-content:center}.controls>.inline{flex:1;justify-content:center}
+.seg{margin:auto}.seg button{padding:5px 12px}
+.quote{font-size:17px}.trace{padding:15px}th,td{font-size:13px} .box{border-radius:20px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+<div class="brand"><svg viewBox="0 0 32 31" aria-hidden="true"><path d="M3 23C7 23 7 9 10 9S13 24 16 24 19 5 22 5 25 20 29 20M5 27h22"/></svg>阿蓝<span class="sub">发现实验</span></div>
+<nav aria-label="演示条件"><select id="scene" aria-label="更换情境">
+<option value="beat">社团片头</option><option value="source">调研复核</option><option value="poster">海报复盘</option><option value="try">没想好兴趣</option><option value="finish">临交作业</option></select>
+<button id="why" aria-expanded="false" aria-controls="trace">看判断</button></nav>
+</header>
+<main>
+<aside id="trace" class="trace" hidden>
+<h3>这次要不要多说一句？</h3>
+<div>离线推演 · 场景由作者预设。开关模拟用户约束和证据，声音和数字由本页实时计算。没有接入模型、账号或行为追踪。</div>
+<div class="inline"><label><input id="rush" type="checkbox">只要结果</label><label><input id="mute" type="checkbox">已拒绝延伸</label><label><input id="uncertain" type="checkbox">缺少关键证据</label></div>
+<p id="reason" aria-live="polite"></p>
+</aside>
+<div class="user" id="ask"></div>
+<div class="identity"><span class="badge">a</span>阿蓝</div>
+<section id="answer"></section>
+<footer>交互研究 · 调研复核取自公开评论，其余情境为示例。右上角可换情境、查看判断条件。无需联网，文末参考链接除外。</footer>
+</main>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const scenes={
+ source:{q:'答辩想讲一个学生前后发生变化的故事。上次调研那两组评论，哪组能用？',signal:'故事要讲同一个人前后的变化。',evidence:'已按公开回复的账号字段核对，页面保留匿名关系。',decision:'先改错。可查验更换配对条件后，哪两条记录会被错误合并。'},
+ beat:{q:'社团招新视频还差一段 8 秒的鼓点。轻快点，别太满，我想直接放进片头。',signal:'同样长的循环，想改变疏密。',evidence:'16 格时钟和合成鼓声可直接验证分配结果。',decision:'先给成品。试听或调整后，才允许展开重音间隔。'},
+ poster:{q:'上周两版招新海报都发了 100 份。下次食堂和图书馆各发一半，我该选哪版？',signal:'比较两版海报，下一轮地点配比已改变。',evidence:'逐地点有分母和报名数，能重新计算。',decision:'先给影响决策的结论。可用滑块检查不同地点配比，术语可以不看。'},
+ try:{q:'我还没什么特别喜欢的方向。现在倒是有一分钟，给我一件能亲手试试的事。',signal:'主动留出一分钟，未表达学科偏好。',evidence:'用虚构对话试做，另有可查的过往校园案例。',decision:'没有预测兴趣。只给一次尝试，不作答也能离开。选择不进入个人档案。'},
+ finish:{q:'马上截止，只核对文件名。要求是“学号_姓名.pdf”，我叫李明，学号 20261234。文件名是 20261234_李明.pdf。',signal:'临近截止，任务封闭。',evidence:'文件名、姓名、学号及格式已给出。',decision:'直接核对，不增加延伸。'}
+}
+function decide(id,rush,muted,missing){
+ const x=scenes[id]
+ if(id==='finish')return [false,x.decision]
+ if(id==='try')return [false,'这是用户主动要求的体验。只完成这一次，不另加推荐。']
+ if(rush||muted)return [false,'尊重本次约束。保留结果和必要操作，不增加延伸。']
+ if(missing)return [false,'证据不足，停止延伸。只陈述能核实的内容。']
+ return [true,x.decision]
+}
+function reset(){
+ dispose();const id=$('scene').value,x=scenes[id],missing=$('uncertain').checked&&['poster','source'].includes(id)
+ const [show,why]=decide(id,$('rush').checked,$('mute').checked,$('uncertain').checked)
+ $('ask').textContent=x.q+($('rush').checked&&['beat','poster','source'].includes(id)?' 只要结果。':'')
+ $('reason').textContent=x.signal+' '+(missing?(id==='poster'?'现只有汇总计数。':'没有账号字段。'):x.evidence)+' '+why
+ $('uncertain').disabled=!['poster','source'].includes(id)
+ for(const c of ['rush','mute'])$(c).disabled=['try','finish'].includes(id)
+ if(id==='source')renderSource(show,missing)
+ if(id==='beat')renderBeat(show)
+ if(id==='poster')renderPoster(show,missing)
+ if(id==='try')renderTry()
+ if(id==='finish')$('answer').innerHTML='<p>文件名 <strong>20261234_李明.pdf</strong> 符合要求，学号、下划线、姓名和扩展名都对。</p>'
+}
+$('why').onclick=()=>{let o=$('trace').hidden;$('trace').hidden=!o;$('why').setAttribute('aria-expanded',String(o));$('why').textContent=o?'收起判断':'看判断'}
+$('scene').onchange=()=>{for(let k of ['uncertain','rush','mute'])$(k).checked=false;reset()}
+for(const c of ['uncertain','rush','mute']) $(c).onchange=reset
+
+const sr=48000,tau=Math.PI*2
+let ctx,source,url,frame,started,notes=5,even=true,sound,unfold=false
+function pattern(k,balanced){
+ return Array.from({length:k},(_,i)=>Math.floor(i*(balanced?16:10)/k))
+}
+function synth(pos){
+ const pcm=new Float32Array(sr*8)
+ let seed=2089
+ function noise(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2147483648-1}
+ function hit(n,len,fn){
+  const start=Math.round(n*sr/4)
+  for(let i=0;i<len*sr&&start+i<pcm.length;i++)pcm[start+i]+=fn(i/sr)
+ }
+ for(let i=0;i<32;i++){
+  const index=i%16
+  let prev=0
+  hit(i,.091,t=>{const s=noise(),f=s-prev;prev=s;return f*(i%2?.056:.03)*Math.exp(-t*52)})
+  if(i%4===0)hit(i,.43,t=>.44*Math.sin(tau*(54*t+2.55*(1-Math.exp(-t*49))))*Math.exp(-t*10))
+  if(i%8===4)hit(i,.18,t=>(noise()*.126+.085*Math.sin(tau*178*t))*Math.exp(-t*23))
+  if(pos.includes(index)){
+   const freq=[523.251,659.255,783.991,587.33,440,783.991,659.255,587.33][pos.indexOf(index)]
+   hit(i,.52,t=>Math.min(1,t*900)*(.31*Math.sin(tau*freq*t)*Math.exp(-t*10)+.115*Math.sin(tau*freq*2.01*t)*Math.exp(-t*26)+.15*Math.sin(tau*freq*.5*t)*Math.exp(-t*14)+.06*noise()*Math.exp(-t*140)))
+  }
+ }
+ for(let i=0;i<pcm.length;i++)pcm[i]=Math.tanh(pcm[i])*Math.min(1,i/45,(pcm.length-1-i)/320)
+ return pcm
+}
+function waveFile(pcm){
+ const ab=new ArrayBuffer(44+pcm.length*2),d=new DataView(ab)
+ function label(i,s){for(let c of s)d.setUint8(i++,c.charCodeAt(0))}
+ label(0,'RIFF');d.setUint32(4,ab.byteLength-8,true);label(8,'WAVEfmt ');d.setUint32(16,16,true)
+ d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,sr,true);d.setUint32(28,sr*2,true)
+ d.setUint16(32,2,true);d.setUint16(34,16,true);label(36,'data');d.setUint32(40,pcm.length*2,true)
+ for(let i=0;i<pcm.length;i++)d.setInt16(44+i*2,Math.round(pcm[i]*32767),true)
+ return new Blob([ab],{type:'audio/wav'})
+}
+function stopBeat(){
+ cancelAnimationFrame(frame)
+ if(source){source.onended=null;source.stop();source.disconnect();source=null}
+ if($('play')){$('play').textContent='播放';$('timer').textContent='0:00 / 0:08';$('disc').querySelectorAll('.active').forEach(x=>x.classList.remove('active'));$('cursor')?.setAttribute('x1',0);$('cursor')?.setAttribute('x2',0)}
+}
+function dispose(){stopBeat();if(url){URL.revokeObjectURL(url);url=null}}
+window.addEventListener('pagehide',()=>stopBeat())
+function draw(){
+ const t=Math.min(8,Math.max(0,ctx.currentTime-started))
+ if(t>=8||!source){stopBeat();return}
+ const current=Math.floor(t*4)%16
+ $('disc').querySelectorAll('.dot').forEach((x,i)=>x.classList.toggle('active',i===current))
+ $('timer').textContent='0:0'+Math.floor(t)+' / 0:08'
+ $('cursor')?.setAttribute('x1',t*40);$('cursor')?.setAttribute('x2',t*40)
+ frame=requestAnimationFrame(draw)
+}
+function start(){
+ const buffer=ctx.createBuffer(1,sound.length,sr)
+ buffer.copyToChannel(sound,0);source=ctx.createBufferSource();source.buffer=buffer;source.connect(ctx.destination)
+ source.onended=stopBeat;started=ctx.currentTime;source.start()
+ $('play').textContent='停止';draw()
+}
+async function play(){
+ if(source){stopBeat();return}
+ try{if(!ctx)ctx=new AudioContext()
+ if(ctx.state==='suspended')await ctx.resume()
+ if(!$('play')||source)return
+ start();if(unfold)$('split').hidden=false
+ }catch(e){$('timer').textContent='可导出 WAV 试听'}
+}
+function updateBeat(replay){
+ const playing=!!source
+ dispose()
+ const pos=pattern(notes,even),gaps=pos.map((p,i)=>(pos[i+1]??16)-p)
+ $('num').textContent=notes+' 下';$('less').disabled=notes<=3;$('more').disabled=notes>=8
+ $('even').setAttribute('aria-pressed',String(even));$('cluster').setAttribute('aria-pressed',String(!even))
+ const point=(i,r)=>[130+r*Math.sin(tau*i/16),130-r*Math.cos(tau*i/16)].map(x=>x.toFixed(2))
+ const poly=pos.map(i=>point(i,97).join(',')).join(' ')
+ let svg='<circle cx="130" cy="130" r="97" fill="none" stroke="#679185" stroke-width="1"/><polygon points="'+poly+'" fill="#a7ebc6" fill-opacity=".08" stroke="#a7ebc6" stroke-opacity=".54" stroke-width="1.5"/>'
+ for(let i=0;i<16;i++){
+  const [x,y]=point(i,97),[a,b]=point(i,117),[c,d]=point(i,i%4===0?125:121),hit=pos.includes(i)
+  svg+='<line x1="'+a+'" y1="'+b+'" x2="'+c+'" y2="'+d+'" stroke="#80ab9e"/><circle class="dot'+(hit?' hit':'')+'" cx="'+x+'" cy="'+y+'" r="'+(hit?9:5)+'"/>'
+ }
+ $('disc').innerHTML=svg+'<g fill="#e7fff2" text-anchor="middle"><text x="130" y="138" font-size="36" font-family="Georgia">'+notes+' / 16</text><text x="130" y="160" font-size="10" letter-spacing="3">重音分布</text></g>'
+ $('disc').setAttribute('aria-label','一轮 16 格，重音在第 '+pos.map(i=>i+1).join('、')+' 格')
+ sound=synth(pos);url=URL.createObjectURL(waveFile(sound));$('get').href=url;$('get').download='风过球场-'+notes+'音-'+(even?'均匀':'前密后疏')+'.wav'
+ let wave=''
+ for(let i=0;i<128;i++){
+  const a=2.5*(i+.5),slice=sound.subarray(Math.floor(i*sound.length/128),Math.floor((i+1)*sound.length/128))
+  let energy=0;for(let j of slice)energy+=j*j
+  const height=2+Math.min(20,Math.sqrt(energy/slice.length)*130)
+  wave+='<path d="M'+a+' '+(24-height)+' v'+(height*2)+'" stroke="'+(pos.includes(Math.floor(i/4)%16)?'#adf3cb':'#7ba99a')+'" stroke-width="1.5" stroke-linecap="round"/>'
+ }
+ $('wave').innerHTML=wave+'<line id="cursor" y1="0" y2="48" x1="0" x2="0" stroke="#ffdf94" stroke-width="2"/>'
+ if(unfold){
+  if(replay)$('split').hidden=false
+  $('split').querySelector('summary').textContent=even?(16%notes?notes+' 下平分不了 16 格。多出的 '+16%notes+' 格放在哪？':'刚好每隔 '+16/notes+' 格响一下。换个数量会怎样？'):'最后一段为什么突然空了？'
+  $('steps').innerHTML=gaps.map(n=>'<span class="'+(n>Math.min(...gaps)?'long':'')+'" style="flex:'+n+'">'+n+'</span>').join('')
+  $('count').textContent=even?(16%notes?'16 格分给 '+notes+' 下，先让每段都有 '+Math.floor(16/notes)+' 格。还剩 '+16%notes+' 格，分散补进间隔里。':'刚好整除，每隔 '+16/notes+' 格响一下。换个数量试试。'):'你把重音往前挪了，最后一段留出 '+gaps.at(-1)+' 格的空隙。切回均匀，听听这段空隙去了哪里。'
+ }
+ if(replay&&playing)start()
+}
+function renderBeat(show){
+ unfold=show
+ $('answer').innerHTML=`<p>做了一段轻快的木琴鼓点。每轮 4 秒，重复两次。可以直接导出，也可以自己调重音。</p>
+ <div class="box"><div class="sound">
+ <svg viewBox="0 0 260 260" id="disc" role="img"></svg>
+ <div class="track"><span class="over">PERCUSSION　/　01</span>
+ <h2>风过球场</h2><small>120 BPM　·　8 秒　·　WAV</small>
+ <svg id="wave" viewBox="0 0 320 48" preserveAspectRatio="none" aria-hidden="true"></svg>
+ <small id="timer">0:00 / 0:08</small>
+ <div class="transport"><button id="play">播放</button><a class="download" id="get" download><svg width="15" height="17" viewBox="0 0 16 17" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 1v10m-4-4 4 4 4-4M2 11v4h12v-4"/></svg>导出 WAV</a></div>
+ </div></div><div class="body">
+ <div class="row controls">
+ <div class="inline"><small>每轮重音</small><button class="round" id="less" aria-label="减少一下">−</button><output id="num"></output><button class="round" id="more" aria-label="增加一下">+</button></div>
+ <div class="seg"><button id="even">均匀</button><button id="cluster">前密后疏</button></div>
+ </div>
+ ${show?`<details id="split" class="reveal" hidden><summary>重音是怎么排的？</summary>
+ <div class="explain"><small>从第一声到下一轮，数字是每两声之间的格数。</small><div id="steps"></div><p id="count"></p>
+ <p>这种把重音尽量均匀地放进循环的做法叫<strong>欧几里得节奏</strong>。同样的分配问题也出现在设备定时里。比如 16 个时隙只允许采样 5 次，怎么避免长时间没有一次采样？</p>
+ <a href="https://archive.bridgesmathart.org/2005/bridges2005-47.html" target="_blank" rel="noopener noreferrer">读 Toussaint 的节奏研究</a></div></details>`:''}
+ </div></div>`
+ $('play').onclick=play
+ $('more').onclick=()=>{notes=Math.min(8,notes+1);updateBeat(true)}
+ $('less').onclick=()=>{notes=Math.max(3,notes-1);updateBeat(true)}
+ $('even').onclick=()=>{even=true;updateBeat(true)}
+ $('cluster').onclick=()=>{even=false;updateBeat(true)}
+ updateBeat(false)
+}
+
+function renderPoster(show,missing){
+ if(missing){
+  $('answer').innerHTML='<p>上次 A 有 35 人报名，B 有 65 人。下次两地各发一半，光凭这两个总数还选不出来。需要知道每版在每个地点发了多少份、多少人报名。要是找不到记录，可以在两地各随机发一半 A、一半 B 试一次。</p>'
+  return
+ }
+ $('answer').innerHTML='<p>下次我会先试 <strong>A 版</strong>。假设各地点的报名率不变，每地发 50 份，A 预计招 55 人，B 预计招 45 人。上次 B 领先，主要是因为它有 90 份发在报名率更高的食堂。</p><p class="small">其中两组各只有 10 份。这个估算有不确定性，不能证明海报本身造成了差异。可以在两个地点分别随机分发两版复核。</p>'
+ if(!show)return
+ $('answer').insertAdjacentHTML('beforeend',`<div class="box"><div class="body">
+ <div class="row"><h3>每发 100 份，能招多少人？</h3><div class="seg"><button id="base">上次实绩</button><button id="fair">相同配比</button></div></div>
+ <div aria-live="polite">
+ <div class="series">A 版<div class="bar"><i id="aFill"></i></div><b id="aN"></b></div>
+ <div class="series">B 版<div class="bar b"><i id="bFill"></i></div><b id="bN"></b></div>
+ <p class="small" id="diff"></p></div>
+ <div id="sim"><label for="ratio" class="row"><small>两版都按这个计划发</small><output id="mix"></output></label><input type="range" aria-label="两版各自在食堂发放的份数" id="ratio" min="0" max="100" step="2" value="50"></div>
+ <table><caption style="caption-side:bottom;text-align:left;padding-top:10px" class="small">上次报名人数 / 发放份数</caption><tr><th>地点</th><th>A 版</th><th>B 版</th></tr><tr><td>食堂</td><td>8 / 10　80%</td><td>63 / 90　70%</td></tr><tr><td>图书馆</td><td>27 / 90　30%</td><td>2 / 10　20%</td></tr></table>
+ <details class="reveal"><summary>两地都是 A 领先，加起来为什么是 B 赢？</summary>
+ <div class="explain">上次计算总报名率时，A 主要看图书馆的表现，B 主要看食堂的表现。把地点比重调成一样，按上次的数据算，A 在哪里都多 10 个百分点。分组和汇总的比较方向相反，这种现象叫<strong>辛普森悖论</strong>。这里按地点重算，是因为你明确给了下次的发放计划。<p><a href="https://plato.stanford.edu/entries/paradox-simpson/" target="_blank" rel="noopener noreferrer">读斯坦福哲学百科的解释</a></p></div></details>
+ </div></div>`)
+ function compare(fair){
+  const n=Number($('ratio').value)
+  const a=fair?30+n/2:35,b=fair?20+n/2:65
+  $('aFill').style.width=a+'%';$('bFill').style.width=b+'%';$('aN').textContent=a+' 人';$('bN').textContent=b+' 人'
+  $('base').setAttribute('aria-pressed',String(!fair));$('fair').setAttribute('aria-pressed',String(fair))
+  $('sim').hidden=!fair
+  $('mix').textContent='食堂 '+n+' 份　图书馆 '+(100-n)+' 份'
+  $('diff').textContent=fair?'预计 A 比 B 多 '+(a-b)+' 人。':'实际上 B 比 A 多 30 人。食堂分到了 10 份 A、90 份 B。'
+ }
+ $('base').onclick=()=>compare(false);$('fair').onclick=()=>compare(true);$('ratio').oninput=()=>compare(true)
+ compare(true)
+}
+function renderTry(){
+ const questions=['您说的最后一天，最后做了什么？','有什么东西能帮您记起那天的日期？','后来您还去过那里吗？']
+ const lines=[
+  ['阿梅说，“我把最后一卷胶片装进纸盒。师傅说，以后不用来上班了。”','老林说，“那天夜里，我锁好仓库，把钥匙交回去。”','这里有两个“最后一天”的线索。可以分别查停产记录和仓库交接记录，暂时保留两个日期。'],
+  ['阿梅说，“我留着六月的工资条，背面是大家签的名。”','老林说，“值班簿上应该还有我十月份那次交班的签字。”','工资条和值班簿记录的事情可能不同。先确认日期对应的事件，再决定它们能证明什么。'],
+  ['阿梅说，“八月带孩子路过一次。没听到机器响，还有人跟我打招呼。”','老林说，“八月她带孩子回来看过。门里的桂花刚开。”','两段回忆在八月相遇了。可以从这次碰面追问，当时还有谁在厂里、在做什么。']
+ ]
+ $('answer').innerHTML=`<p>校刊请你给一张老照片写说明。两位工人都记得厂里的最后一天，但差了四个月。你能再问一句，会问什么？</p>
+ <div class="box"><div class="paper">
+ <small>同一间胶片厂　/　虚构的两段回忆</small>
+ <div class="quote">“六月底，那天我们拍完合影就散了。我记得很清楚，最后一天。”<br><small>阿梅　包装工</small></div>
+ <div class="quote">“哪能是六月？最后一天都十月了，我值的夜班。”<br><small>老林　门卫</small></div>
+ </div><div class="body"><h3>选一句，听听他们怎么答</h3>
+ <div class="choices">${questions.map((q,i)=>'<button id="ch'+i+'" aria-pressed="false">'+q+'</button>').join('')}</div>
+ <div aria-live="polite" id="responses"></div>
+ <details class="reveal" hidden id="after"><summary>真有人做这样的事吗？</summary>
+ <div class="explain"><p>你刚试了<strong>口述史访谈</strong>中的一次追问。你也可以找两位室友，分别问问第一次见面时的事。先征得同意，再做记录，把不同的细节都留着。</p>
+ <p>汕头大学有五位大一学生做过关于公元胶片厂的项目。上面的两个人物和对话都是虚构的，跟真实项目分开看。</p>
+ <a href="https://xtw.stu.edu.cn/info/1052/36271.htm" target="_blank" rel="noopener noreferrer">读她们的经历 · 已发生的项目</a></div></details>
+ </div></div>`
+ questions.forEach((_,i)=>$('ch'+i).onclick=()=>{
+  questions.forEach((_,j)=>$('ch'+j).setAttribute('aria-pressed',String(i===j)))
+  $('responses').innerHTML='<div class="explain"><p>'+lines[i][0]+'</p><p>'+lines[i][1]+'</p></div><p>'+lines[i][2]+'</p><p class="small">照片说明可以先写成“胶片厂工友合影，拍摄日期待核”。</p>'
+  $('after').hidden=false
+ })
+}
+// 公开回复的匿名关系及转述。账号代号只在各自讨论串里有意义。
+const samples=[
+ ['B10','A','2024.09.18','分工后几乎要从头改到尾，自己做更省心。'],
+ ['B10','B','2024.09.19','单机游戏选题收到全是网游的资料，临交前两天只能重写。'],
+ ['B11','C','2019.10.12','为了写 2,000 字的生涯规划来找资料。'],
+ ['B11','C','2019.10.28','已经抄完了。'],
+ ['B11','C','2020.02.22','后来想好了大学四年的安排，还有英语专四、专八等目标。']
+]
+function renderSource(show,missing){
+ if(missing){
+  $('answer').innerHTML='<p>两组材料都能讲一个话题下出现的不同说法。现在缺少发言账号，无法确认前后是同一个人。演示里先用“同一个讨论串里有人提到”，别写成一个人的转变。</p>'
+  return
+ }
+ $('answer').innerHTML='<p>我会选<strong>生涯规划</strong>。同一个账号先说来找作业素材，后来又谈到大学四年的安排。可以讲这段自述的变化，视频起了多大作用还不知道。</p><p>小组作业那一段得改。抱怨分工和说自己临交前返工的是两个账号。把它们当作两个例子就可以。</p>'
+ if(!show)return
+ $('answer').insertAdjacentHTML('beforeend',`<div class="box"><div class="body">
+ <div class="row"><h3>哪几句话可以连起来读？</h3>
+ <div class="seg"><button id="thread">同一讨论串</button><button id="author">再核对账号</button></div></div>
+ <p class="small">真实讨论串中的五条发言。文字为转述，A、B、C 是匿名代号。</p>
+ <div id="ledger"></div><p class="explain" id="check" aria-live="polite"></p>
+ <details class="reveal"><summary>我需要核对的是哪一列？</summary><div class="explain">
+ 把两张表里的记录连起来，用来配对的字段叫<strong>连接键</strong>。整理大家在聊什么，讨论串编号就有用。要讲一个人在这里的变化，还得加上账号，再看时间和上下文。即使账号一致，也只能说这个账号先后这么说过。
+ <p>换成课程反馈也一样。两次问卷里觉得难的人都占三成，可能是同一批人一直卡住，也可能两批人完全不同。匿名汇总数据回答不了这个问题。</p></div></details>
+ <div class="inline" style="margin-top:18px"><a class="source" href="https://www.bilibili.com/video/BV1eotbevEsJ/" target="_blank" rel="noopener noreferrer">B10 小组作业</a>　<a class="source" href="https://www.bilibili.com/video/BV1W4411q7sh/" target="_blank" rel="noopener noreferrer">B11 生涯规划</a><span class="small">公开数据接口</span></div>
+ </div></div>`)
+ function join(byAuthor){
+  $('thread').setAttribute('aria-pressed',String(!byAuthor));$('author').setAttribute('aria-pressed',String(byAuthor))
+  let allowed=0
+  $('ledger').innerHTML=['B10','B11'].map(id=>{
+   const rows=samples.filter(x=>x[0]===id)
+   const matches=rows.filter(x=>!byAuthor||x[1]===rows[0][1])
+   if(matches.length>1)allowed++
+   return '<h3 style="margin:18px 0 6px;font-size:16px">'+(id==='B10'?'小组作业':'生涯规划')+'</h3>'+rows.map(x=>{
+    const kept=matches.includes(x)
+    return '<div style="padding:9px 13px;margin-top:5px;border-radius:10px;background:'+(kept?'#edf4ee':'#f8e9d8')+'"><div class="small">'+x[2]+'　'+(byAuthor?'账号 '+x[1]:'同串')+(!kept?'　另一个账号，分开记录':'')+'</div><div style="font-size:14px">'+x[3]+'</div></div>'
+   }).join('')
+  }).join('')
+  $('check').textContent=byAuthor?'只剩 '+allowed+' 组能追到原账号的后续发言。小组作业的两段话属于两段经历。':'按讨论串拼接会得到 '+allowed+' 组，看上去都能接成故事。其中一组把两个人的经历拼在一起了。'
+ }
+ $('thread').onclick=()=>join(false);$('author').onclick=()=>join(true);join(true)
+}
+if(Object.hasOwn(scenes,location.hash.slice(1)))$('scene').value=location.hash.slice(1)
+reset()
+</script>
+</body>
+</html>

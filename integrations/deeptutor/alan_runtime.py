@@ -22,7 +22,7 @@ install_exec_environment(SandboxService)
 install_mastery_feedback(request_contracts, MasteryLoopCapability, MasteryLoopPipeline)
 
 class Query(BaseModel):
-    query: str = Field(min_length=1, max_length=2000)
+    query: str = Field(min_length=1, max_length=16000)
     knowledge: str = Field(min_length=1, max_length=240)
 
 def require_bridge(authorization: str | None):

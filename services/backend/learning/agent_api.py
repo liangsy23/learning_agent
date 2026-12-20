@@ -242,10 +242,14 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
             from .study_pages import may_lookup
             if may_lookup(body.text, source, lookup):
                 payload["page_lookup"] = lookup
-        if (payload.get("study_skill") == "lab" and len(candidates) == 1
-                and candidates[0].name.lower().endswith(".csv")):
+        if candidates and (all(a.name.casefold() in body.text.casefold() and a.name.casefold().endswith(
+                                (".pdf", ".ppt", ".pptx", ".docx", ".md", ".txt", ".csv")) for a in candidates)
+                           or (payload.get("study_skill") == "lab" and len(candidates) == 1
+                               and candidates[0].name.lower().endswith(".csv"))):
             from .chat_attachments import attachment_metadata
-            payload["attachments"] = attachment_metadata(db, user.id, [candidates[0].id])
+            payload["attachments"] = attachment_metadata(db, user.id, [a.id for a in candidates])
+            payload.pop("page_lookup", None)
+            candidates = []
         indexes = [index_key for asset in candidates if (index_key := automatic_index(db, asset, prioritize=True))]
         # Old .ppt has a page index from its converted preview, even when
         # DeepTutor cannot accept this format as a native vector collection.

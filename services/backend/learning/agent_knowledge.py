@@ -136,8 +136,8 @@ def named_page(db, owner, body):
 def automatic_sources(db, owner, text, source):
     """Return fallback assets, a clarification, and the allowed page search scope.
 
-    A named file binds the search to one file even when the course has a
-    better lexical match. The fallback vector budget never limits local search.
+    Full filenames take precedence over stem matches. An explicit comparison
+    must retain all named files, and never silently disambiguate duplicates.
     """
     if source and (source.asset_id or source.recording_id):
         return [], None, None
@@ -147,6 +147,31 @@ def automatic_sources(db, owner, text, source):
     course_id = str(source.course_id) if source and source.course_id else mentioned_course(db, owner, text)
     files = list(db.scalars(select(Asset).where(Asset.owner == owner, Asset.internal_snapshot.is_(False))
                             .order_by(Asset.name, Asset.id)))
+    folded = text.casefold()
+    # Match the longest name at each occurrence, not the longest one in the
+    # whole question. For example a.pdf is also a suffix of data.pdf.
+    exact = {}
+    for asset in files:
+        name = asset.name.casefold()
+        if Path(name).suffix in {".pdf", ".ppt", ".pptx", ".docx", ".md", ".txt", ".csv"} and name in folded:
+            exact.setdefault(name, []).append(asset)
+    if exact:
+        pattern = "|".join(map(re.escape, sorted(exact, key=len, reverse=True)))
+        names = list(dict.fromkeys(re.findall(pattern, folded)))
+        selected = []
+        for name in names:
+            choices = [a for a in exact[name] if not course_id or a.course_id == course_id]
+            if not choices:
+                return [], "这门课下没有找到指定文件。请核对课程，或从资料库打开那一份。", None
+            if len(choices) != 1:
+                return [], "有几份同名资料，请告诉我课程，或在资料库里点开你要问的那一份。", None
+            selected.append(choices[0])
+        if len(selected) > 5:
+            return [], "本次点名超过五份文件，请分批对照。", None
+        if len(selected) > 1:
+            return selected, None, None
+        asset = selected[0]
+        return selected, None, dict(course_id=asset.course_id, asset_id=asset.id) if asset.course_id else None
     query = search_key(text)
     named = []
     for asset in files:

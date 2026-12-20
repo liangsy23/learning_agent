@@ -1,0 +1,542 @@
+[
+  {
+    "question_id": "recover1",
+    "question_type": "choice",
+    "question": "二元对称信道每次都翻转。收到 1011，发出的四位是什么？",
+    "options": {
+      "A": "1011",
+      "B": "0100",
+      "C": "0000",
+      "D": "无法唯一确定"
+    },
+    "correct_answer": "B",
+    "explanation": "每个输出都与原位相反。逐位取反，1011 还原为 0100。确定的变化可以撤销。",
+    "feedback": {
+      "A": "1011 是收到的串。这里每一位都发生了翻转，原串与它恰好相反。",
+      "C": "若原串为 0000，接收端应看到 1111，与题面不符。",
+      "D": "每位一定翻转，接收结果只有一个可能的来源。随机性在 p = 0.5 时才最大。"
+    }
+  },
+  {
+    "question_id": "recover2",
+    "question_type": "choice",
+    "question": "输入 0 和 1 等可能。哪种情况下，只看一位输出，猜输入与抛硬币一样？",
+    "options": {
+      "A": "每位一定翻转",
+      "B": "每位从不翻转",
+      "C": "每位以 0.5 的概率独立翻转",
+      "D": "每位以 0.1 的概率独立翻转"
+    },
+    "correct_answer": "C",
+    "explanation": "当 p = 0.5，任一种输入下看到 0 或 1 的概率都一样。把输出再取反也不会带来额外信息。",
+    "feedback": {
+      "A": "一定翻转时，把收到的位取反就能判断，正确率可达 1。",
+      "B": "从不翻转时，按收到的位判断即可。",
+      "D": "直接沿用收到的位，猜对概率已有 0.9，高于抛硬币的 0.5。"
+    }
+  },
+  {
+    "question_id": "residual1",
+    "question_type": "choice",
+    "question": "接收端知道 p = 1 并看到了 Y。H(X|Y) 为多少比特？",
+    "options": {
+      "A": "1",
+      "B": "0.5",
+      "C": "要先知道消息长度",
+      "D": "0"
+    },
+    "correct_answer": "D",
+    "explanation": "给定 Y，X 只能取它的反值。即使输入有偏，给定输出后的不确定性也为 0。",
+    "feedback": {
+      "A": "这里问的是看完 Y 后还剩多少不确定性。即使发送前有 1 比特不确定性，看到 Y 后也能消除。",
+      "B": "0.5 可以是某种翻转概率。此题给定输出后，输入只有一个可能值。",
+      "C": "无论传几位，每位都能唯一反解，长度不会带来剩余疑问。"
+    }
+  },
+  {
+    "question_id": "residual2",
+    "question_type": "choice",
+    "question": "等概输入，p = 0.5。观察一位输出之后，H(X|Y) 是多少比特？",
+    "options": {
+      "A": "1",
+      "B": "0.5",
+      "C": "0",
+      "D": "2"
+    },
+    "correct_answer": "A",
+    "explanation": "输入、输出独立，观察后输入仍等可能。H(X|Y) = H(X) = 1。",
+    "feedback": {
+      "B": "0.5 是翻转概率。两种输入仍然等可能，不确定性要按二元熵计算。",
+      "C": "给定输出 0 时，输入 0 和 1 都可能，且等可能。",
+      "D": "输入只有两个可能值，单比特输入的熵至多为 1 比特。"
+    }
+  },
+  {
+    "question_id": "uncertain1",
+    "question_type": "choice",
+    "question": "只比较翻转标志。p 从 0.25 换成 0.75，噪声熵怎么变？",
+    "options": {
+      "A": "增大三倍",
+      "B": "变为 0",
+      "C": "不变",
+      "D": "减少一半"
+    },
+    "correct_answer": "C",
+    "explanation": "H₂(0.25) 和 H₂(0.75) 的两个加项正好调换位置，合计都约为 0.8113 比特。",
+    "feedback": {
+      "A": "概率增至三倍，熵却由两个概率共同决定。别漏掉另一项 1−p。",
+      "B": "熵为 0 要求翻或不翻完全确定。p = 0.75 仍有两种可能。",
+      "D": "0.25 和 0.75 交换位置后，熵公式里的两项只是互换。"
+    }
+  },
+  {
+    "question_id": "uncertain2",
+    "question_type": "choice",
+    "question": "改变翻转概率。噪声熵 H₂(p) 在哪里达到最大值？",
+    "options": {
+      "A": "p = 0.25",
+      "B": "p = 1",
+      "C": "p = 0",
+      "D": "p = 0.5"
+    },
+    "correct_answer": "D",
+    "explanation": "翻或不翻等可能时最难预测，熵达到 1 比特。两个端点则完全确定。",
+    "feedback": {
+      "A": "p = 0.25 时“不翻”更常见，可以利用这种偏向预测。",
+      "B": "一定翻转就没有随机性，噪声熵为 0。",
+      "C": "一定不翻也没有随机性，噪声熵为 0。"
+    }
+  },
+  {
+    "question_id": "limit1",
+    "question_type": "choice",
+    "question": "若某二元对称信道的噪声熵约为 0.8113 比特，容量约为多少比特每次使用？",
+    "options": {
+      "A": "0.1887",
+      "B": "0.8113",
+      "C": "1.8113",
+      "D": "0"
+    },
+    "correct_answer": "A",
+    "explanation": "代入 C = 1 − H₂(p)，得到 1 − 0.8113 = 0.1887。",
+    "feedback": {
+      "B": "0.8113 是噪声熵，在容量公式里还要用 1 减去它。",
+      "C": "二元输出每次最多给出 1 比特。这个结果超过了上限。",
+      "D": "容量等于 0 要求噪声熵为 1。题目给出的是 0.8113。"
+    }
+  },
+  {
+    "question_id": "limit2",
+    "question_type": "choice",
+    "question": "翻转概率从 0.5 增到 0.9，信道容量如何变化？",
+    "options": {
+      "A": "仍为 0",
+      "B": "由 0 上升",
+      "C": "从 1 降至 0",
+      "D": "容量不能比较"
+    },
+    "correct_answer": "B",
+    "explanation": "p = 0.5 时 C = 0。H₂(0.9) 约为 0.4690，此时 C 约为 0.5310。",
+    "feedback": {
+      "A": "在 p = 0.9 时，大多数位都翻转，取反后等效翻转概率只有 0.1。",
+      "C": "p = 0.5 时已经没有可传递信息，起点容量是 0。",
+      "D": "两者都是同一类信道，可以在相同单位下用 1 − H₂(p) 比较。"
+    }
+  },
+  {
+    "question_id": "best1",
+    "question_type": "choice",
+    "question": "对固定信道求容量，计算互信息后还应怎样做？",
+    "options": {
+      "A": "对接收次数取平均",
+      "B": "对 p 取最小值",
+      "C": "让输入始终发 0",
+      "D": "对允许的输入分布取最大值"
+    },
+    "correct_answer": "D",
+    "explanation": "信道转移规律固定。换不同输入分布比较互信息，其最大值才是容量。",
+    "feedback": {
+      "A": "增加使用次数并不能替代比较输入分布。容量按每次使用来衡量。",
+      "B": "求固定信道的容量时，p 已经给定，不能自行降低噪声。",
+      "C": "始终发送 0 时接收端早已知道输入，互信息为 0。"
+    }
+  },
+  {
+    "question_id": "best2",
+    "question_type": "choice",
+    "question": "无噪声二元信道只发送 0。此时的互信息 I 与这条信道本身的容量 C 分别是多少？",
+    "options": {
+      "A": "I = 1，C = 1",
+      "B": "I = 0，C = 1",
+      "C": "I = 0，C = 0",
+      "D": "I = 1，C = 0"
+    },
+    "correct_answer": "B",
+    "explanation": "只发 0 没有输入不确定性，I = 0。无噪声信道仍支持均匀输入，容量为 1 比特每次使用。",
+    "feedback": {
+      "A": "只发送 0 时，观察输出以前就已经知道输入，互信息没有达到 1。",
+      "C": "当前发法没有带来信息。换成均匀输入，这条信道仍能传递 1 比特。",
+      "D": "任何固定输入分布下的互信息都不会高于同一信道的容量。"
+    }
+  },
+  {
+    "question_id": "change1",
+    "question_type": "choice",
+    "question": "按本次课堂更正，R = 8.2 kΩ、C = 100 nF。对应的时间常数是多少？",
+    "options": {
+      "A": "0.47 ms",
+      "B": "82 ms",
+      "C": "0.82 ms",
+      "D": "820 ms"
+    },
+    "correct_answer": "C",
+    "explanation": "8200 Ω × 100 × 10⁻⁹ F = 0.00082 s，换成毫秒得到 0.82。0.47 ms 对应旧电阻。",
+    "feedback": {
+      "A": "这个值对应讲义印刷的 4.7 kΩ。老师只改了本次实验的电阻。",
+      "B": "把电阻和电容先换成 Ω 和 F，再检查秒与毫秒之间的三个数量级。",
+      "D": "820 的单位应是微秒，写成毫秒会大一千倍。"
+    }
+  },
+  {
+    "question_id": "change2",
+    "question_type": "choice",
+    "question": "同组改用 200 nF，电阻仍是 8.2 kΩ。新的时间常数约是多少？",
+    "options": {
+      "A": "1.64 ms",
+      "B": "0.82 ms",
+      "C": "0.41 ms",
+      "D": "16.4 ms"
+    },
+    "correct_answer": "A",
+    "explanation": "τ 与电容成正比，电容加倍，时间常数由 0.82 ms 变为 1.64 ms。",
+    "feedback": {
+      "B": "这是原来的 100 nF 对应的值。条件已经变成 200 nF。",
+      "C": "电容加倍后充电更慢，时间常数增大。",
+      "D": "新的电容是原来的两倍。把选项除以原值，检查倍率。"
+    }
+  },
+  {
+    "question_id": "cutoff1",
+    "question_type": "choice",
+    "question": "τ 为 0.82 ms。这只一阶低通的截止频率约为多少？",
+    "options": {
+      "A": "0.194 Hz",
+      "B": "194 Hz",
+      "C": "1220 Hz",
+      "D": "194 kHz"
+    },
+    "correct_answer": "B",
+    "explanation": "先换成 0.00082 秒，再计算 1/(2π × 0.00082)，约为 194.1 Hz。",
+    "feedback": {
+      "A": "0.194 对应以每毫秒计的频率。写成 Hz 时要先把毫秒化成秒。",
+      "C": "这是 1/τ 的近似值。截止频率还要除以 2π。",
+      "D": "1 kHz 是 1000 Hz。把毫秒换算成秒之后，不要再乘一次 1000。"
+    }
+  },
+  {
+    "question_id": "cutoff2",
+    "question_type": "choice",
+    "question": "电阻翻倍，电容不变，截止频率如何变化？",
+    "options": {
+      "A": "增为两倍",
+      "B": "保持不变",
+      "C": "变为四分之一",
+      "D": "变为一半"
+    },
+    "correct_answer": "D",
+    "explanation": "τ 加倍后，f꜀ = 1/(2πτ) 的分母加倍，结果减半。",
+    "feedback": {
+      "A": "翻倍的是时间常数。截止频率的公式里，时间常数在分母。",
+      "B": "电阻参与 RC 的乘积，改变它就改变截止频率。",
+      "C": "题目只有电阻翻倍，电容没有跟着翻倍。"
+    }
+  },
+  {
+    "question_id": "ratio1",
+    "question_type": "choice",
+    "question": "若阶跃终值改为 2 V，电容从 0 V 充电。一个时间常数后约为多少？",
+    "options": {
+      "A": "0.632 V",
+      "B": "1.264 V",
+      "C": "2.000 V",
+      "D": "0.368 V"
+    },
+    "correct_answer": "B",
+    "explanation": "终值 2 V × 63.2% = 1.264 V。变化的是阶跃幅值。",
+    "feedback": {
+      "A": "0.632 V 对应 1 V 终值。这里终值换成了 2 V。",
+      "C": "2 V 是终值。一个时间常数后还没完全达到终值。",
+      "D": "0.368 是剩余差距占总变化量的比例，还要区分已上升和未上升的部分。"
+    }
+  },
+  {
+    "question_id": "ratio2",
+    "question_type": "choice",
+    "question": "电容从 1 V 的初值升至 3 V 的终值。一个时间常数后约为多少？",
+    "options": {
+      "A": "1.896 V",
+      "B": "1.264 V",
+      "C": "2.264 V",
+      "D": "0.632 V"
+    },
+    "correct_answer": "C",
+    "explanation": "在初值上加上总变化量的 63.2%。1 + (3 − 1) × 0.632 = 2.264 V。",
+    "feedback": {
+      "A": "这个值直接用终值乘了 63.2%。非零起点要先求电压变化量。",
+      "B": "1.264 V 是已经升高的部分，读电压表还要加上原来的 1 V。",
+      "D": "此值甚至低于初值 1 V，与上升过程不符。"
+    }
+  },
+  {
+    "question_id": "measure1",
+    "question_type": "choice",
+    "question": "按本次 1 V 阶跃的记录，哪组相邻数值支持目标在 0.82 ms 附近出现？",
+    "options": {
+      "A": "0.60 ms 为 0.519 V，0.82 ms 为 0.632 V",
+      "B": "0.60 ms 为 0.632 V，0.82 ms 为 0.705 V",
+      "C": "0.82 ms 为 0.519 V，1.00 ms 为 0.632 V",
+      "D": "0.40 ms 为 0.632 V，0.60 ms 为 0.974 V"
+    },
+    "correct_answer": "A",
+    "explanation": "原表 0.6、0.82 和 1 ms 分别对应 0.519、0.632 和 0.705 V。三点夹住了目标值。",
+    "feedback": {
+      "B": "0.632 V 和 0.705 V 实际在 0.82、1.00 ms 两行，时间列错开了一行。",
+      "C": "这里把 0.60、0.82 ms 两行的电压错配到了后面两行。",
+      "D": "0.974 V 在 3 ms 行。0.40 ms 的读数是 0.387 V。"
+    }
+  },
+  {
+    "question_id": "measure2",
+    "question_type": "choice",
+    "question": "如果原始表格恰好缺少 0.82 ms 这一行，0.6 ms 是 0.519 V，1 ms 是 0.705 V。怎样写比较严谨？",
+    "options": {
+      "A": "补一行 0.82 ms 当实测",
+      "B": "写成精确等于 0.6 ms",
+      "C": "把两点平均的 0.8 ms 当实测",
+      "D": "注明缺测，按单调上升判断区间在 0.6 到 1 ms"
+    },
+    "correct_answer": "D",
+    "explanation": "已有读数能限定区间。插值和模型预测都须另行标注，不能冒充实测行。",
+    "feedback": {
+      "A": "模型预测可以写进计算栏，不能在没有读数时补成实测值。",
+      "B": "0.6 ms 时还只有 0.519 V，低于目标。",
+      "C": "0.8 ms 只是这两个时刻的算术中点，原表没有这一时刻的测量。"
+    }
+  },
+  {
+    "question_id": "reverse1",
+    "question_type": "choice",
+    "question": "只有这份时间、电压与输入幅值记录，能直接声称完成了哪项测量？",
+    "options": {
+      "A": "扫频增益曲线",
+      "B": "电阻器实际阻值",
+      "C": "阶跃输出的逐时刻采样",
+      "D": "相位随频率的变化"
+    },
+    "correct_answer": "C",
+    "explanation": "原表头是时间、输入与输出电压。不能从中读出一次实际的扫频过程。",
+    "feedback": {
+      "A": "表里没有各个频率对应的稳态幅值，不能声称已经扫频。",
+      "B": "时间和电压栏没有直接记录电阻表读数。",
+      "D": "相位曲线需要频率与相位数据，这份表里都没有。"
+    }
+  },
+  {
+    "question_id": "reverse2",
+    "question_type": "choice",
+    "question": "已从时域估得 τ，想独立验证截止频率，应补哪组数据？",
+    "options": {
+      "A": "同一文件的第二个副本",
+      "B": "不同频率下的输入输出幅值",
+      "C": "组员考勤",
+      "D": "把计算值重复抄写三次"
+    },
+    "correct_answer": "B",
+    "explanation": "要与时域估计对照，可记录不同频率的输入输出幅值，计算增益并寻找截止点。",
+    "feedback": {
+      "A": "复制同一份数据没有增加独立证据。",
+      "C": "考勤不能验证电路参数。",
+      "D": "重复写计算结果不会产生另一种测量方法。"
+    }
+  },
+  {
+    "question_id": "scope1",
+    "question_type": "choice",
+    "question": "“52 out of 80” 这个比例可以直接描述哪一群人？",
+    "options": {
+      "A": "全校本科生",
+      "B": "那 80 名自愿答卷者",
+      "C": "所有夜间入馆者",
+      "D": "全校任课教师"
+    },
+    "correct_answer": "B",
+    "explanation": "第 2 句限定的是自愿回答调查的学生。题中没有可用来代表全校的抽样说明。",
+    "feedback": {
+      "A": "原句只统计了自愿填写问卷的人，覆盖不到全校本科生。",
+      "C": "没有说明所有夜间入馆者都答了问卷。",
+      "D": "答卷对象是学生，文中没有教师样本。"
+    }
+  },
+  {
+    "question_id": "scope2",
+    "question_type": "choice",
+    "question": "Which phrase keeps the survey population intact?",
+    "options": {
+      "A": "All students in the city",
+      "B": "Every library user",
+      "C": "Students at every college",
+      "D": "Students who chose to answer"
+    },
+    "correct_answer": "D",
+    "explanation": "who chose to answer 原样保留了自愿参与的范围。其他三个选项都擅自扩大了人群。",
+    "feedback": {
+      "A": "in the city 把一个校区的调查扩大到了全市。",
+      "B": "Every library user 包含了没有回答问卷的使用者。",
+      "C": "every college 纳入了这份材料没有覆盖的其他学校。"
+    }
+  },
+  {
+    "question_id": "report1",
+    "question_type": "choice",
+    "question": "What did 52 respondents report?",
+    "options": {
+      "A": "More time studying on campus",
+      "B": "Better final grades",
+      "C": "Less time on campus",
+      "D": "A preference for morning classes"
+    },
+    "correct_answer": "A",
+    "explanation": "第 2 句的宾语从句指出在校学习时间更多，未问到成绩。",
+    "feedback": {
+      "B": "第 3 句说明调查没有询问成绩。",
+      "C": "more 表明他们自述在校学习时间更多，less 把方向反过来了。",
+      "D": "文中没有调查对早课的偏好。"
+    }
+  },
+  {
+    "question_id": "report2",
+    "question_type": "choice",
+    "question": "把 “said they had spent” 改成哪种表达会擅自改变证据来源？",
+    "options": {
+      "A": "reported spending",
+      "B": "stated they had spent",
+      "C": "were observed by staff to spend",
+      "D": "said they spent"
+    },
+    "correct_answer": "C",
+    "explanation": "原文是自述。were observed by staff 变成工作人员观测，改变了信息来源。",
+    "feedback": {
+      "A": "reported 仍然是学生自己报告，证据来源没有变。",
+      "B": "stated 仍表示学生说过的内容。",
+      "D": "这一改动涉及时态，said 仍然保留了信息来自自述。"
+    }
+  },
+  {
+    "question_id": "gap1",
+    "question_type": "choice",
+    "question": "原文明确提到哪一种同样可能改变学习习惯的因素？",
+    "options": {
+      "A": "学费降低",
+      "B": "考试截止日期临近",
+      "C": "学院合并",
+      "D": "网络断开"
+    },
+    "correct_answer": "B",
+    "explanation": "第 4 句用 might also have changed 引入另一种可能解释，并没有确认这种解释。",
+    "feedback": {
+      "A": "没有学费变化的描述。这里只问文中明确写出的因素。",
+      "C": "文章没有写到学院合并。",
+      "D": "网络中断可以是假想解释，但原文没有提到。"
+    }
+  },
+  {
+    "question_id": "gap2",
+    "question_type": "choice",
+    "question": "要研究“成绩变好”这个具体判断，原调查首先就少了哪种直接记录？",
+    "options": {
+      "A": "图书馆地址",
+      "B": "教师名单",
+      "C": "学生姓名",
+      "D": "成绩数据"
+    },
+    "correct_answer": "D",
+    "explanation": "第 3 句说没有询问成绩。即使补充成绩，也需要比较设计才能讨论因果。",
+    "feedback": {
+      "A": "地址不能提供调查前后的成绩变化。",
+      "B": "教师名单不能反映学生的成绩结果。",
+      "C": "即使知道姓名，缺失的成绩数据仍然缺失。"
+    }
+  },
+  {
+    "question_id": "force1",
+    "question_type": "choice",
+    "question": "Which conclusion best respects the limits of the study?",
+    "options": {
+      "A": "The extension raised everyone’s grades.",
+      "B": "The library had no effect on anyone.",
+      "C": "Longer hours may help some students find study time.",
+      "D": "Exam deadlines caused all observed changes."
+    },
+    "correct_answer": "C",
+    "explanation": "may 与 some 都保留了原文的范围。其他选项对因果、人群或无效作了确定断言。",
+    "feedback": {
+      "A": "everyone 和 raised 都比证据更强，而且调查没有问成绩。",
+      "B": "没有证明因果关系，不能反推对所有人都无效。",
+      "D": "might 只是提出替代解释，all 和 caused 都过强。"
+    }
+  },
+  {
+    "question_id": "force2",
+    "question_type": "choice",
+    "question": "“cannot show whether the change caused better results” 与哪句话相符？",
+    "options": {
+      "A": "The causal effect remains uncertain.",
+      "B": "The change definitely failed.",
+      "C": "The researchers proved that scores rose.",
+      "D": "The effect was the same for all students."
+    },
+    "correct_answer": "A",
+    "explanation": "无法证明是否存在因果效果，表示仍不确定。不能据此推得没有效果。",
+    "feedback": {
+      "B": "不能确认是否有效，仍然给有效和无效都留下了可能。",
+      "C": "原文写的是 cannot show，不能把它读成 proved。",
+      "D": "论文没有比较所有人的效果是否相等。"
+    }
+  },
+  {
+    "question_id": "contrast1",
+    "question_type": "choice",
+    "question": "原句 “more time studying on campus” 改成哪一个短语会改变所测指标？",
+    "options": {
+      "A": "additional time studying on campus",
+      "B": "higher marks on the final exam",
+      "C": "more study time on campus",
+      "D": "longer periods of study on campus"
+    },
+    "correct_answer": "B",
+    "explanation": "B 把在校学习时长改成了考试分数。实际调查没有询问成绩。",
+    "feedback": {
+      "A": "additional time 与 more time 指向同一指标。",
+      "C": "study time on campus 仍是原文中的学习时间和地点。",
+      "D": "longer periods 依然描述时长，这一项没有把时长换成成绩。"
+    }
+  },
+  {
+    "question_id": "contrast2",
+    "question_type": "choice",
+    "question": "以下句子中，哪一句既保留了自述，又没有越过原材料的范围？",
+    "options": {
+      "A": "Every student studied longer.",
+      "B": "Grades improved because the library stayed open.",
+      "C": "No one benefited from longer hours.",
+      "D": "Some respondents said they studied longer on campus."
+    },
+    "correct_answer": "D",
+    "explanation": "Some respondents 限定了人群，said 保留了自述，on campus 保留了地点。",
+    "feedback": {
+      "A": "Every 超出了自愿答卷者，句中也没有保留自述这个边界。",
+      "B": "because 引入因果关系，grades 又换成了没有测量的指标。",
+      "C": "No one 下了绝对否定结论。文章只说没有足够信息确定效果。"
+    }
+  }
+]

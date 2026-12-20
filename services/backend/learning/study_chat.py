@@ -281,6 +281,11 @@ def route(db, owner, conversation, body):
                 config.update(previous.payload.get("config", {}))
         elif not (hint or retry):
             skill = explicit_skill(text)
+            # The interactive quiz protocol has a fixed capacity. An ordinary
+            # chat request can still be answered in full by the current model.
+            if (requested == "deep_question" and question_count(instruction(text)) > practice.MAX_CARDS
+                    and not re.search(r"点选|题卡|交互式", text)):
+                return body, {}
             if (not skill and not requested and not (body.source or body.attachment_ids or body.note_id or body.knowledge_ids)
                     and (reply := topic_reply(db, owner, conversation, text))):
                 skill = "worked"

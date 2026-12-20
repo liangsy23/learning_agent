@@ -52,7 +52,9 @@ def prepare_report(db, run):
 def handoff_message(row, hidden_files=()):
     item = {"id": row["id"], "role": row["role"], "text": row["text"]}
     if len(item["text"]) > 12000:
-        item.update(text=item["text"][:12000], text_truncated=True)
+        from .attachment_material import bounded
+        item.update(text=bounded(item["text"], 12000), text_truncated=True,
+                    read_tool="learning_conversation", text_length=len(row["text"]))
     from .agent_files import visible_files
     data = visible_files(row["data"], hidden_files)
     for key in ("context", "files"):

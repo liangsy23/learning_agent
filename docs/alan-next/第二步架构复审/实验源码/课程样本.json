@@ -1,0 +1,597 @@
+{
+  "bsc": {
+    "key": "bsc",
+    "version": 1,
+    "course": "信息论与编码",
+    "title": "二元对称信道",
+    "unit": "第 5 章 · 信道容量",
+    "prompt": "翻转概率越大，容量就越小吗？这几个概念帮我串一下。",
+    "intro": "不一定。先看接收端能不能把变化撤回来，再看容量。",
+    "refs": {
+      "p2": {
+        "title": "第 5 章　信道容量",
+        "loc": "第 2 页",
+        "kind": "讲义原文",
+        "lines": [
+          "二元对称信道",
+          "信道翻转概率记为 p。",
+          "容量 C = 1 - H(p)，单位是比特每次使用。",
+          "本节小测约定 p = 0.25。",
+          "当 p 等于 1 时仍然能无差错解码，因为可以把输出逐位取反。"
+        ],
+        "scope": "bsc",
+        "version": 1
+      },
+      "p1": {
+        "title": "第 5 章　信道容量",
+        "loc": "第 1 页",
+        "kind": "讲义原文",
+        "lines": [
+          "信息熵",
+          "熵衡量离散信源的不确定性。",
+          "等概率二元信源的熵为 1 比特。",
+          "若符号完全确定，信源的熵为 0。"
+        ],
+        "scope": "bsc",
+        "version": 1
+      },
+      "p3": {
+        "title": "第 5 章　信道容量",
+        "loc": "第 3 页",
+        "kind": "讲义原文",
+        "lines": [
+          "互信息",
+          "互信息代表观察输出后消除的输入不确定性。",
+          "I(X;Y) = H(X) - H(X|Y)。",
+          "信道容量是互信息对输入分布的最大值。"
+        ],
+        "scope": "bsc",
+        "version": 1
+      },
+      "formula": {
+        "title": "为什么曲线左右对称",
+        "loc": "复算步骤",
+        "kind": "推导补充",
+        "lines": [
+          "设 N 是独立于输入 X 的翻转标志，Y = X ⊕ N。",
+          "H₂(p) = −p log₂ p − (1−p) log₂(1−p)，约定 0 log₂ 0 = 0。",
+          "H(Y|X) = H₂(p)。取均匀输入，输出也均匀，H(Y) 达到 1。",
+          "C = max I(X;Y) = 1 − H₂(p)。交换 p 和 1−p，两项正好对调。"
+        ],
+        "scope": "bsc",
+        "version": 1
+      }
+    },
+    "nodes": [
+      {
+        "id": "flip",
+        "term": "翻转概率",
+        "tag": "p",
+        "detail": "每次传一个比特，输出与输入相反的概率。0 是从不翻转，1 是每次都翻转。"
+      },
+      {
+        "id": "decoder",
+        "term": "复原规则",
+        "tag": "X̂",
+        "detail": "接收端只见输出时采用的判断规则。若每位都翻转，把它们逐位取反便能恢复原文。"
+      },
+      {
+        "id": "remaining",
+        "term": "剩余疑问",
+        "tag": "H(X|Y)",
+        "detail": "知道输出 Y 后，输入 X 还剩多少不确定性。这个量也受输入分布影响。"
+      },
+      {
+        "id": "noise",
+        "term": "噪声熵",
+        "tag": "H₂(p)",
+        "detail": "翻不翻这件事有多难预料。一定翻与一定不翻都没有随机性。"
+      },
+      {
+        "id": "cap",
+        "term": "信道容量",
+        "tag": "C",
+        "detail": "在所有输入分布中，单次信道使用能达到的最大互信息，单位为比特每次使用。"
+      }
+    ],
+    "edges": [
+      {
+        "id": "recover",
+        "a": "flip",
+        "b": "decoder",
+        "rel": "决定",
+        "label": "讲义 + 反例",
+        "claim": "每一位都翻转时，接收端取反就能还原。真正难办的是每一位都有一半概率翻转，你不知道哪几位变了。",
+        "bound": "限定为逐位独立翻转、接收端知道 p 的二元对称信道。p = 0.5 表示每一位以一半概率翻转。",
+        "hint": "把输入 01 分别经过“每次都翻”和“随机翻一半”。试着只看输出，把它还原。",
+        "refs": [
+          "p2",
+          "formula"
+        ],
+        "pattern": "复原规则|取反|能否解码|p\\s*=\\s*1(?![.\\d])",
+        "type": "grounded",
+        "test": [
+          "recover1",
+          "recover2"
+        ]
+      },
+      {
+        "id": "residual",
+        "a": "decoder",
+        "b": "remaining",
+        "rel": "消除",
+        "label": "按条件推导",
+        "claim": "若见到输出就能唯一复原输入，观察输出后便没有剩余疑问，H(X|Y) = 0。",
+        "bound": "只凭某一小段消息碰巧全猜对，不能断定所有可能输入都能还原。",
+        "hint": "列出同一个接收结果可能对应哪些输入。只可能有一个时，还剩多少不确定性？",
+        "refs": [
+          "p3",
+          "p2"
+        ],
+        "pattern": "条件熵|剩余疑问|H\\(X\\|Y\\)",
+        "type": "grounded",
+        "test": [
+          "residual1",
+          "residual2"
+        ]
+      },
+      {
+        "id": "uncertain",
+        "a": "flip",
+        "b": "noise",
+        "rel": "代入",
+        "label": "按定义计算",
+        "claim": "翻转标志只有两种取值。p 和 1−p 互换时，两种可能性只是调换了名字，熵相同。",
+        "bound": "这里计算的是翻转标志的不确定性。输入本身是否均匀是另一个问题。",
+        "hint": "试着把概率 0.25 和 0.75 的两项交换位置。",
+        "refs": [
+          "p1",
+          "formula"
+        ],
+        "pattern": "对称性|噪声熵|翻转标志|二元熵|0\\.75",
+        "type": "grounded",
+        "test": [
+          "uncertain1",
+          "uncertain2"
+        ]
+      },
+      {
+        "id": "limit",
+        "a": "noise",
+        "b": "cap",
+        "rel": "从 1 减",
+        "label": "按公式复算",
+        "claim": "二元对称信道的容量为 1 − H₂(p)。p 从 0 增至 0.5，容量减小。继续增至 1，容量又增大。",
+        "bound": "这是单次使用的理论上限。给定某种输入分布时，互信息可能小于这个数。",
+        "hint": "在 p = 0、0.5 和 1 这三个位置，先比较翻转的不确定性。",
+        "refs": [
+          "p2",
+          "formula"
+        ],
+        "pattern": "[Cc]\\s*=|容量公式|0\\.25|0\\.5|怎么算|多少比特",
+        "type": "grounded",
+        "test": [
+          "limit1",
+          "limit2"
+        ]
+      },
+      {
+        "id": "best",
+        "a": "remaining",
+        "b": "cap",
+        "rel": "取最优",
+        "label": "合并两条定义",
+        "claim": "先用 H(X) − H(X|Y) 求出某种输入下能减少多少疑问，再换不同输入分布，取其中最大的互信息。",
+        "bound": "最大化的对象是输入分布。信道本身的翻转概率在比较时固定。",
+        "hint": "把信道固定住。要比较不同使用方法，能改变的是哪一个分布？",
+        "refs": [
+          "p3",
+          "formula"
+        ],
+        "pattern": "互信息|输入分布|最优",
+        "type": "grounded",
+        "test": [
+          "best1",
+          "best2"
+        ]
+      }
+    ]
+  },
+  "rc": {
+    "key": "rc",
+    "version": 1,
+    "course": "通信电子电路实验",
+    "title": "一阶 RC 阶跃响应",
+    "unit": "第 3 讲 · 实验记录",
+    "prompt": "讲义和老师改的数不一样，报告该用哪个？帮我把实验数据也对一下。",
+    "intro": "这次用 8.2 kΩ。算出的 0.82 ms 和记录表的 0.632 V 对应得上。",
+    "refs": {
+      "manual": {
+        "title": "第 3 讲　RC 实验指导书",
+        "loc": "第 2 页",
+        "kind": "讲义原文",
+        "lines": [
+          "实验参数与步骤",
+          "讲义印刷值：电阻 R = 4.7 kΩ，电容 C = 100 nF。",
+          "时间常数等于电阻和电容的乘积，即 τ = RC。",
+          "当电容电压上升到终值的 63.2% 时，经过一个时间常数。",
+          "核对教师课堂更正后，再将实测参数写入报告。"
+        ],
+        "scope": "rc",
+        "version": 1
+      },
+      "correction": {
+        "title": "模拟课堂更正",
+        "loc": "复验说明 · 重录提示稿",
+        "kind": "更正原句",
+        "lines": [
+          "这份讲义原来印的是四点七千欧，时间常数等于电阻乘电容。注意，本次实验把电阻改成八点二千欧，电容保持一百纳法不变。测量上升到百分之六十三点二的时刻。"
+        ],
+        "scope": "rc",
+        "version": 1
+      },
+      "table": {
+        "title": "实验记录.csv",
+        "loc": "10 条原始记录",
+        "kind": "模拟读数",
+        "lines": [
+          "时间_ms,输入_V,输出_V",
+          "0,1,0",
+          "0.2,1,0.216",
+          "0.4,1,0.387",
+          "0.6,1,0.519",
+          "0.82,1,0.632",
+          "1,1,0.705",
+          "1.5,1,0.839",
+          "2,1,0.913",
+          "3,1,0.974",
+          "4,1,0.992"
+        ],
+        "scope": "rc",
+        "version": 1
+      },
+      "freq": {
+        "title": "第 3 讲　RC 实验指导书",
+        "loc": "第 3 页",
+        "kind": "讲义原文",
+        "lines": [
+          "数据处理和误差分析",
+          "截止频率与时间常数成反比，计算式为 fc = 1 / (2πRC)。",
+          "记录输入幅值、输出幅值和读数时刻，保留原始数据。",
+          "判断接线、读数误差各自会给测量带来什么影响。",
+          "思考：若把电容容量加倍，曲线会怎么变？"
+        ],
+        "scope": "rc",
+        "version": 1
+      },
+      "model": {
+        "title": "从参数到曲线",
+        "loc": "单位与模型",
+        "kind": "推导补充",
+        "lines": [
+          "采用零初值、1 V 阶跃、理想一阶低通模型。",
+          "τ(ms) = R(kΩ) × C(nF) ÷ 1000。",
+          "V(t) = 1 − exp(−t/τ)，其中 t、τ 使用同一时间单位。",
+          "V(τ) = 1 − exp(−1) ≈ 0.6321 V。理论曲线与点测数据分列。"
+        ],
+        "scope": "rc",
+        "version": 1
+      }
+    },
+    "nodes": [
+      {
+        "id": "setup",
+        "term": "实验条件",
+        "tag": "R · C",
+        "detail": "先核对当前组别与适用范围，再区分印刷值和课堂更正。"
+      },
+      {
+        "id": "time",
+        "term": "时间常数",
+        "tag": "τ",
+        "detail": "R 与 C 相乘得到时间常数。它表征一阶电路的响应速度。"
+      },
+      {
+        "id": "cut",
+        "term": "截止频率",
+        "tag": "f꜀",
+        "detail": "一阶 RC 低通的截止频率为 1/(2πτ)。使用秒和赫兹搭配。"
+      },
+      {
+        "id": "target",
+        "term": "目标电压",
+        "tag": "63.2%",
+        "detail": "从零初值出发，经过一个时间常数，电压达到最终阶跃幅值的约 63.2%。"
+      },
+      {
+        "id": "data",
+        "term": "实测核对",
+        "tag": "t · V",
+        "detail": "同时读出时间、电压与相邻记录。原始行保持原样，计算值单独标示。"
+      }
+    ],
+    "edges": [
+      {
+        "id": "change",
+        "a": "setup",
+        "b": "time",
+        "rel": "相乘",
+        "label": "以课堂更正为准",
+        "claim": "本次课堂把 4.7 kΩ 改成 8.2 kΩ，100 nF 不变。8.2 × 100 ÷ 1000 = 0.82 ms。",
+        "bound": "4.7 kΩ 仍是原讲义的印刷值，对应 0.47 ms。这次更正只适用于这次课。",
+        "hint": "先比对课堂和讲义里哪个量变了，再检查千欧乘纳法的单位。",
+        "refs": [
+          "correction",
+          "manual",
+          "table",
+          "model"
+        ],
+        "pattern": "讲义|改了|哪个值|电阻|千欧|更正|老师|报告|参数",
+        "type": "grounded",
+        "test": [
+          "change1",
+          "change2"
+        ]
+      },
+      {
+        "id": "cutoff",
+        "a": "time",
+        "b": "cut",
+        "rel": "反比",
+        "label": "按公式复算",
+        "claim": "把 0.82 ms 换成 0.00082 s，得到截止频率约 194.1 Hz。",
+        "bound": "使用一阶 RC 低通模型。不要把毫秒直接代入按秒给出的赫兹公式。",
+        "hint": "先把 τ 化成秒，观察分母中的 τ 如果翻倍会怎样。",
+        "refs": [
+          "freq",
+          "model",
+          "correction"
+        ],
+        "pattern": "频率|截止|赫兹|hz",
+        "type": "grounded",
+        "test": [
+          "cutoff1",
+          "cutoff2"
+        ]
+      },
+      {
+        "id": "ratio",
+        "a": "setup",
+        "b": "target",
+        "rel": "取比例",
+        "label": "零初值阶跃",
+        "claim": "本次终值为 1 V，零初值下的 63.2% 约为 0.632 V。实验条件改变，目标读数也可能变化。",
+        "bound": "一般要看从初值到终值这段变化的 63.2%，不能把 0.632 V 当成固定读数。",
+        "hint": "如果输入阶跃从 1 V 变 2 V，63.2% 对应多少伏？",
+        "refs": [
+          "manual",
+          "table",
+          "model"
+        ],
+        "pattern": "目标|终值|63\\.2|初值",
+        "type": "grounded",
+        "test": [
+          "ratio1",
+          "ratio2"
+        ]
+      },
+      {
+        "id": "measure",
+        "a": "target",
+        "b": "data",
+        "rel": "查表",
+        "label": "按两侧读数核对",
+        "claim": "原表 0.60 ms 为 0.519 V，0.82 ms 为 0.632 V，1.00 ms 为 0.705 V。目标电压对应的采样时刻约 0.82 ms。",
+        "bound": "读数保留三位小数，采样也有间隔。不能把相符到这一位写成零误差。",
+        "hint": "在输出列找第一个达到约 0.632 V 的点，再查它的前后两行。",
+        "refs": [
+          "table",
+          "manual",
+          "model"
+        ],
+        "pattern": "测量|数据|哪个点|实测|表格|读数|csv",
+        "type": "grounded",
+        "test": [
+          "measure1",
+          "measure2"
+        ]
+      },
+      {
+        "id": "reverse",
+        "a": "cut",
+        "b": "data",
+        "rel": "反推",
+        "label": "交叉核对",
+        "claim": "由实测时间常数估计 f꜀ 约 194 Hz，可与扫频值对比。当前 CSV 只给时域读数。",
+        "bound": "这里没有实测扫频记录。换算出的截止频率只是一项估计，不能标成仪器实测。",
+        "hint": "核对表头。时间和电压列之外，有没有频率或增益列？",
+        "refs": [
+          "table",
+          "freq"
+        ],
+        "pattern": "扫频|仪器|误差|反推",
+        "type": "grounded",
+        "test": [
+          "reverse1",
+          "reverse2"
+        ]
+      }
+    ]
+  },
+  "eng": {
+    "key": "eng",
+    "version": 1,
+    "course": "大学英语",
+    "title": "一句结论能说多远",
+    "unit": "阅读训练 · 限定与因果",
+    "prompt": "这段英语阅读我老是把相关看成因果，帮我顺一下作者到底说了什么。",
+    "intro": "文章能支持“受访者报告有变化”。要说成“晚关门提高了成绩”，中间还缺证据。",
+    "refs": {
+      "e1": {
+        "title": "A longer evening",
+        "loc": "第 1–2 句",
+        "kind": "自编练习原文",
+        "lines": [
+          "Last term, one campus library extended its opening hours during the final two weeks.",
+          "Of the 80 students who chose to answer a survey, 52 said they had spent more time studying on campus."
+        ],
+        "scope": "eng",
+        "version": 1
+      },
+      "e2": {
+        "title": "A longer evening",
+        "loc": "第 3–4 句",
+        "kind": "自编练习原文",
+        "lines": [
+          "The survey did not ask about grades, and no comparison group was included.",
+          "The researchers noted that exam deadlines might also have changed study habits."
+        ],
+        "scope": "eng",
+        "version": 1
+      },
+      "e3": {
+        "title": "A longer evening",
+        "loc": "第 5 句",
+        "kind": "自编练习原文",
+        "lines": [
+          "Longer opening hours may help some students find time to study, but the survey alone cannot show whether the change caused better results."
+        ],
+        "scope": "eng",
+        "version": 1
+      }
+    },
+    "nodes": [
+      {
+        "id": "text",
+        "term": "原文范围",
+        "tag": "Text",
+        "detail": "题目中的每一个名词、动词和程度词都要找到原文能支持的范围。"
+      },
+      {
+        "id": "who",
+        "term": "受访群体",
+        "tag": "Who",
+        "detail": "80 人自愿答卷，52 人给出肯定的自述。没有全校普查。"
+      },
+      {
+        "id": "what",
+        "term": "自述变化",
+        "tag": "What",
+        "detail": "学生说自己在校园里学习的时间更多。文中没有测量成绩，也没有说总学习时间一定变长。"
+      },
+      {
+        "id": "gap",
+        "term": "证据缺口",
+        "tag": "Limits",
+        "detail": "缺少对照组和成绩记录。临近期末也可能改变学习习惯。"
+      },
+      {
+        "id": "claim",
+        "term": "结论强度",
+        "tag": "Claim",
+        "detail": "“可能帮助部分学生”保留群体和因果上的限制。写成对所有人的确定效果就超出了证据。"
+      }
+    ],
+    "edges": [
+      {
+        "id": "scope",
+        "a": "text",
+        "b": "who",
+        "rel": "限定",
+        "label": "对照第 2 句",
+        "claim": "who chose to answer a survey 限定了 80 名自愿答卷者。52 人是其中的一部分。",
+        "bound": "52/80 = 65% 描述的是受访者。不能把“全体学生”换进结论。",
+        "hint": "先圈出 who 修饰的名词。人数 80 的边界在哪个词组结束？",
+        "refs": [
+          "e1"
+        ],
+        "pattern": "谁|受访者|样本|范围|80|52|respondent",
+        "type": "grounded",
+        "test": [
+          "scope1",
+          "scope2"
+        ]
+      },
+      {
+        "id": "report",
+        "a": "who",
+        "b": "what",
+        "rel": "报告",
+        "label": "对照动词",
+        "claim": "said they had spent more time studying on campus 记录的是自述和地点。",
+        "bound": "“说自己学得更久”和“记录显示成绩上升”测量了不同的量。",
+        "hint": "找出 said 后面真正被说出来的内容，注意句末的地点。",
+        "refs": [
+          "e1",
+          "e2"
+        ],
+        "pattern": "said|自述|报告了|时间|地点",
+        "type": "grounded",
+        "test": [
+          "report1",
+          "report2"
+        ]
+      },
+      {
+        "id": "gap",
+        "a": "text",
+        "b": "gap",
+        "rel": "遗漏",
+        "label": "核对研究设计",
+        "claim": "没有对照组，也没有问成绩。期末截止日期也可能改变学习习惯。",
+        "bound": "一个可替代的解释并不证明它就是原因。原文同样没有证明延时开放无效。",
+        "hint": "读第三、四句，找出没有收集的变量和另一个可能解释。",
+        "refs": [
+          "e2"
+        ],
+        "pattern": "对照|缺口|缺少|变量|没有收集",
+        "type": "grounded",
+        "test": [
+          "gap1",
+          "gap2"
+        ]
+      },
+      {
+        "id": "force",
+        "a": "gap",
+        "b": "claim",
+        "rel": "约束",
+        "label": "区分可能和因果",
+        "claim": "may help some students 只说可能帮助部分学生。cannot show whether 明确保留了因果判断。",
+        "bound": "因果证据不足，也没有证明毫无作用。阅读题很容易在这两个方向越界。",
+        "hint": "试着分别把 may 换成 must、把 some 换成 all。原文能承担哪个改动？",
+        "refs": [
+          "e3",
+          "e2"
+        ],
+        "pattern": "因果|相关|may|must|cause|因为什么",
+        "type": "grounded",
+        "test": [
+          "force1",
+          "force2"
+        ]
+      },
+      {
+        "id": "contrast",
+        "a": "what",
+        "b": "claim",
+        "rel": "核对",
+        "label": "逐词比较",
+        "claim": "可说有学生报告在校学习时间增加，不能据此说开馆时间使他们的考试成绩提高。",
+        "bound": "时间、成绩是两个指标。把一个换成另一个，即使保留“有些学生”，也越过了原句。",
+        "hint": "划出题干和原文各自的结果指标，它们是同一件事吗？",
+        "refs": [
+          "e1",
+          "e2",
+          "e3"
+        ],
+        "pattern": "成绩|分数|grade|结论|更好",
+        "type": "grounded",
+        "test": [
+          "contrast1",
+          "contrast2"
+        ]
+      }
+    ]
+  }
+}

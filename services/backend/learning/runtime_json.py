@@ -14,7 +14,7 @@ def structured_reply(text):
     return text.removeprefix("```json").removesuffix("```").strip()
 
 
-def generate(url, owner, session, prompt, schema, trigger, *, session_thinking=None):
+def generate(url, owner, session, prompt, schema, trigger, *, session_thinking=None, images=()):
     with httpx.Client(
         base_url=url, headers={"X-Agent-Id": "default"}, trust_env=False, timeout=75
     ) as client:
@@ -37,7 +37,7 @@ def generate(url, owner, session, prompt, schema, trigger, *, session_thinking=N
                 {
                     "type": "message",
                     "role": "user",
-                    "content": [{"type": "text", "text": prompt}],
+                    "content": [{"type": "text", "text": prompt}, *images],
                 }
             ],
         }

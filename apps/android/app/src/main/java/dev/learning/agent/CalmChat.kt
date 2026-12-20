@@ -386,7 +386,14 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
                         }
                         message.data.optJSONArray("files")?.objects()?.forEach { file ->
                             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                                TextButton(onClick={openFile(org.json.JSONObject().put("asset_id",file.getString("id")).put("name",file.getString("name")))},modifier=Modifier.weight(1f)){Text(file.getString("name"))}
+                                TextButton(onClick={openFile(org.json.JSONObject().put("asset_id",file.getString("id")).put("name",file.getString("name")))},modifier=Modifier.weight(1f)){
+                                    Column {
+                                        Text(file.getString("name"),color=MaterialTheme.colorScheme.onSurface)
+                                        file.optString("preparation").takeIf { it.isNotBlank() }?.let {
+                                            Text(it,fontSize=12.sp,lineHeight=17.sp,color=CalmMuted)
+                                        }
+                                    }
+                                }
                                 TextButton(onClick={saveFile(Asset(file.getString("id"),file.getString("name"),file.getLong("size")))}){Text("保存")}
                             }
                         }

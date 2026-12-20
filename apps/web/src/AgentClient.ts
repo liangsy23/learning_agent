@@ -9,7 +9,7 @@ export type MasteryGrade = {question_id:string; is_correct:boolean|null; final?:
 export type ResearchOutline = {topic:string;sub_topics:{title:string;overview?:string}[];research_config?:Record<string,unknown>};
 export type Visualization = {schema_version:string;render_type:string;payload:{format:string;data:unknown};presentation?:{title?:string;description?:string;alt_text?:string}};
 export type Product = {mastery_question?:MasteryCard; mastery_grade?:MasteryGrade; mastery_closed?:{question_id:string}; research_outline?:ResearchOutline;visualization?:Visualization;research_report?:{partial?:boolean;failed_block_titles?:string[]}; [key:string]:unknown};
-export type ChatFile = {id:string; name:string; size:number};
+export type ChatFile = {id:string; name:string; size:number; preparation?:string};
 export type AgentMessage = {id:string; ordinal?:number; role:string; text:string; run_id?:string; data:{
   products?:Product[]; kind?:string;title?:string;state?:string;
   context?:{knowledge_ids?:string[];knowledge_titles?:string[];source?:StudySource;note_id?:string};
