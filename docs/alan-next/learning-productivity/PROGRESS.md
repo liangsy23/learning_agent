@@ -93,3 +93,9 @@ Android 28 TCG 模拟器通过 2 项仪器测试。第一次跨端测试未能�
 - 单独打开 LEARNING_EXPERIMENT_MODEL，在测试用户的真实 QwenPaw 执行 tests/productivity_runtime.py --experiment，退出 0。检查异步结果确由模型选参、预演有效、只绑定原消息、预测前未泄露答案。无规则兜底冒充模型。
 - 另外生成三名新学生，配套三套新阅读器。按 DEMO 预定顺序以 ALAN_DEMO_PORT_OFFSET=40 跑 lesson、teaching、before、experiments，重启服务，接着跑 experiments --resume 和 after。6 次退出 0，独立、受助和空白历史的同题起点不同，批注、练习、原答和反馈按重启前的结果读出。学生完成匹配判断后从先核对转为跳过，标记存疑改回核对，撤销存疑恢复跳过。
 - 离线统计最初缺少首答与打扰的分母，写入新测试后为 3 通过、1 失败。修正后 python -m pytest -q tests/test_productivity_metrics.py 共 4 项通过。按 EVALUATION.md 将 45 条合成记录导成 9 行，无参与者编号。无实际成效数据。下一步完成两种配置的全量复跑与交付手册。
+
+## P4 · 实际采集与配置检查
+
+- 在项目根只解析 docker compose config --format json，不启动业务栈。检查首次发现独立变式阈值未传入 Backend。补入共享的 study-settings，实验模型仅传入 Agent Worker。以临时值复测默认与手动配置，分别为历史关闭、两种变式、模型关闭和历史开启、四种变式、模型开启，通过，退出 0。
+- 初次完整重跑 544 通过、2 警告，404.80 秒。apps/web 重新 npm ci，安装 259 个包，npm 提示 esbuild 安装脚本，构建成功。Android 完成 --rerun-tasks 强制重建，70 个任务实际执行，83 秒。测试环境没有触碰正式账号。
+- 新增 Chromium 虚拟麦克风实录测试，先在 PDF 工具栏找不到录音按钮，补上入口。第二轮提示条因关闭图标不能精确匹配，按提示条中的正文断言。apps/web 构建和四份脚本通过。services/backend 核库后，ALAN_PRODUCTIVITY_DEMO=1 PYTHONPATH=. python tests/productivity_capture.py --data <隔离样例目录>，1340 和 390 像素均通过，退出 0。在阅读第 13、14 页期间分别点击，服务器已写入后截断响应，重新加载网页，从 IndexedDB 恢复并上传。两份原始标记完全一致且仅各一份，文件回读 SHA-256 与原音一致。未送往外部模型。

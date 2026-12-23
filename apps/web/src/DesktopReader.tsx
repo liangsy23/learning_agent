@@ -7,6 +7,7 @@ import type {StudySource} from './StudyWorkspace';
 import type {CourseAsset} from './CourseFiles';
 import {type Note,extractHeadings,fileExt,isAttachmentAsset,naturalCompare,relativeTime} from './desktopData';
 import {DesktopDialog} from './DesktopDialog';
+import {CalmIcon} from './CalmIcon';
 import ChatMarkdown from './ChatMarkdown';
 
 type Props={
@@ -20,6 +21,7 @@ type Props={
   onOpenAsset:(a:CourseAsset)=>void;
   onOpenNote:(n:Note)=>void;
   onDoubt?:(asset:string, page:number)=>void;
+  onRecord?:()=>void;
   onResume?:()=>void;
   request:Api;
   source:StudySource;
@@ -49,7 +51,7 @@ function stripDuplicateH1(content:string,title:string){
 
 export function DesktopReader({
   relatedAssets,relatedNotes,courseName,assistant,initialCompanion=false,
-  onCloseAssistant,onLibrary,onOpenAsset,onOpenNote,onDoubt,onResume,
+  onCloseAssistant,onLibrary,onOpenAsset,onOpenNote,onDoubt,onRecord,onResume,
   request,source,userKey,sync,onChange,onSaved,onAsk,
 }:Props){
   const key='calm-draft:'+userKey+':'+(source.note_id==='new'?'new:'+(source.course_id||''):source.note_id||source.asset_id);
@@ -227,6 +229,8 @@ export function DesktopReader({
         </>:<>
           {!pdf&&!image&&<><button disabled={page<=1} onClick={()=>onChange({...source,page:page-1})}>上一页</button><span className="desktop-muted">{page}{material?.pages?' / '+material.pages:''}</span><button disabled={!material||page>=material.pages} onClick={()=>onChange({...source,page:page+1})}>下一页</button></>}
           {onResume && <button className="lesson-resume" onClick={onResume}>回到补读</button>}
+          {onRecord && source.asset_id && !image && <button type="button" className="alan-icon"
+            title="课堂录音" aria-label="课堂录音" onClick={onRecord}><CalmIcon name="mic"/></button>}
           {onDoubt && source.asset_id && !image && <button className="lesson-tap" disabled={!ready}
             onClick={()=>onDoubt(source.asset_id!,page)}>这步没跟上</button>}
           {mark.button}

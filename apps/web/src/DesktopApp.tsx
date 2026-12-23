@@ -731,6 +731,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string};re
                onCloseAssistant={()=>setAssistant(false)}
                onLibrary={()=>navigate(courseId?'course':'library')}
                onDoubt={(id,page)=>void markPage(id,page)}
+               onRecord={()=>setRecordingOpen(true)}
                onResume={resumeReview?()=>setReview(resumeReview):undefined}
                onOpenAsset={openAsset}
                onOpenNote={openNote}
