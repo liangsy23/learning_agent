@@ -227,7 +227,8 @@ private fun LocalRecording.label(): String = when (state) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun RecordingDetails(client: Client, capture: CaptureState, recordings: List<LocalRecording>, close: () -> Unit) {
+internal fun RecordingDetails(client: Client, capture: CaptureState, recordings: List<LocalRecording>,
+                              review: ((ReviewStart) -> Unit)? = null, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     var associating by remember { mutableStateOf<String?>(null) }
     var associationError by remember { mutableStateOf("") }
@@ -249,7 +250,17 @@ internal fun RecordingDetails(client: Client, capture: CaptureState, recordings:
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(row.course ?: "临时录音", style = MaterialTheme.typography.titleMedium)
                         Text(date.format(Date(row.createdAt)), style = MaterialTheme.typography.bodySmall)
-                        Text(row.label() + if (row.marksMs.isNotEmpty()) " · 含 ${row.marksMs.size} 处课中疑点" else "")
+                        Text(row.label() + if (row.markCount > 0) " · 含 ${row.markCount} 处课中疑点" else "")
+                        if (row.state == RecordingUploadState.UPLOADED && review != null && row.lessonId != null) {
+                            TextButton(onClick = {
+                                review(ReviewStart(lesson = row.lessonId, mark = if (row.pagesPending) "" else row.pageMarks.firstOrNull()?.id.orEmpty()))
+                            }) { Text("查看疑点与补读") }
+                            (if (row.pagesPending) row.offsets else row.marksMs).forEach { offset ->
+                                TextButton(onClick = {
+                                    review(ReviewStart(lesson = row.lessonId, recording = row.id, offsetMs = offset))
+                                }) { Text("为 " + (offset / 1000) + " 秒处补标页码") }
+                            }
+                        }
                         if (row.state == RecordingUploadState.UPLOADING) {
                             if (row.size > 0) {
                                 val progress = (row.sent.toFloat() / row.size).coerceIn(0f, 1f)
@@ -289,6 +300,12 @@ internal fun RecordingDetails(client: Client, capture: CaptureState, recordings:
                         }
                         if (row.state == RecordingUploadState.SAVED || row.state == RecordingUploadState.FAILED) {
                             TextButton(onClick = client::retryRecordings) { Text("重试上传") }
+                            if (row.state == RecordingUploadState.FAILED && row.pageMarks.isNotEmpty() && !row.pagesPending) {
+                                TextButton(onClick = { scope.launch {
+                                    if (!runCatching { client.deferRecordingPages(row.id) }.getOrDefault(false))
+                                        associationError = "录音状态已变化，请刷新后再试。"
+                                } }) { Text("先传录音和时间点，稍后补标页码") }
+                            }
                         }
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

@@ -107,6 +107,8 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
  val context=LocalContext.current;val scope=rememberCoroutineScope();val pages=rememberSaveableStateHolder()
  var learningSearch by rememberSaveable { mutableStateOf(false) };var learningQuery by rememberSaveable { mutableStateOf("") };var learningSubpage by rememberSaveable { mutableStateOf(false) }
  var screen by rememberSaveable { mutableStateOf("chat") };var menu by remember { mutableStateOf(false) };var memory by remember { mutableStateOf(false) };var reminderSettings by remember { mutableStateOf(false) }
+ var review by remember { mutableStateOf<ReviewStart?>(null) }
+ var returnToReview by remember { mutableStateOf<ReviewStart?>(null) }
  var record by remember { mutableStateOf(false) };var recordDetails by remember { mutableStateOf(false) };var recordNotice by remember { mutableStateOf("") }
  var source by remember { mutableStateOf(JSONObject()) };var reader by remember { mutableStateOf(false) };var parent by remember { mutableStateOf("learn") }
  var practiceRecommendation by rememberSaveable { mutableStateOf("") }
@@ -210,7 +212,9 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
   }}
  ) { padding->Box(Modifier.fillMaxSize().padding(padding)) {
   if (reader) key(source) {
-   CalmReader(client,source,drafts,back={reader=false;screen=parent;refresh()},
+   CalmReader(client,source,drafts,back={reader=false;screen=parent;returnToReview=null;refresh()},
+    markPage={asset,page->review=ReviewStart(asset=asset,page=page)},
+    resume=returnToReview?.let{entry->{review=entry}},
     ask={s->client.chatContext=s;reader=false;home("chat")}, open=::openStudy,
     studyAsk={text,hint->
      client.chatContext=null
@@ -272,12 +276,20 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
    }
   }
   Text("结束后保存在手机，联网后上传。",fontSize=13.sp,color=CalmMuted)
+  TextButton(onClick={record=false;review=ReviewStart()}){Text("课堂疑点与补读")}
   TextButton(onClick={record=false;recordDetails=true}){Text("查看已录内容")}
   if(recordNotice.isNotBlank())Text(recordNotice,color=MaterialTheme.colorScheme.error)
   if(!capture.notice.isNullOrBlank())Text(capture.notice!!,fontSize=13.sp,color=CalmMuted)
   Spacer(Modifier.height(20.dp))
  }}
- if(recordDetails)RecordingDetails(client,capture,recordings){recordDetails=false}
+ if(recordDetails)RecordingDetails(client,capture,recordings,review={start->recordDetails=false; review=start}){recordDetails=false}
+ review?.let { start ->
+  LessonReview(client,start,{review=null},open={entry,target->
+   review=null;returnToReview=entry;read(target)
+  },ask={text,hint->
+   review=null;reader=false;home("chat");client.askStudy(text,hint)
+  })
+ }
 }
 
 @Composable internal fun CalmLabel(text:String){Text(text,fontSize=13.sp,color=CalmMuted,modifier=Modifier.padding(top=22.dp,bottom=12.dp))}

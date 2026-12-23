@@ -21,6 +21,8 @@ internal fun ClassroomPageStep(client: Client, asset: String, page: Int, materia
     if (capture.phase != CapturePhase.RECORDING || asset.isBlank() || !materialLoaded) return
     val context = LocalContext.current
     key(capture.recordingId, asset, page) {
+        val recordingId = capture.recordingId
+        var saved by remember { mutableStateOf(false) }
         var opened by remember { mutableStateOf(false) }
         var explanation by remember { mutableStateOf<String?>(null) }
         var missing by remember { mutableStateOf("") }
@@ -39,7 +41,7 @@ internal fun ClassroomPageStep(client: Client, asset: String, page: Int, materia
             }
         }
         TextButton(onClick = {
-            if (!opened) Recorder.markDoubt(context)
+            if (!opened && recordingId != null) saved = Recorder.markDoubt(context, recordingId, asset, page)
             opened = true
         }) { Text("这步没跟上") }
         if (opened) AlertDialog(onDismissRequest = { opened = false },
@@ -49,6 +51,7 @@ internal fun ClassroomPageStep(client: Client, asset: String, page: Int, materia
                 explanation.isNullOrBlank() -> "缺少推导依据"
                 else -> "已显示本页补步"
             } }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(if (saved) "已在本机记下这页和录音时间点。" else "未能保存标记，请检查录音状态和疑点数量。", fontSize = 13.sp)
                 val answer = explanation
                 when {
                     answer == null -> Text("正在对照这页课件…")

@@ -109,17 +109,23 @@ class Recorder : Service() {
 
         fun stopIntent(context: Context) = Intent(context, Recorder::class.java).setAction(STOP)
 
-        internal fun markDoubt(context: Context): Boolean {
+        @Synchronized
+        internal fun markDoubt(
+            context: Context, expectedId: String? = null, asset: String? = null, page: Int? = null,
+        ): Boolean {
             val state = capture.value
             val recId = state.recordingId ?: return false
             val started = state.startedAt ?: return false
-            if (state.phase != CapturePhase.RECORDING) return false
+            if (state.phase != CapturePhase.RECORDING || expectedId != null && recId != expectedId) return false
             val c = Classes(context)
             val key = c.identity.takeIf(String::isNotEmpty) ?: return false
             val elapsed = (SystemClock.elapsedRealtime() - started).coerceAtLeast(0L)
-            val total = RecordingStore(c.directory(key)).addMark(recId, elapsed)
+            val total = runCatching {
+                val tap = asset?.let { LessonTap.at(recId, elapsed, it, requireNotNull(page)) }
+                RecordingStore(c.directory(key)).addMark(recId, elapsed, tap)
+            }.getOrDefault(0)
             if (total > state.markCount) {
-                capture.update { it.copy(markCount = total, lastMarkMs = elapsed) }
+                capture.update { if (it.recordingId == recId) it.copy(markCount = total, lastMarkMs = elapsed) else it }
                 return true
             }
             return false
@@ -130,7 +136,9 @@ class Recorder : Service() {
             return File(dir, "${row.lessonId ?: "draft"}_${row.id}.part").also { current = it }
         }
 
+        @Synchronized
         private fun finishFile(f: File): Boolean {
+            if (current == f) capture.update { it.copy(phase = CapturePhase.STOPPING) }
             val length = ((f.length() - 44) / 2) * 2
             if (length <= 0) {
                 f.delete()

@@ -22,3 +22,9 @@
 - 新增课次阅读配置、原声片段、通知与大纲、分场次要求版本和确认、按本书独立检索和补取相邻页。路线、原图、回原页、批注追加与单项出题逐次复核版本。例题与题号限定原文范围，区分纸印页、文件物理页、OCR 和缺口。原有带学检索避免混入同页往年范围。
 - 真实隔离 DeepTutor 的旧测试镜像首次返回缺少 PyMuPDF，临时容器按项目 Dockerfile 加装 PyMuPDF 2.2 后，实际在第 155 页保存、追加、重复提交、拒绝旧版本并读回。发题的并发测试只替换模型请求。扫描页由后端实际渲染为 PNG，考核启用后旧链接被拒。
 - services/backend，核库后运行 ALAN_ISOLATED_TEST_DB=1 PYTHONPATH=. python tests/run_isolated.py tests/test_classroom.py tests/test_evidence.py tests/test_lesson_marks.py tests/test_lesson_requirements.py tests/test_lesson_actions.py tests/test_lesson_routes.py tests/test_attachment_material.py tests/test_advice.py tests/test_study_pages.py tests/test_study_guide.py tests/test_workspace.py tests/test_productivity_baseline.py tests/productivity_regressions.py::test_p1_cross_batch_revision，设置 ALAN_TEST_READER 指向独立阅读器。142 通过，退出 0。下一步接入双端。
+
+## P1 · 网页与手机（第三部分）
+
+- Web 录音按已采到的 PCM 帧数取毫秒，录音与标记落 IndexedDB。课表、课堂记录和阅读器接到同一份疑点与补读。Android 用 AtomicFile 保留时间标记和带页标记，快速翻页不会用上传时的页覆盖，停止时核对录音 ID。资料移走导致上传失败时，两端可由学生先传录音与时间点，再补标。两端可选书、改页、回听、核对冲突、回原页和追加批注，出题接原练习卡。
+- apps/web 下 npm run build、node scripts/test-study-ui.mjs、node scripts/test-lesson-path.mjs 退出 0。初次浏览器测试依赖监听已缓存的音频请求，且过早断言 URL，改为等媒体元数据及 PDF 实际页码。修复窄屏页数裁切和标题换行。services/backend 核库后，ALAN_PRODUCTIVITY_DEMO=1 PYTHONPATH=. python tests/productivity_browser.py --data <隔离样例目录> --screenshots <临时目录>。1340 和 390 像素实测均通过，服务器提交后丢响应重试编号相同，59.5 秒疑点从 57 秒回听，实际打开 PDF 155，再回 PDF 89。使用合成转写与静音音轨。
+- apps/android 的 LessonTapTest 最初缺类，接入后 2 个 JVM 测试通过。补齐 horizontalScroll 导入后，./gradlew --offline --max-workers=3 :app:compileDebugKotlin :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest 退出 0。新建 API 28 独立 AVD，无 KVM，按模拟器提示用 TCG，adb reverse tcp:8010 tcp:8010 仅连接本机隔离后端。LessonMarkDeviceTest 模拟器读写首轮 1 通过，扩展后的设备测试与跨端读回仍在复测。下一步整合长期学习证据。

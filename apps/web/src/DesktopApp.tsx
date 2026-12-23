@@ -1,4 +1,6 @@
 import { Brand } from "./Brand";
+import {LessonReview} from './LessonReview';
+import {type Capture, type ReviewStart, captureTap} from './lessonPath';
 import { MathFormula } from './RichContent';
 import {useCallback,useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {Assistant,type ActiveContext} from './Assistant';
@@ -85,6 +87,34 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string};re
   const [batchMode,setBatchMode]=useState(false),[selectedKeys,setSelectedKeys]=useState<string[]>([]),[batchTargetCourse,setBatchTargetCourse]=useState('');
   const [recordId,setRecordId]=useState(first.current.source.recording_id||''),[recordTab,setRecordTab]=useState('transcript'),[activityId,setActivityId]=useState('');
   const [uploading,setUploading]=useState(false);
+  const marker=useRef<Capture|null>(null);
+  const [review,setReview]=useState<ReviewStart>();
+  const [resumeReview,setResumeReview]=useState<ReviewStart>();
+
+  async function markPage(material:string,page:number){
+    const asset=data.assets.find(a=>a.id===material)
+    const candidates=data.lessons.filter(l=>!l.cancelled && (l.material_id===material ||
+      (l.course_id===asset?.course_id && (!asset?.lesson_id||asset.lesson_id===l.id))))
+    try {
+      if(marker.current){
+        if(marker.current.lesson && !candidates.some(l=>l.id===marker.current?.lesson)){
+          setNotice('该资料不属于正在录音的课次。请检查课堂资料。')
+          return
+        }
+        await marker.current.save(material,page)
+        setNotice('疑点已保存在本机，将随录音一起上传。')
+        return
+      }
+      if(candidates.length!==1){
+        setReview({lesson:'',material,page})
+        return
+      }
+      const lesson=candidates[0].id
+      const tap=captureTap(material,page)
+      const row=await request('classroom/lessons/'+lesson+'/marks',jsonBody(tap,'PUT'))
+      setReview({lesson,mark:row.mark_id})
+    } catch (e){setNotice((e as Error).message||'未能保存，请重试。')}
+  }
 
   const fileInput=useRef<HTMLInputElement>(null),audio=useRef<HTMLAudioElement>(null),sequence=useRef(0),alive=useRef(true),refreshSeq=useRef(0);
   const defaultTermSet=useRef(false);
@@ -314,7 +344,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string};re
     </>;
   }
 
-  const recordingRows=(recordings:Recording[])=>recordings.length?recordings.map(r=>{const l=data.lessons.find(l=>l.id===r.lesson_id);return <div className="desktop-row" key={r.id}><span className="desktop-file-icon"><CalmIcon name="mic"/></span><div className="desktop-row-main"><strong>{l?.course||'课堂录音'}</strong><small>{l?when(l.starts)+' '+clock(l.starts):''} · {({ready:'已整理',failed:'处理失败',saved:'待处理',uploading:'上传中',queued:'处理中',transcribed:'分析中'} as Record<string,string>)[r.status]||r.status}</small></div><button className="desktop-link" onClick={()=>open({recording_id:r.id,course_id:l?.course_id})}>录音与转写</button></div>}):<p className="desktop-muted">暂无课堂记录。录制后可以在这里回听和查看转写。</p>;
+  const recordingRows=(recordings:Recording[])=>recordings.length?recordings.map(r=>{const l=data.lessons.find(l=>l.id===r.lesson_id);return <div className="desktop-row" key={r.id}><span className="desktop-file-icon"><CalmIcon name="mic"/></span><div className="desktop-row-main"><strong>{l?.course||'课堂录音'}</strong><small>{l?when(l.starts)+' '+clock(l.starts):''} · {({ready:'已整理',failed:'处理失败',saved:'待处理',uploading:'上传中',queued:'处理中',transcribed:'分析中'} as Record<string,string>)[r.status]||r.status}</small></div>{l&&!l.cancelled&&<button onClick={()=>setReview({lesson:l.id})}>课堂疑点</button>}<button className="desktop-link" onClick={()=>open({recording_id:r.id,course_id:l?.course_id})}>录音与转写</button></div>}):<p className="desktop-muted">暂无课堂记录。录制后可以在这里回听和查看转写。</p>;
 
   function schedule(){
     const days=Array.from({length:7},(_,i)=>{const d=new Date(week);d.setDate(d.getDate()+i);return d});
@@ -390,7 +420,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string};re
       {courseTab==='records'&&recordingRows(courseRecordings)}
       {courseTab==='arrange'&&<>
         <div className="desktop-section-heading"><h2>上课安排</h2><button className="desktop-link" onClick={()=>setModal({type:'slot'})}>添加课次</button></div>
-        {courseLessons.map(l=><div className="desktop-row" key={l.id}><div className="desktop-row-main"><strong>{when(l.starts)} {clock(l.starts)}–{clock(l.ends)}</strong><small>{l.location||'地点待定'}{l.cancelled?' · 已取消':''}</small></div><button disabled={l.cancelled} onClick={()=>setModal({type:'slot',id:l.id})}>调整</button><button className="desktop-danger" disabled={l.cancelled} onClick={()=>setModal({type:'cancel-slot',id:l.id})}>取消本次课</button></div>)}
+        {courseLessons.map(l=><div className="desktop-row" key={l.id}><div className="desktop-row-main"><strong>{when(l.starts)} {clock(l.starts)}–{clock(l.ends)}</strong><small>{l.location||'地点待定'}{l.cancelled?' · 已取消':''}</small></div><button disabled={l.cancelled} onClick={()=>setReview({lesson:l.id})}>课堂疑点</button><button disabled={l.cancelled} onClick={()=>setModal({type:'slot',id:l.id})}>调整</button><button className="desktop-danger" disabled={l.cancelled} onClick={()=>setModal({type:'cancel-slot',id:l.id})}>取消本次课</button></div>)}
       </>}
     </section>;
   }
@@ -571,7 +601,10 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string};re
   }
 
   function pageInChapter(chapter?:string){const match=chapter?.match(/第\s*(\d+)\s*页|\b(?:p\.?|page)\s*(\d+)|课件\s*·\s*(\d+)\s*$/i);return Number(match?.[1]||match?.[2]||match?.[3])||1;}
-  function recording(){if(!activeRecording)return <div className="desktop-empty">请选择一条课堂记录。</div>;const r=activeRecording;return <section className="desktop-page"><div className="desktop-page-heading"><div><h1>{recordLesson?.course||'课堂记录'}</h1><p>{recordLesson?when(recordLesson.starts)+' '+clock(recordLesson.starts):''}</p></div><div className="desktop-actions">{recordLesson?.material_id&&<button className="desktop-outline" onClick={()=>open({asset_id:recordLesson.material_id!,course_id:recordLesson.course_id,page:1})}>打开对应课件</button>}<button className="desktop-link" onClick={()=>ask({recording_id:r.id,course:recordLesson?.course})}>问助手</button></div></div>{r.status!=='uploading'&&<audio ref={audio} controls preload="metadata" src={'/api/classroom/recordings/'+r.id+'/audio'}/>}<div className="desktop-record-status">{Boolean(r.pending_marks_ms?.length)&&<p>已保存 {r.pending_marks_ms?.length} 处疑点，转写后可回听。</p>}{r.error&&<p className="desktop-error">{r.error}</p>}{['failed','saved'].includes(r.status)&&<button disabled={busy} onClick={()=>void mutate(async()=>{await request('classroom/recordings/'+r.id+'/process',{method:'POST'})},'已提交处理')}>提交处理</button>}</div>{tabs([['transcript','录音转写'],['summary','课堂整理']],recordTab,setRecordTab)}{recordTab==='transcript'?<div className="desktop-transcript">{r.segments?.map((s,i)=><div className="desktop-transcript-row" key={i}><button className={r.question_segments?.includes(i)?"desktop-marked-segment":undefined} onClick={()=>{const player=audio.current;if(player){player.currentTime=s.start_ms/1000;void player.play().catch(()=>setNotice("已定位，请点播放继续回听。"))}}}><time>{Math.floor(s.start_ms/60000).toString().padStart(2,'0')}:{Math.floor(s.start_ms/1000%60).toString().padStart(2,'0')}</time><span>{r.question_segments?.includes(i)&&<small className="desktop-doubt-label">我的疑点</small>}{s.text}</span></button><button className="desktop-link desktop-question-toggle" aria-pressed={r.question_segments?.includes(i)||false} disabled={busy} onClick={()=>void mutate(async()=>{await request('classroom/recordings/'+r.id+'/questions/'+i,{method:r.question_segments?.includes(i)?'DELETE':'PUT'});},r.question_segments?.includes(i)?'已取消疑点':'已标为我的疑问')}>{r.question_segments?.includes(i)?'取消疑点':'标为疑问'}</button></div>)}{!r.segments?.length&&<p className="desktop-muted">{r.status==='ready'?'这条录音没有可显示的转写内容。':'转写内容尚未就绪，可稍后刷新。'}</p>}</div>:<>{r.evidence?.map((e,i)=><div className="desktop-row" key={i}><div className="desktop-row-main"><strong>{e.topic}</strong><small>{e.chapter||''}</small></div><button onClick={()=>{const s=r.segments?.[e.segment];if(audio.current&&s)audio.current.currentTime=s.start_ms/1000;setRecordTab('transcript')}}>回听</button>{e.material_id&&<button onClick={()=>open({asset_id:e.material_id,course_id:recordLesson?.course_id,page:pageInChapter(e.chapter)})}>打开课件</button>}</div>)}{!r.evidence?.length&&<p className="desktop-muted">课堂整理尚未就绪。</p>}</>}</section>}
+  function recording(){if(!activeRecording)return <div className="desktop-empty">请选择一条课堂记录。</div>;const r=activeRecording;return <section className="desktop-page"><div className="desktop-page-heading"><div><h1>{recordLesson?.course||'课堂记录'}</h1><p>{recordLesson?when(recordLesson.starts)+' '+clock(recordLesson.starts):''}</p></div><div className="desktop-actions">{recordLesson&&!recordLesson.cancelled&&<button className="desktop-primary" onClick={()=>{
+      audio.current?.pause()
+      setReview({lesson:recordLesson.id, recording:r.id, offset:Math.round((audio.current?.currentTime||0)*1000)})
+    }}>标记此刻与补读</button>}{recordLesson?.material_id&&<button className="desktop-outline" onClick={()=>open({asset_id:recordLesson.material_id!,course_id:recordLesson.course_id,page:1})}>打开对应课件</button>}<button className="desktop-link" onClick={()=>ask({recording_id:r.id,course:recordLesson?.course})}>问助手</button></div></div>{r.status!=='uploading'&&<audio ref={audio} controls preload="metadata" src={'/api/classroom/recordings/'+r.id+'/audio'}/>}<div className="desktop-record-status">{Boolean(r.pending_marks_ms?.length)&&<p>已保存 {r.pending_marks_ms?.length} 处疑点，转写后可回听。</p>}{r.error&&<p className="desktop-error">{r.error}</p>}{['failed','saved'].includes(r.status)&&<button disabled={busy} onClick={()=>void mutate(async()=>{await request('classroom/recordings/'+r.id+'/process',{method:'POST'})},'已提交处理')}>提交处理</button>}</div>{tabs([['transcript','录音转写'],['summary','课堂整理']],recordTab,setRecordTab)}{recordTab==='transcript'?<div className="desktop-transcript">{r.segments?.map((s,i)=><div className="desktop-transcript-row" key={i}><button className={r.question_segments?.includes(i)?"desktop-marked-segment":undefined} onClick={()=>{const player=audio.current;if(player){player.currentTime=s.start_ms/1000;void player.play().catch(()=>setNotice("已定位，请点播放继续回听。"))}}}><time>{Math.floor(s.start_ms/60000).toString().padStart(2,'0')}:{Math.floor(s.start_ms/1000%60).toString().padStart(2,'0')}</time><span>{r.question_segments?.includes(i)&&<small className="desktop-doubt-label">我的疑点</small>}{s.text}</span></button><button className="desktop-link desktop-question-toggle" aria-pressed={r.question_segments?.includes(i)||false} disabled={busy} onClick={()=>void mutate(async()=>{await request('classroom/recordings/'+r.id+'/questions/'+i,{method:r.question_segments?.includes(i)?'DELETE':'PUT'});},r.question_segments?.includes(i)?'已取消疑点':'已标为我的疑问')}>{r.question_segments?.includes(i)?'取消疑点':'标为疑问'}</button></div>)}{!r.segments?.length&&<p className="desktop-muted">{r.status==='ready'?'这条录音没有可显示的转写内容。':'转写内容尚未就绪，可稍后刷新。'}</p>}</div>:<>{r.evidence?.map((e,i)=><div className="desktop-row" key={i}><div className="desktop-row-main"><strong>{e.topic}</strong><small>{e.chapter||''}</small></div><button onClick={()=>{const s=r.segments?.[e.segment];if(audio.current&&s)audio.current.currentTime=s.start_ms/1000;setRecordTab('transcript')}}>回听</button>{e.material_id&&<button onClick={()=>open({asset_id:e.material_id,course_id:recordLesson?.course_id,page:pageInChapter(e.chapter)})}>打开课件</button>}</div>)}{!r.evidence?.length&&<p className="desktop-muted">课堂整理尚未就绪。</p>}</>}</section>}
 
   // Accurate Today / Next Lesson Pill for Topbar (fixes bug showing another day's class as today!)
   function calendar(){setWeek(monday(new Date()));setTab('week');navigate('schedule');setManage(true)}
@@ -583,7 +616,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string};re
     if(modal.type==='delete-course'&&c){const ls=data.lessons.filter(l=>l.course_id===c.id),rs=data.recordings.filter(r=>ls.some(l=>l.id===r.lesson_id));return <DesktopDialog title={'删除《'+c.name+'》？'} close={close}><p>将删除这门课程、{ls.length} 个课次、{rs.length} 条课堂录音及相关提醒。已预约的错题提醒一并取消，练习对话移入归档。</p><div className="desktop-notice">课件和已保存的笔记会保留在资料库。</div><footer><button onClick={close}>取消</button><button className="desktop-delete" disabled={busy} onClick={()=>void mutate(async()=>{await request('classroom/courses/'+c.id,{method:'DELETE'});if(courseId===c.id){setCourseId('');setSource(null);setContext(null);setAssistant(false)}setView('schedule');setTab('courses');history.pushState(null,'','/courses')},'课程已删除，课件和笔记保留')}>删除课程</button></footer></DesktopDialog>}
     if(modal.type==='terms')return <DesktopDialog title="管理学期" close={close}>{data.terms.map(t=><div className="desktop-row" key={t.id}><div className="desktop-row-main"><strong>{t.name}</strong><small>{t.starts_on?(t.inferred?'按课表推算：':'第一周周一：')+t.starts_on:'尚未设置开学日期'} · {t.teaching_weeks} 周</small></div><button onClick={()=>setModal({type:'term',id:t.id})}>编辑</button></div>)}<button className="desktop-outline" onClick={()=>setModal({type:'term'})}>＋ 新建学期</button></DesktopDialog>;
     if(modal.type==='term')return <DesktopDialog title={t?'编辑学期':'新建学期'} close={close}><form onSubmit={e=>{const f=formData(e);void mutate(async()=>{const result=await request('classroom/terms'+(t?'/'+t.id:''),jsonBody({name:value(f,'name'),starts_on:value(f,'date')||null,teaching_weeks:Number(f.get('weeks'))},t?'PUT':'POST'));setTermId(result.id)},'学期已保存；已有课次时间不变')}}><label>学期名称<input name="name" required maxLength={120} defaultValue={t?.name}/></label><div className="desktop-fields"><label>第一教学周周一<input type="date" name="date" defaultValue={t?.starts_on||''}/></label><label>教学周数<input type="number" name="weeks" min={1} max={52} required defaultValue={t?.teaching_weeks||20}/></label></div><p className="desktop-muted desktop-small">修改教学周基准不会自动移动已经排好的课程。</p><footer><button type="button" onClick={close}>取消</button><button className="desktop-primary" disabled={busy}>保存学期</button></footer></form></DesktopDialog>;
-    if(modal.type==='slot-detail'&&l)return <DesktopDialog title={l.course} close={close}><p>{when(l.starts)} {clock(l.starts)}–{clock(l.ends)}</p><p className="desktop-muted">{l.teacher} · {l.location||'地点待定'}</p><div className="desktop-modal-actions"><button onClick={()=>{const c=data.courses.find(c=>c.id===l.course_id);if(c)chooseCourse(c)}}>进入课程</button><button onClick={()=>setModal({type:'slot',id:l.id})}>调整本次课</button><button className="desktop-danger" onClick={()=>setModal({type:'cancel-slot',id:l.id})}>取消本次课</button></div></DesktopDialog>;
+    if(modal.type==='slot-detail'&&l)return <DesktopDialog title={l.course} close={close}><p>{when(l.starts)} {clock(l.starts)}–{clock(l.ends)}</p><p className="desktop-muted">{l.teacher} · {l.location||'地点待定'}</p><div className="desktop-modal-actions"><button onClick={()=>{const c=data.courses.find(c=>c.id===l.course_id);if(c)chooseCourse(c)}}>进入课程</button><button onClick={()=>{close();setReview({lesson:l.id})}}>课堂疑点</button><button onClick={()=>setModal({type:'slot',id:l.id})}>调整本次课</button><button className="desktop-danger" onClick={()=>setModal({type:'cancel-slot',id:l.id})}>取消本次课</button></div></DesktopDialog>;
     if(modal.type==='cancel-slot'&&l)return <DesktopDialog title="取消本次课？" close={close}><p>{l.course} · {when(l.starts)} {clock(l.starts)}</p><p className="desktop-muted">只取消这次上课，其他课次、课件和笔记保留。</p><footer><button onClick={close}>返回</button><button className="desktop-delete" disabled={busy} onClick={()=>void mutate(async()=>{await request('classroom/lessons/'+l.id,{method:'DELETE'})},'本次课已取消')}>确认取消</button></footer></DesktopDialog>;
     if(modal.type==='slot')return <DesktopDialog title={l?'调整本次课':'添加课次'} close={close}><form onSubmit={e=>{const f=formData(e),co=data.courses.find(c=>c.id===(l?.course_id||value(f,'course')))||selected;if(!co){setError('请选择课程');return;}const start=new Date(value(f,'start')),end=new Date(value(f,'end'));if(!Number.isFinite(start.getTime())||end<=start){setError('下课时间必须晚于上课时间');return;}const th=data.terms.find(t=>t.id===co.term_id),base=th?.starts_on?new Date(th.starts_on+'T00:00:00'):null;void mutate(async()=>{await request(l?'classroom/lessons/'+l.id:'classroom/schedule',jsonBody({starts:start.toISOString(),ends:end.toISOString(),teacher:value(f,'teacher'),location:value(f,'location'),material_id:value(f,'material')||null,chapter:l?.chapter||'',...(!l?{term:co.term,course:co.name,first_week:Number(f.get('first_week'))||Math.max(1,base?Math.floor((monday(start).getTime()-base.getTime())/(7*86400000))+1:1),weeks:Number(f.get('weeks'))||1,week_pattern:value(f,'pattern')||'all',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone}:{})},l?'PUT':'POST'))},l?'本次课已调整':'课次已添加')}}><label>课程<select name="course" defaultValue={l?.course_id||courseId} required disabled={!!l}><option value="">选择课程</option>{data.courses.map(c=><option key={c.id} value={c.id}>{c.name} · {c.term}</option>)}</select></label><div className="desktop-fields"><label>上课时间<input type="datetime-local" name="start" required defaultValue={l?inputDate(l.starts):localDate(week)+'T08:00'}/></label><label>下课时间<input type="datetime-local" name="end" required defaultValue={l?inputDate(l.ends):localDate(week)+'T09:35'}/></label></div><div className="desktop-fields"><label>教师<input name="teacher" defaultValue={l?.teacher||selected?.teacher||''} maxLength={120}/></label><label>教室<input name="location" defaultValue={l?.location||selected?.location||''} maxLength={120}/></label></div><label>关联课件<select name="material" defaultValue={l?.material_id||''}><option value="">暂不关联</option>{data.assets.filter(a=>!isAttachmentAsset(a)).map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>{!l&&<div className="desktop-fields"><label>起始教学周<input name="first_week" type="number" min={1} max={52} defaultValue={1}/></label><label>覆盖周数<input name="weeks" type="number" min={1} max={52} defaultValue={1}/></label><label>重复规则<select name="pattern"><option value="all">每周</option><option value="odd">单周</option><option value="even">双周</option></select></label></div>}<footer><button type="button" onClick={close}>取消</button><button className="desktop-primary" disabled={busy}>保存安排</button></footer></form></DesktopDialog>;
     if((modal.type==='asset-manage'&&a)||(modal.type==='note-manage'&&n)){const item=a||n!,isNote=!!n;return <DesktopDialog title={isNote?"管理笔记":"管理资料"} close={close}><p>{isNote?n!.title:a!.name}</p><form onSubmit={e=>{const f=formData(e);void mutate(async()=>{await request(isNote?`workspace/notes/${item.id}/assignment`:`files/${item.id}/assignment`,jsonBody({course_id:value(f,'course')||null},'PATCH'))},isNote?'笔记归属已更新':'资料归属已更新')}}><label>所属课程<select name="course" defaultValue={n?.source.course_id||a?.course_id||''}><option value="">未归属课程</option>{data.courses.map(c=><option key={c.id} value={c.id}>{c.name} · {c.term}</option>)}</select></label><footer><button className="desktop-danger" type="button" onClick={()=>setModal({type:'delete-item',id:item.id,text:isNote?'note':'asset'})}>{isNote?'删除笔记':'删除资料'}</button><button className="desktop-primary" disabled={busy}>保存归属</button></footer></form></DesktopDialog>}
@@ -659,6 +692,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string};re
         </div>
         <div className="desktop-actions">
           {view==='schedule'&&!manage&&<button className="alan-icon" aria-label="课表与课程管理" onClick={calendar}><CalmIcon name="calendar"/></button>}
+          {view==='tools'&&resumeReview&&<button onClick={()=>setReview(resumeReview)}>回到补读</button>}
           {view!=='chat'&&view!=='tasks'&&<button className="alan-icon" aria-label="课堂录音" onClick={()=>setRecordingOpen(true)}><CalmIcon name="mic"/></button>}
           <div className="alan-mobile">{searchButton}<button className="alan-icon" aria-label="学习工具" onClick={()=>navigate('tools')}><CalmIcon name="sparkles"/></button></div>
           {!['chat','schedule','tasks'].includes(view)&&<button aria-pressed={assistant} onClick={()=>{setContext(surfaceContext());setAssistant(!assistant)}}>{assistant?'收起助手':'问助手'}</button>}
@@ -686,6 +720,8 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string};re
                initialCompanion={openCompanion}
                onCloseAssistant={()=>setAssistant(false)}
                onLibrary={()=>navigate(courseId?'course':'library')}
+               onDoubt={(id,page)=>void markPage(id,page)}
+               onResume={resumeReview?()=>setReview(resumeReview):undefined}
                onOpenAsset={openAsset}
                onOpenNote={openNote}
                key={source.note_id||source.asset_id}
@@ -700,7 +736,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string};re
            </div>:<div className="desktop-empty">从左侧选择课程或资料，继续学习。</div>}
         </div>
         <aside className="desktop-assistant" hidden={view!=='chat'&&!assistant} aria-label="学习助手对话">
-          <Assistant historyHost={historyHost} optionHost={optionHost} searchScope={searching?{request,...data,close:()=>setSearching(false),chat:()=>navigate('chat'),open,course:chooseCourse,library:()=>navigate('library')}:undefined} quiet={recordingOpen||!!modal||settings} active={view==='chat'||assistant} compact={view!=='chat'} adviceCount={0} openStudy={open} viewAdvice={()=>navigate('tasks')} activeContext={context} onClearContext={()=>setContext(null)} externalPrompt={prompt} onOpenMemory={()=>setMemory(true)} onRecord={()=>setRecordingOpen(true)} onMenu={()=>setModal({type:'account'})} onWorkspaceMutated={()=>{setSync(s=>s+1);void refresh()}} onSaveAnswer={(text,origin,noteTitle)=>setModal({type:'save-answer',text,origin,noteTitle})}/>
+          <Assistant historyHost={historyHost} optionHost={optionHost} searchScope={searching?{request,...data,close:()=>setSearching(false),chat:()=>navigate('chat'),open,course:chooseCourse,library:()=>navigate('library')}:undefined} quiet={recordingOpen||!!modal||settings||!!review} active={view==='chat'||assistant} compact={view!=='chat'} adviceCount={0} openStudy={open} viewAdvice={()=>navigate('tasks')} activeContext={context} onClearContext={()=>setContext(null)} externalPrompt={prompt} onOpenMemory={()=>setMemory(true)} onRecord={()=>setRecordingOpen(true)} onMenu={()=>setModal({type:'account'})} onWorkspaceMutated={()=>{setSync(s=>s+1);void refresh()}} onSaveAnswer={(text,origin,noteTitle)=>setModal({type:'save-answer',text,origin,noteTitle})}/>
         </aside>
       </div>
     </main>
@@ -712,7 +748,20 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string};re
     {modalContents()}
     {modal?.type==='account'&&<DesktopDialog title={user.name} close={()=>setModal(null)}><div className="desktop-account-menu"><button onClick={()=>{setModal(null);setMemory(true)}}>关于你</button><button onClick={()=>{setModal(null);setSettings(true)}}>提醒设置</button><button className="desktop-danger" onClick={()=>void mutate(async()=>{await request('logout',{method:'POST'});leave()},'')}>退出登录</button></div></DesktopDialog>}
     {modal&&error&&<div className="desktop-dialog-error" role="alert">{error}</div>}
-    <BrowserRecording request={request} lessons={data.lessons} owner={user.id} visible={recordingOpen} close={()=>{setRecordingOpen(!recordingOpen);void refresh()}}/>
+    {review&&<LessonReview initial={review} assets={data.assets} lessons={data.lessons} request={request}
+      close={()=>{setReview(undefined);setResumeReview(undefined);setSync(n=>n+1)}}
+      open={(entry,link)=>{
+        setReview(undefined);setResumeReview(entry);setSync(n=>n+1)
+        const lesson=data.lessons.find(l=>l.id===entry.lesson)
+        open({asset_id:link.material_id,course_id:lesson?.course_id,course:lesson?.course,page:link.page,name:link.name})
+      }}
+      practice={(entry,id)=>{
+        setReview(undefined);setResumeReview(entry);setActivityId(id)
+        setCourseId(data.lessons.find(l=>l.id===entry.lesson)?.course_id||'')
+        navigate('tools');void refresh()
+      }}
+    />}
+    <BrowserRecording marker={marker} request={request} lessons={data.lessons} owner={user.id} visible={recordingOpen} close={()=>{setRecordingOpen(!recordingOpen);void refresh()}}/>
     <MemoryModal open={memory} onClose={()=>setMemory(false)} request={request} openStudy={open}/>
     {settings&&<CalmFollowups request={request} settingsOnly onMenu={()=>setSettings(false)} onAsk={()=>{}}/>}
     <input ref={fileInput} type="file" hidden multiple onChange={async e=>{const files=Array.from(e.target.files||[]);e.target.value='';for(const file of files)await upload(file)}}/>

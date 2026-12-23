@@ -74,6 +74,13 @@ internal class Classes(val context: Context) {
         return if (identity == key) values else emptyList()
     }
 
+    fun deferPages(recordingId: String): Boolean {
+        val key = identity.takeIf { it.isNotBlank() } ?: return false
+        val changed = RecordingStore(directory(key)).deferPages(recordingId)
+        if (changed && key == identity) jobs()
+        return changed
+    }
+
     fun associateRecording(recordingId: String, lessonId: String): Boolean {
         val changed = synchronized(Classes::class.java) {
             val key = identity
@@ -456,12 +463,13 @@ internal class ClassSync(val c: Classes) {
                 digest.update(buffer, 0, n)
             }
         }
-        val marksJson = JSONArray().apply { row.marksMs.forEach { put(it) } }
+        val marksJson = JSONArray().apply { row.offsets.forEach { put(it) } }
         val meta = JSONObject()
             .put("lesson_id", row.lessonId)
             .put("size", size)
             .put("sha256", digest.digest().joinToString("") { "%02x".format(it) })
             .put("marks_ms", marksJson)
+            .put("marks", if (row.pagesPending) JSONArray() else row.pageMarks.payload())
         val initial = call(path, meta.toString().toRequestBody("application/json".toMediaType()))
         var offset = JSONObject(initial).getLong("received")
         check(offset in 0..size)

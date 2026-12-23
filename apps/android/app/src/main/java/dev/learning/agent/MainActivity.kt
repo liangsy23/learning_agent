@@ -1259,6 +1259,9 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     internal suspend fun associateRecording(id: String, lessonId: String) =
         withContext(Dispatchers.IO) { classes.associateRecording(id, lessonId) }
 
+    internal suspend fun deferRecordingPages(id: String) =
+        withContext(Dispatchers.IO) { classes.deferPages(id) }
+
     internal fun retryRecordings() = classes.jobs()
 
     internal fun cachedLessons(): List<JSONObject> {

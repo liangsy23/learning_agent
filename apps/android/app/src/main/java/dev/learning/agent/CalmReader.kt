@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -47,6 +48,8 @@ internal fun CalmReader(
     ask: (JSONObject) -> Unit,
     open: (JSONObject) -> Unit,
     studyAsk: StudyQuestion,
+    markPage: (String, Int) -> Unit = { _, _ -> },
+    resume: (() -> Unit)? = null,
 ) {
     if (initial.has("recording_id") && !initial.has("asset_id") && !initial.has("note_id")) {
         StudentWorkspace(client, initial, back, drafts, open, studyAsk)
@@ -440,8 +443,9 @@ internal fun CalmReader(
                         )
                     }
                 }
+                if (resume != null) TextButton(onClick = resume) { Text("回到补读") }
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -454,7 +458,11 @@ internal fun CalmReader(
                                 Text("Aa $noteFontSize", fontSize = 13.sp)
                             }
                         } else if (!isImageAsset) {
-                            ClassroomPageStep(client, asset, page, canRemember)
+                            val capture by Recorder.captureState.collectAsState()
+                            if (capture.phase == CapturePhase.IDLE) {
+                                TextButton(enabled = !busy && canRemember && !scrubbing,
+                                    onClick = { markPage(asset, page) }) { Text("这步没跟上", fontSize = 13.sp) }
+                            } else ClassroomPageStep(client, asset, page, canRemember && !scrubbing)
                             TextButton(enabled = !busy && canRemember && !scrubbing, onClick = {
                                 val selectedPage = page
                                 update {

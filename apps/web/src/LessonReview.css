@@ -1,0 +1,48 @@
+.desktop-app .lesson-panel .desktop-dialog {
+  width: min(94vw, 760px);
+  max-height: 90dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.lesson-review {display: grid; gap: 16px; line-height: 1.65; overflow-wrap: anywhere}
+.lesson-review > *, .lesson-review select, .lesson-review input {min-width: 0; max-width: 100%}
+.lesson-review :is(h3,p,ul,ol) {margin: 0}
+.lesson-review summary {cursor: pointer; color: #35584c; font-weight: 600; padding: 5px 0}
+.lesson-review label {display: flex; align-items: center; gap: 10px}
+.lesson-review label select {flex: 1}
+.lesson-review :is(.lesson-sources,.lesson-claims,.lesson-sound,.lesson-input) {
+  padding: 12px 14px; border-radius: 12px; background: #f3f6f2;
+}
+.lesson-review details[open] > summary {margin-bottom: 6px}
+.lesson-review :is(.lesson-actions,.lesson-file) {display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0}
+.lesson-review .lesson-file select:nth-child(2) {flex: 2; min-width: 130px}
+.lesson-review .lesson-file input {width: 136px}
+.lesson-review .lesson-input label {white-space: nowrap; flex: none}
+.lesson-review .lesson-input input {width: 84px}
+.lesson-review .lesson-actions select {flex: 1; min-width: 140px}
+.lesson-review .lesson-claims p {padding: 8px 0}
+.lesson-review .lesson-claims span, .lesson-review audio {display: block; width: 100%}
+.lesson-review .lesson-sound audio {margin: 8px 0; height: 40px}
+.lesson-review button.lesson-utterance {display: block; text-align: left; width: 100%; padding: 5px 8px; font-size: 13px}
+.lesson-review button.lesson-utterance[aria-current=true] {background: #dceade; color: #174433}
+.lesson-review .lesson-gaps {padding-left: 1.3em; font-size: 13px; color: #83502a}
+.lesson-review .lesson-message {position: sticky; top: 0; z-index: 1; background: white; padding: 8px; border: 1px solid currentColor; border-radius: 8px}
+.lesson-review [role=alert] {color: #932a19}
+.lesson-review [role=status] {color: #295e49}
+.lesson-review .lesson-steps {padding-left: 24px}
+.lesson-review .lesson-steps li {padding: 10px 0 16px 3px; border-bottom: 1px solid #e1e6e1}
+.lesson-review .lesson-steps li::marker {color: #527869; font-weight: 700}
+.lesson-review .lesson-steps p, .lesson-review .lesson-sources p {color: #4a5955; font-size: 14px}
+.lesson-review .lesson-steps details {font-size: 13px}
+.lesson-review .lesson-excerpt {padding: 10px 12px; background: #f7f8f6; border-left: 2px solid #99b5a7}
+.lesson-review .lesson-excerpt img,.lesson-review .lesson-excerpt textarea {display: block; width: 100%; margin: 8px 0}
+.lesson-review .lesson-excerpt textarea {min-height: 70px}
+@media (max-width:680px){
+  .desktop-app .lesson-panel .desktop-overlay {padding: 8px}
+  .desktop-app .lesson-panel .desktop-dialog {width: 100%; max-height: 94dvh; padding: 14px}
+  .lesson-review .lesson-file {display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr)}
+  .lesson-review .lesson-file select:nth-child(2) {min-width: 0}
+  .lesson-review .lesson-file input {width: 100%}
+  .desktop-app .desktop-reader-toolbar:has(.lesson-tap) {overflow-x: auto}
+  .desktop-app .desktop-reader-toolbar :is(.lesson-tap,.lesson-resume){white-space: nowrap; flex-shrink: 0}
+}

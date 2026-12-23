@@ -20,7 +20,12 @@ internal data class LocalRecording(
     val message: String? = null,
     val createdAt: Long,
     val marksMs: List<Long> = emptyList(),
-)
+    val pageMarks: List<LessonTap> = emptyList(),
+    val pagesPending: Boolean = false,
+) {
+    val markCount: Int get() = marksMs.size + pageMarks.size
+    val offsets: List<Long> get() = (marksMs + pageMarks.map { it.offsetMs }).distinct().sorted()
+}
 
 internal class RecordingStore(private val directory: File) {
     companion object {
@@ -55,6 +60,10 @@ internal class RecordingStore(private val directory: File) {
             message = json.optString("message").takeIf(String::isNotEmpty),
             createdAt = json.getLong("createdAt"),
             marksMs = marks,
+            pagesPending = json.optBoolean("pagesPending"),
+            pageMarks = json.optJSONArray("marks")?.objects().orEmpty().mapNotNull { item ->
+                runCatching { LessonTap.from(item) }.getOrNull()?.takeIf { it.recording == id }
+            },
         )
     }.getOrNull()
 
@@ -72,6 +81,8 @@ internal class RecordingStore(private val directory: File) {
                 .put("message", row.message)
                 .put("createdAt", row.createdAt)
                 .put("marksMs", marksArray)
+                .put("marks", row.pageMarks.payload())
+                .put("pagesPending", row.pagesPending)
             out.write(json.toString().toByteArray(Charsets.UTF_8))
             meta.finishWrite(out)
         } catch (e: Exception) {
@@ -81,11 +92,18 @@ internal class RecordingStore(private val directory: File) {
         updated()
     }
 
-    fun addMark(id: String, offsetMs: Long): Int = synchronized(lock) {
+    fun addMark(id: String, offsetMs: Long, tap: LessonTap? = null): Int = synchronized(lock) {
         val existing = read(id) ?: return 0
-        val updatedMarks = (existing.marksMs + offsetMs.coerceAtLeast(0L)).distinct().take(64)
-        save(existing.copy(marksMs = updatedMarks))
-        updatedMarks.size
+        if (existing.markCount >= 64 ||
+            existing.state !in setOf(RecordingUploadState.UNASSIGNED, RecordingUploadState.SAVED)) return 0
+        val updated = if (tap == null) {
+            existing.copy(marksMs = (existing.marksMs + offsetMs.coerceAtLeast(0L)).distinct())
+        } else {
+            require(tap.offsetMs == offsetMs)
+            existing.copy(pageMarks = existing.pageMarks.addTap(id, tap))
+        }
+        save(updated)
+        updated.markCount
     }
 
     fun audio() = directory.listFiles { file -> file.isFile && file.extension == "wav" }
@@ -138,6 +156,14 @@ internal class RecordingStore(private val directory: File) {
             read(id)?.takeIf { it.state == RecordingUploadState.UPLOADED }?.let { rows[id] = it }
         }
         rows.values.sortedByDescending { it.createdAt }
+    }
+
+    // Only on explicit request. Preserve rejected pages locally for correction, never lose the audio.
+    fun deferPages(id: String): Boolean = synchronized(lock) {
+        val row = audio().asSequence().mapNotNull(::row).find { it.id == id } ?: return false
+        if (row.state != RecordingUploadState.FAILED || row.pageMarks.isEmpty()) return false
+        save(row.copy(state = RecordingUploadState.SAVED, pagesPending = true, message = null))
+        true
     }
 
     fun associate(id: String, lesson: String, course: String): Boolean = synchronized(lock) {

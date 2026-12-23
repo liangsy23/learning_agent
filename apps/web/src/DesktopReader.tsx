@@ -19,6 +19,8 @@ type Props={
   onLibrary:()=>void;
   onOpenAsset:(a:CourseAsset)=>void;
   onOpenNote:(n:Note)=>void;
+  onDoubt?:(asset:string, page:number)=>void;
+  onResume?:()=>void;
   request:Api;
   source:StudySource;
   userKey:string;
@@ -47,7 +49,7 @@ function stripDuplicateH1(content:string,title:string){
 
 export function DesktopReader({
   relatedAssets,relatedNotes,courseName,assistant,initialCompanion=false,
-  onCloseAssistant,onLibrary,onOpenAsset,onOpenNote,
+  onCloseAssistant,onLibrary,onOpenAsset,onOpenNote,onDoubt,onResume,
   request,source,userKey,sync,onChange,onSaved,onAsk,
 }:Props){
   const key='calm-draft:'+userKey+':'+(source.note_id==='new'?'new:'+(source.course_id||''):source.note_id||source.asset_id);
@@ -224,6 +226,9 @@ export function DesktopReader({
           <button className={editing?'desktop-primary':'desktop-outline'} disabled={busy||(!note&&source.note_id!=='new')||(editing&&!title.trim())} onClick={()=>editing?void save():setEditing(true)}>{busy?'处理中…':editing?'保存':'编辑'}</button>
         </>:<>
           {!pdf&&!image&&<><button disabled={page<=1} onClick={()=>onChange({...source,page:page-1})}>上一页</button><span className="desktop-muted">{page}{material?.pages?' / '+material.pages:''}</span><button disabled={!material||page>=material.pages} onClick={()=>onChange({...source,page:page+1})}>下一页</button></>}
+          {onResume && <button className="lesson-resume" onClick={onResume}>回到补读</button>}
+          {onDoubt && source.asset_id && !image && <button className="lesson-tap" disabled={!ready}
+            onClick={()=>onDoubt(source.asset_id!,page)}>这步没跟上</button>}
           {mark.button}
           {pdf&&<button type="button" className={companionOpen?'desktop-primary':'desktop-outline'} onClick={()=>{const next=!companionOpen;setCompanionOpen(next);if(next&&assistant)onCloseAssistant();}}>对照笔记</button>}
         </>}
