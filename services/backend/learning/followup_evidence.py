@@ -5,12 +5,12 @@ from datetime import datetime, timedelta
 from uuid import NAMESPACE_URL, uuid5
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from .advice_policy import lock_owner, settings
-from .agent_schema import conversations, messages, runs
-from .classroom_schema import courses, lessons, recordings, terms
+from .agent_schema import messages, runs
+from .classroom_schema import courses, lessons, recordings
 from .db import Asset
 from .followup_schema import attempts, practices, recommendations
 
@@ -61,20 +61,20 @@ def question_origin(db, run, question_id):
     return None, None
 
 
-def visible_grades(db, owner, stamp):
-    return (select(attempts, courses.c.name.label("course_name"), terms.c.name.label("term_name")).select_from(attempts)
-        .join(runs, runs.c.id == attempts.c.run_id).join(conversations, conversations.c.id == runs.c.conversation_id)
-        .join(courses, courses.c.id == attempts.c.course_id).join(terms, terms.c.id == courses.c.term_id)
-        .where(attempts.c.owner == owner, runs.c.owner == owner, conversations.c.owner == owner,
-               courses.c.owner == owner, terms.c.owner == owner, conversations.c.archived.is_(False),
-               attempts.c.graded_at <= stamp)
-        .order_by(attempts.c.graded_at.desc(), runs.c.created.desc(), attempts.c.run_id))
+def review_items(db, run):
+    from . import attempt_evidence as evidence
+    owner = run["owner"]
+    kinds = ("quiz", "mastery", "probe", "experiment") if evidence.enabled(db, owner) else ("mastery",)
+    return [x for x in evidence.project(db, owner, at_ms=run["created"], kinds=kinds)
+            if x["course_id"] and x["state"] != "disputed"]
 
 
-def grade_excerpt(row, zone):
-    return dict(date=datetime.fromtimestamp(row.graded_at, zone).date().isoformat(), topic=row.topic,
-        question=row.prompt[:600], answer=row.learner_answer[:500], feedback=row.feedback[:600],
-        correct=row.correct, independent=row.independent)
+def grade_excerpt(item, zone):
+    return dict(date=datetime.fromtimestamp(item["answered_at_ms"]/1000, zone).date().isoformat(),
+                topic=item.get("topic") or item["label"], question=item["question"][:900],
+                answer=item["answer"][:600], reason=item.get("reason", "")[:600],
+                feedback=item.get("feedback", "")[:700], correct=item["correct"],
+                independent=item["state"] == "independent", state=item["state"])
 
 
 def find_previous_course(db, run, query):
@@ -88,82 +88,30 @@ def find_previous_course(db, run, query):
         words = re.findall(r"(?:那道|那个|关于)([\w\-]{2,14}?)(?:这?道?题|问题|概念|怎么|当时|[，。？?])", query)
     if not named and not words:
         return None
-    sel = visible_grades(db, owner, run["created"] // 1000)
-    if named:
-        sel = sel.where(attempts.c.course_id.in_(named))
-    else:
-        sel = sel.where(or_(*(col.icontains(word, autoescape=True)
-            for word in words[:4] for col in (attempts.c.topic,attempts.c.prompt))))
-    rows = recent_per_group(db, sel, attempts.c.course_id)
     groups = {}
-    for row in rows:
-        if course_source(db, owner, row.source):
-            groups.setdefault((row.course_name, row.term_name), []).append(row)
+    for item in review_items(db, run):
+        text = " ".join((item.get("topic") or "", item["question"], item["label"])).casefold()
+        if (item["course_id"] in named if named else any(w.casefold() in text for w in words)):
+            groups.setdefault(item["course_id"], []).append(item)
     if not groups:
-        return {"mode":"no_match", "courses":[]}
+        return {"mode": "no_match", "courses": []}
     if len(groups) > 1:
-        return {"mode":"choose_course", "courses":[{"name":n, "term":t} for n,t in groups]}
-    (name, term), found = next(iter(groups.items()))
+        return {"mode": "choose_course", "courses": [
+            {"name": rows[0]["course"], "term": rows[0]["term"]} for rows in groups.values()]}
+    found = next(iter(groups.values()))
     zone = ZoneInfo(settings(db, owner).timezone)
-    return {"mode":"matched", "course":name, "term":term, "attempts":[grade_excerpt(r,zone) for r in found[:6][::-1]]}
-
-
-def recent_per_group(db, statement, partition):
-    rank = func.row_number().over(partition_by=partition, order_by=(attempts.c.graded_at.desc(), runs.c.created.desc(),attempts.c.run_id))
-    ranked = statement.order_by(None).add_columns(rank.label("sample_index")).subquery()
-    return db.execute(select(ranked).where(ranked.c.sample_index <= 12)
-        .order_by(ranked.c.sample_index, ranked.c.graded_at.desc(), ranked.c.run_id).limit(120)).mappings()
+    return {"mode": "matched", "course": found[0]["course"], "term": found[0]["term"],
+            "attempts": [grade_excerpt(r, zone) for r in found[:6][::-1]]}
 
 
 def exercise_signature(prompt):
-    """Recognise a repeated numerical setup across plain text and native TeX cards."""
-    plain = re.sub(r"\\(?:mathrm|text|mathit|mathbf)\{([^{}]+)\}", r"\1", prompt)
-    for tex, symbol in ((r"\Omega", "Ω"), (r"\mu", "µ"), ("μ", "µ"), (r"\ ", " "), (r"\,", " ")):
-        plain = plain.replace(tex, symbol)
-    quantities = re.findall(r"(?<![a-zA-Z0-9_.])([-+−]?\d+(?:\.\d+)?)\s*([a-zA-ZΩµ°%]+)", plain)
-    values = set()
-    for number, unit in quantities:
-        number = number.replace("−", "-").lstrip("+")
-        values.add((number.rstrip("0").rstrip(".") if "." in number else number, unit))
-    # A single shared value (e.g. room temperature) is too weak to identify a problem.
-    if len(values) >= 2:
-        return tuple(sorted(values))
-    return " ".join(plain.split())
+    from .learning_skills import exercise_signature as signature
+    return signature(prompt)
 
 
 def transfer_examples(db, run, source):
-    owner = run["owner"]
-    sel = visible_grades(db,owner,run["created"] // 1000)
-    if source:
-        sel = sel.where(attempts.c.course_id != source["course_id"])
-    material_key = func.coalesce(attempts.c.source["asset_id"].as_string(),attempts.c.topic)
-    rows = recent_per_group(db, sel, (attempts.c.course_id,material_key))
-    groups = {}
-    for row in rows:
-        material = row.source.get("asset_id") or row.topic
-        groups.setdefault((row.course_id, material), []).append(row)
-    zone = ZoneInfo(settings(db, owner).timezone)
-    examples = []
-    for records in groups.values():
-        # An unresolved new error or a prompted answer is not an established
-        # analogy. Preserve actual student reasoning and the original question.
-        if records[0].correct is not True or not records[0].independent:
-            continue
-        mistakes = [row for row in records if row.correct is False and course_source(db, owner, row.source)]
-        prior_errors = {exercise_signature(row.prompt) for row in mistakes}
-        distinct = {}
-        for row in records:
-            if row.correct is not True:
-                break
-            signature = exercise_signature(row.prompt)
-            if row.independent and signature not in prior_errors and signature not in distinct and course_source(db, owner, row.source):
-                distinct[signature] = row
-        if len(distinct) >= 2:
-            sample = list(distinct.values())[:3]
-            examples.append({"course":sample[0].course_name, "term":sample[0].term_name,
-                "examples":[grade_excerpt(row,zone) for row in sample],
-                "previous_mistakes":[grade_excerpt(row,zone) for row in mistakes[:2]]})
-    return {"mode":"transfer", "demonstrated":examples[:6]}
+    from .personal_teaching import transfer
+    return transfer(db, run, source)
 
 
 def course_review(db, run):
@@ -173,10 +121,20 @@ def course_review(db, run):
     text = run["text"]
     if run["capability"] != "chat":
         return None
+    from . import attempt_evidence as evidence
+    from .personal_teaching import decide, teaching_context
+    from .study_progress import restricted
+
+    owner = run["owner"]
+    if (run["payload"].get("assessment_rule") or not evidence.personal_history(db, owner)
+            or restricted(db, owner, int(time.time()))):
+        return None
     asks_for_analogy = re.search(r"类比|连起来|联系起来|打个比方|作比方|旧知识.*解释|学过的.*解释", text)
     uses_personal_example = re.search(
         r"(?:我|本人)[^。！？]{0,20}(?:做过|做对过|做会过|学过)[^。！？]{0,36}(?:举例|解释|说明|对应|讲一下)", text)
     transfer = uses_personal_example or (asks_for_analogy and re.search(r"我|以前|上学期|学过|掌握|本人", text))
+    if not transfer and (plan := decide(db, run)):
+        return dict(mode="transfer", teaching=teaching_context(plan), dependencies=plan["dependencies"])
     if not transfer and not re.search(
             r"错|题|练|掌握|卡在|卡住|没懂|没听懂|修正|复习|作答|批改|mistake|exercise|practice|understand", text, re.I):
         return None
@@ -193,17 +151,11 @@ def course_review(db, run):
     if not source:
         return find_previous_course(db,run,text)
     course_id = source["course_id"]
-    rows = db.execute(visible_grades(db, owner, run["created"] // 1000).where(attempts.c.course_id == course_id)
-        .limit(8)).mappings()
     zone = ZoneInfo(settings(db, owner).timezone)
-    evidence = []
-    for row in rows:
-        if not course_source(db, owner, row.source):
-            continue
-        evidence.append(grade_excerpt(row,zone))
+    items = [x for x in review_items(db, run) if x["course_id"] == course_id][:8]
+    records = [grade_excerpt(x, zone) for x in reversed(items)]
     return dict(course=db.scalar(select(courses.c.name).where(courses.c.id == course_id)),
-                today=datetime.fromtimestamp(run["created"] / 1000, zone).date().isoformat(),
-                attempts=evidence[::-1])
+                today=datetime.fromtimestamp(run["created"] / 1000, zone).date().isoformat(), attempts=records)
 
 
 def record_grade(db, run, products, graded_at=None):

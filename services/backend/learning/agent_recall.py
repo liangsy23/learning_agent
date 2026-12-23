@@ -63,6 +63,9 @@ def visible_records(owner):
     return select(messages).join(conversations, conversations.c.id == messages.c.conversation_id).outerjoin(
         runs, runs.c.id == messages.c.run_id).where(
         conversations.c.owner == owner, conversations.c.archived.is_(False), messages.c.role == "assistant",
+        # A reviewed explanation can be withdrawn by changing a single old answer.
+        # Keep it in the authorized projection, never in the native memory mirror.
+        messages.c.data["transfer_reviewed"].as_boolean().is_not(True),
         or_(messages.c.run_id.is_(None), runs.c.state == "completed"))
 
 

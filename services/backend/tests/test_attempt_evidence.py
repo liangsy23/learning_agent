@@ -120,12 +120,14 @@ def test_user_controls_refresh_and_pin_are_separate_from_scores(student, history
     for _ in range(2):
         item = client.patch(path, json=data).raise_for_status().json()
         assert item["pinned"] and item["state"] == "independent" and item["revision"] == 1
+    assert [r["id"] for r in client.get(root + "?pinned=true").json()["items"]] == [key]
     assert client.patch(path, json={**data, "pinned":False}).status_code == 409
     item = client.patch(path, json={"revision":1, "kind":"solution", "timing":"before"}).raise_for_status().json()
     assert item["state"] == "assisted" and item["pinned"] and item["correct"]
     assert item["answer"] == first["items"][0]["answer"]
     withdrawn = client.patch(path, json={"revision":2, "kind":"withdraw"}).raise_for_status().json()
     assert withdrawn["state"] == "withdrawn"
+    assert client.get(root + "?pinned=true").json()["items"] == []
     with sessions() as db:
         assert len(evidence_for(db, student["owner"])) == 1
     client.put(root + "/settings", json={"enabled":False}).raise_for_status()

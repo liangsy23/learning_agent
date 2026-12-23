@@ -113,10 +113,11 @@ def find_messages(key: UUID, user: Principal, db: Db, q: str = Query(min_length=
     current = owned_conversation(db, user.id, key)
     if not q.strip():
         return []
-    return [dict(row) for row in db.execute(select(messages.c.ordinal, messages.c.id, messages.c.role,
-        messages.c.text).where(messages.c.conversation_id == current.id,
-            messages.c.text.icontains(q.strip(), autoescape=True)
-        ).order_by(messages.c.ordinal.desc()).limit(50)).mappings()]
+    from .teaching_api import active
+    rows = db.execute(select(messages).where(messages.c.conversation_id == current.id,
+        messages.c.text.icontains(q.strip(), autoescape=True)).order_by(messages.c.ordinal.desc()).limit(50)).mappings()
+    return [{k: row[k] for k in ("ordinal","id","role","text")} for row in rows
+            if not row.data.get("transfer_reviewed") or active(db, owned_run(db, user.id, row.run_id))]
 
 
 @router.get("/conversations/{key}/messages/{message_id}/context")
@@ -155,7 +156,7 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
         prior = owned_run(db, user.id, body.id)
         if prior.fingerprint != fingerprint:
             raise HTTPException(409, "该提交标识已用于另一条请求")
-        return run_view(prior)
+        return run_view(prior, db)
     from .study_material import prepare
     body, material = prepare(db, user.id, key, body)
     # Pin an unambiguous file and page before interpreting pronouns or a
@@ -314,7 +315,7 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
     if rule:
         payload["assessment_rule"] = rule
     row, _ = enqueue(db, user.id, key, body.id, body.text, body.engine, body.capability, payload, fingerprint)
-    result = run_view(row)
+    result = run_view(row, db)
     db.commit()
     return result
 
@@ -340,13 +341,13 @@ def scan_preview(key: UUID, index: int, user: Principal, db: Db):
 
 @router.get("/runs")
 def list_runs(user: Principal, db: Db, limit: int = Query(default=100, ge=1, le=200)):
-    return [run_view(r) for r in db.execute(select(runs).where(runs.c.owner == user.id)
+    return [run_view(r, db) for r in db.execute(select(runs).where(runs.c.owner == user.id)
         .order_by(runs.c.created.desc()).limit(limit)).mappings()]
 
 
 @router.get("/runs/{key}")
 def get_run(key: UUID, user: Principal, db: Db):
-    return run_view(owned_run(db, user.id, key))
+    return run_view(owned_run(db, user.id, key), db)
 
 
 def enqueue_command(db, owner, key, body, kind):
@@ -411,7 +412,7 @@ async def watch_run(key: UUID, request: Request, user: Principal, db: Db, after:
                     .order_by(events.c.id).limit(200)).mappings().all()
                 from .agent_files import hidden_snapshot_ids, visible_files
                 hidden = hidden_snapshot_ids(current, owner) if any(e.data.get("files") for e in batch) else set()
-                view = run_view(row)
+                view = run_view(row, current)
                 from .study_pages import preview_keys as keys_for, reading_now
                 keys = keys_for(row)
                 if keys != preview_keys or (keys and heartbeat % 25 == 0):
@@ -427,7 +428,7 @@ async def watch_run(key: UUID, request: Request, user: Principal, db: Db, after:
                 cursor = event.id
                 if event.kind == "study_start":
                     continue
-                if row.payload.get("practice"):
+                if row.payload.get("practice") or row.payload.get("check_transfer"):
                     # Only the server's terminal projection can carry text.
                     if event.kind not in ("queued", "status", "terminal", "cancel_requested"):
                         continue
@@ -436,7 +437,7 @@ async def watch_run(key: UUID, request: Request, user: Principal, db: Db, after:
                             k: view[k] for k in ("state", "answer", "error")}}, ensure_ascii=False) + "\n"
                         continue
                     phase = event.data.get("phase")
-                    safe = {"phase": phase} if phase in ("submitting", "running", "checking_questions", "reconnecting",
+                    safe = {"phase": phase} if phase in ("submitting", "running", "checking_questions", "checking_explanation", "reconnecting",
                         "composing_quiz", "preparing_graph", "preparing_flashcards", "preparing_socratic",
                         "preparing_layers", "preparing_worked", "preparing_contrast", "preparing_review", "preparing_lab") else {}
                     yield json.dumps({"id": cursor, "event": event.kind, "data": safe}) + "\n"

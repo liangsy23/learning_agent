@@ -36,12 +36,16 @@ def owned_run(db, owner, key, lock=False):
     return row
 
 
-def run_view(row):
+def run_view(row, db=None):
     view = {k: row[k] for k in ("id", "conversation_id", "engine", "capability", "state", "created", "updated", "answer", "waiting", "error")}
     if row.get("payload", {}).get("practice"):
         view["waiting"] = None
         if row.state != "completed":
             view["answer"] = ""
+    if row.get("payload", {}).get("review_dependency") and row["state"] == "completed":
+        from .teaching_api import active, CHANGED
+        if db is None or not active(db, row):
+            view.update(answer=CHANGED, waiting=None)
     view["answer"] = clean_scroll_headline(view["answer"])
     return view
 
@@ -187,6 +191,9 @@ def conversation_view(db, owner, key, limit=None, before=None, at=None):
         if value["data"].get("products"):
             value["data"] = {**value["data"], "products": public_products(
                 [{"metadata": p} for p in value["data"]["products"]], submissions.get(value["run_id"]))}
+        if value["data"].get("transfer_reviewed"):
+            from .teaching_api import message_view
+            value["data"], value["text"] = message_view(db, owner, message.run_id, value["data"], value["text"])
         projected.append(value)
     return dict(row) | {"messages": projected,
                         "active_run": run_view(active) if active else None,
@@ -317,6 +324,16 @@ def persist(key, lease_token, kind=None, data=None, native_seq=None, *, attachme
             # Tool content belongs to the authenticated native workspace, not
             # the chat event log. The UI needs only the name and current state.
             data = {k: data[k] for k in ("name", "state") if k in data}
+        if row.payload.get("check_transfer"):
+            # Never persist native prose, tool results or follow-up questions before review.
+            values.pop("answer", None)
+            values.pop("waiting", None)
+            if kind == "status":
+                data = {"phase": (data or {}).get("phase", "running")}
+            elif kind == "tool":
+                data = {k:v for k,v in (data or {}).items() if k in ("name", "state")}
+            else:
+                kind, data = None, None
         if row.payload.get("practice"):
             if kind == "study_candidate":
                 # A late, conflicting candidate invalidates the card without
@@ -355,7 +372,20 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
         outputs = db.execute(select(events).where(events.c.run_id == key, events.c.kind.in_(("result", "product", "tool", "files"))).order_by(events.c.id)).mappings().all()
         products = public_products([{"data": event.data} for event in outputs], row.payload.get("mastery_answer"))
         data = {"engine": row.engine, "capability": row.capability}
-        if row.dispatched and row.payload.get("reference_pages") and not row.cancel_requested:
+        if row.payload.get("review_dependency") and state == "completed":
+            from . import teaching_api
+            from .advice_policy import lock_owner
+            lock_owner(db, row.owner)
+            prior = teaching_api.authorized_review(db, row)
+            if not prior:
+                state, answer, error = "failed", "", teaching_api.CHANGED
+            elif prior.get("teaching"):
+                if not answer or not teaching_api.save(db, row, prior, now_ms()):
+                    state, answer, error = "failed", "", "核对条件有变，请回到原题重新提问。"
+                else:
+                    data["teaching_ref"] = key
+        if (row.dispatched and row.payload.get("reference_pages") and not row.cancel_requested
+                and not row.payload.get("check_transfer")):
             # Keep successful local work available if the subsequent model
             # request fails. Never replay the turn, or mark it as completed.
             if state == "completed" and answer:
@@ -370,7 +400,8 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
         if (row.payload.get("material_pending") and state == "completed"
                 and answer == row.payload.get("material_clarification")):
             data["material_pending"] = row.payload["material_pending"]
-        if row.payload.get("guide_request") and state == "completed":
+        if (row.payload.get("guide_request") and state == "completed"
+                and row.payload.get("teaching_stage") != "probe"):
             from .study_execution import commit_step
             answer, fields = commit_step(db, row, answer, guided, now_ms())
             data.update(fields)

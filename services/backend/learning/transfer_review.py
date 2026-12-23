@@ -77,6 +77,9 @@ def review_transfer(origin, owner, question, material, practice, earlier, draft)
         "学生已做过哪些题只从本人已核实作答中核对。"
         "缺少个人记录时不要编造，不要替只要求提示的学生写最终答案。"
     )
+    if practice and practice.get("teaching"):
+        task += ("仅依据本题条件，禁止迁移旧考核要求或复述原答。检查是否从学生已有证据支持的共同步骤衔接到变化部分。"
+                 "若 stage 为 probe，学生将收到独立核对卡，不另出题，不写该步判据、答案或完整解法。")
     decision = audit(origin, owner, task + REVIEW_FORMAT, evidence)
     if not decision.corrections:
         return draft

@@ -37,3 +37,9 @@ Android 28 TCG 模拟器通过 2 项仪器测试。第一次跨端测试未能�
 
 - 0032 新增说明和服务端技能核对表，0033 单独保存专项判分信息和教学决策。核库后 alembic heads、upgrade head、current 通过，0033 单头。未回填旧原答。合并普通题与专项题的只读证据，毫秒统一，先按能力筛选再分页，保留理由、提示时机和不确定性。收藏原页与答题结果分开，允许更正、存疑、撤回、关闭与再开。关于你不再截取题干当弱项。周报和复练检查反馈。
 - 共享记忆仍需显式开启，仅在隔离测试进程中设置。services/backend 核库后 LEARNING_SHARED_MEMORY=true ALAN_ISOLATED_TEST_DB=1 PYTHONPATH=. python tests/run_isolated.py tests/test_attempt_evidence.py tests/productivity_regressions.py::test_p2_hiding_memory_overrides_verified_answers tests/test_mastery_followups.py tests/test_agent_recall.py tests/test_continuity.py tests/test_study_worked.py。最初 23 通过 1 失败，新判分字段混入旧资料引用，改为独立存储。扩大复跑 71 通过，退出 0。开关默认关闭时，5 个证据测试通过（ASGI 用例只在测试进程启用），下一批三组教学对照在尚未开发选步逻辑时如期失败。
+
+## P2 · 从本人证据选择起点（第二部分）
+
+- 普通提问和带学在当前课与原题明确时共用判断。按动作、所求量、表示方式、必要条件检索，再去掉相同变式。默认 150 天内连续两次不同独立变式可从变化处开始，LEARNING_INDEPENDENT_VARIANTS 可设 2–6。遇到相反证据或无历史则先核对。额外的显式旧题请求保留兼容。不同课程的原题独立授权，带学活动的 support 仍需同课。
+- 接入 Worker 模型请求、复核、消息回显与服务器判分的八类短题。模型草稿、未核对工具输出不进入可见流。复核前、提交前、旧链接和答题时复验；撤回或关闭后阻断过期证据。可更正时机、筛收藏。选错保留首次选择，只补这一项再换条件，正确则接回当前题。测试使用替身替换原生模型、独立审校与外部页面读取，无生产调用。
+- 最初带学夹具漏了 run id，随后发现三个测试共用同一外部绑定、图变了但题干未标换题，以及电阻为 10 Ω 时干扰项重复。修正后，服务端在授权开启的隔离配置 129 项通过，另外遍历 8×217 组生成输入；最终默认开关配置（需要历史的用例内显式开启）重跑 135 项通过，退出 0。目录 services/backend，核库后 ALAN_ISOLATED_TEST_DB=1 PYTHONPATH=. python tests/run_isolated.py tests/test_personal_teaching.py tests/test_attempt_evidence.py tests/test_transfer_review.py tests/test_mastery_followups.py tests/test_agent_context.py tests/test_agent_recall.py tests/test_agent_memory.py tests/test_study_guide.py tests/test_study_pages.py tests/test_personal_agent.py。下步接通两个客户端和页面实测。

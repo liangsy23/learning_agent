@@ -221,7 +221,7 @@ def project(db, owner, *, at_ms=None, skill_id=None, key=None, include_withdrawn
         if state == "withdrawn" and not include_withdrawn:
             continue
         item["state"] = state
-        item["fingerprint"] = digest(item)
+        item["fingerprint"] = digest({k:v for k,v in item.items() if k not in ("pinned", "revision")})
         records.append(item)
     return sorted(records, key=lambda x:(x["answered_at_ms"],x["id"]), reverse=True)
 

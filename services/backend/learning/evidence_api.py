@@ -36,8 +36,11 @@ def state(db, owner):
 
 
 @router.get("")
-def history(user: Principal, db: Db, offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=80)):
-    rows = evidence.evidence_for(db, user.id, include_withdrawn=True)
+def history(user: Principal, db: Db, offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=80),
+            pinned: bool = False):
+    rows = evidence.evidence_for(db, user.id, include_withdrawn=not pinned)
+    if pinned:
+        rows = [r for r in rows if r["pinned"]]
     return {**state(db, user.id), "items":rows[offset:offset+limit], "total":len(rows)}
 
 
