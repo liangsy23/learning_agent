@@ -2,6 +2,8 @@ import {useEffect, useRef, useState} from 'react';
 import ChatMarkdown from './ChatMarkdown';
 import {studyNoteTitle, type Activity, type ReflectionKind, type StudyDraft} from './desktopData';
 import type {StudySource} from './StudyWorkspace';
+import {AssistanceField} from './PersonalTeaching';
+import type {Assistance} from './evidence';
 import './PracticeCard.css';
 
 export type StudyActions = {
@@ -119,6 +121,7 @@ function useAttempt(item:Activity,changed?:StudyActions['changed']){
     if(immediate)write();
     else timer.current=window.setTimeout(write,450);
   }
+  const [assistance,setAssistance]=useState<Assistance>("unknown");
   async function submit(){
     if(sending.current||edit.current.choice===null||current.current.answer||conflict.current)return;
     window.clearTimeout(timer.current);
@@ -128,7 +131,7 @@ function useAttempt(item:Activity,changed?:StudyActions['changed']){
       await pending.current;
       if(current.current.answer||conflict.current)return;
       const id=receipt.current||(receipt.current=crypto.randomUUID());
-      const value=await studyCall(item.id,'answer',{choice:selected.choice,reason:selected.reason,
+      const value=await studyCall(item.id,'answer',{choice:selected.choice,reason:selected.reason,assistance,
         version:item.product.version||1,revision:current.current.draft?.revision||0,submission_id:id});
       apply(value,true);
     }catch(e){
@@ -192,7 +195,7 @@ function useAttempt(item:Activity,changed?:StudyActions['changed']){
       if(timer.current&&dirty.current)write();
     };
   },[item.id]);
-  return {card,draft,update,submit,write,sync,saving,remote,resolve,previous,error,reflect,failedFlag};
+  return {assistance,mark:(value:Assistance)=>{receipt.current="";setAssistance(value)},card,draft,update,submit,write,sync,saving,remote,resolve,previous,error,reflect,failedFlag};
 }
 
 export function practiceNote(item:Activity){
@@ -207,7 +210,7 @@ export function practiceNote(item:Activity){
 const reflectionText={clear:'补充说明',guess:'这次是蒙的',hint:'看过提示',disputed:'题目存疑'};
 
 export function PracticeCard({item,open,ask,save,changed,disabled,step}:{item:Activity;step?:string}&StudyActions){
-  const {card,draft,update,submit,write,sync,saving,error,remote,resolve,previous,reflect,failedFlag}=useAttempt(item,changed);
+  const {assistance,mark,card,draft,update,submit,write,sync,saving,error,remote,resolve,previous,reflect,failedFlag}=useAttempt(item,changed);
   const flag=card.reflection?.kind||'clear';
   const p=card.product, a=card.answer, choice=a?.choice??draft.choice;
   const blocked=saving||!!remote;
@@ -262,6 +265,7 @@ export function PracticeCard({item,open,ask,save,changed,disabled,step}:{item:Ac
           {save&&!card.source.unavailable&&<button type="button" onClick={()=>save(practiceNote(card),{...card.source,activity_id:card.id},studyNoteTitle(card))}>记入笔记</button>}
         </div>
       </div>:<>
+        <AssistanceField value={assistance} change={mark} disabled={blocked}/>
         {(reasonOpen||draft.reason)?<label className="practice-reason">我的思路（选填）
           <textarea aria-label="我的思路" maxLength={2000} rows={2} value={draft.reason} autoFocus={!draft.reason&&reasonOpen}
             onBlur={write} placeholder="为什么选这一项？" disabled={blocked} onChange={e=>update({reason:e.target.value})}/>

@@ -53,6 +53,17 @@ runs = sa.Table(
     sa.Column("lease", sa.String(36)),
     sa.Column("lease_until", sa.BigInteger, nullable=False),
 )
+
+
+def readable_payload():
+    """Postgres accepts escaped NUL in JSON but cannot extract *any* of its keys.
+
+    Older reader excerpts could carry this character. Sanitize only the SQL
+    projection so unrelated grants can still be checked without rewriting data.
+    """
+    return sa.cast(sa.func.replace(sa.cast(runs.c.payload, sa.Text), r"\u0000", r"\ufffd"), sa.JSON)
+
+
 ACTIVE_STATES = ("queued", "running", "recovering", "waiting_input", "cancelling")
 TERMINAL_STATES = ("completed", "failed", "cancelled", "interrupted")
 sa.Index("uq_agent_active_conversation", runs.c.conversation_id, unique=True,

@@ -1,0 +1,39 @@
+.work-history,.work-teaching,.work-record {min-width:0; overflow-wrap:anywhere; line-height:1.55}
+.work-teaching {display:grid; gap:.65rem; max-width:42rem; margin:.65rem 0; padding:1rem;
+  background:var(--surface,#fff); color:var(--text,#203a38); border:1px solid var(--line,#d4e0de); border-radius:14px}
+.work-heading,.work-actions,.work-help {display:flex; align-items:center; gap:.45rem; flex-wrap:wrap}
+.work-heading {justify-content:space-between}
+.work-help {font-size:.875rem; color:var(--muted,#526463)}
+.work-teaching p,.work-record p {margin:.3rem 0; white-space:pre-wrap}
+.work-history small,.work-teaching small {color:var(--muted,#526463)}
+.work-history [role=alert],.work-teaching [role=alert] {color:var(--danger,#a33827)}
+.work-teaching summary,.work-history summary {cursor:pointer; padding:.4rem 0; color:var(--accent,#23594e)}
+.work-actions {margin:.5rem 0}
+:is(.work-history,.work-teaching) button {width:fit-content; max-width:100%; min-height:36px;
+  padding:.42rem .68rem; border-radius:8px; background:var(--hover,#edf4f2); border:1px solid transparent;
+  white-space:normal; text-align:left; color:inherit; font-size:.9rem}
+:is(.work-history,.work-teaching,.work-help) :is(select,input) {
+  max-width:100%; padding:.38rem .5rem; border:1px solid var(--line,#cddbd6); border-radius:8px;
+  font:inherit; color:inherit; background:var(--surface,#fff)}
+.work-teaching input {width:100%; box-sizing:border-box}
+.work-teaching fieldset {margin:0; min-width:0; padding:0; border:0}
+.work-teaching img {display:block; width:min(340px,100%); margin:auto; border-radius:12px}
+.work-teaching legend {padding:0; white-space:normal}
+.work-options {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr)); gap:.45rem; margin:.55rem 0}
+.work-options button {width:100%; text-align:center; font-variant-numeric:tabular-nums}
+:is(.work-history,.work-teaching) button[aria-pressed=true],.work-teaching .work-primary {
+  background:var(--accent,#23594e); color:#fff}
+.work-past {border-top:1px solid var(--line,#d4e0de)}
+.work-record {font-size:.92rem; padding:.15rem 0}
+.work-history {margin-bottom:.65rem}
+@media (max-width:500px) {
+  .work-teaching {padding:.7rem}
+  .work-teaching .work-actions,.work-history .work-actions {gap:.4rem}
+  .work-teaching button,.work-history button {min-height:42px}
+}
+.calm-app .work-teaching .work-options button {background:var(--surface,#fff);color:var(--text,#203a38);
+  border:1px solid var(--line,#cddbd6);border-radius:10px;font-size:1rem}
+.calm-app .work-teaching .work-options button[aria-pressed=true] {border-color:var(--accent,#23594e);
+  background:color-mix(in srgb,var(--accent,#23594e) 10%,#fff);color:var(--accent,#23594e);font-weight:600}
+.calm-app .work-teaching .work-primary,.calm-app .work-history button[aria-pressed=true] {
+  border-radius:8px; background:var(--accent,#23594e); color:white}

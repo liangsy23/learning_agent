@@ -389,6 +389,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         activateSession(received)
     }
 
+    internal var historyRevision by mutableStateOf(0)
     var messages by mutableStateOf(emptyList<ChatMessage>())
         private set
 

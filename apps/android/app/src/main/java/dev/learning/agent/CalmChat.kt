@@ -223,6 +223,7 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
                     }
                 }
                 items(visibleMessages, key = ::chatItemKey) { message ->
+                    val teaching = message.data.optJSONObject("teaching")
                     val cards = message.data.optJSONArray("activities")?.objects().orEmpty().filter { studyNames.containsKey(it.optString("kind")) }
                     val quizzes = cards.filter { it.optString("kind") == "quiz" }
                     val issue = message.data.optJSONObject("study_issue")
@@ -252,6 +253,7 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
                             client.askStudy(text, hint)
                             scrollOnSend = true
                         }
+                        if (expanded && teaching != null) TeachingCard(client, teaching, openFile)
                         return@items
                     }
                     if (cards.isNotEmpty() || issue != null || retrySkill != null || resumed || materials.isNotEmpty()) {
@@ -306,6 +308,7 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
                                 scrollOnSend = true
                             }
                         }
+                        if (teaching != null) TeachingCard(client, teaching, openFile)
                         message.data.optJSONObject("study_now")?.let {
                             StudyNow(client, NextPlace.Link, openFile, link = it)
                         }

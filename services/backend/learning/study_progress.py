@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, case, func, or_, select
 
-from .agent_schema import conversations, runs
+from .agent_schema import conversations, readable_payload, runs
 from .assessment_scope import assessments
 from .classroom_schema import courses, lessons, recordings, terms
 from .db import Asset
@@ -101,7 +101,7 @@ def progress(db, owner, now, catalog, *, course=None, scope=None, graphs=None):
                                            conversations.c.owner == owner))
     visible = select(runs.c.id).select_from(origin).where(runs.c.id == a.origin_run,
         runs.c.owner == owner, runs.c.state == "completed", ~conversations.c.archived,
-        runs.c.payload["assessment_rule"].as_string().is_(None)).exists()
+        readable_payload()["assessment_rule"].as_string().is_(None)).exists()
     # Limit *before* reading individual JSON keys. With a small or recently
     # populated tenant the planner can prefer the owner-only index plus a sort.
     # Projecting the JSON on that scan made time proportional to the whole term.

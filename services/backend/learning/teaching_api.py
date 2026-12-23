@@ -86,12 +86,17 @@ def load(db, owner, key, *, lock=False):
     current = authorized_review(db, run)
     if not current or row.dependencies != current.get("dependencies") or not current.get("teaching"):
         raise HTTPException(409, CHANGED)
-    return row, current["teaching"]
+    scope = next(attempt_evidence.visible_sources(db, owner, [row.source]))
+    if not scope:
+        raise HTTPException(409, CHANGED)
+    return row, dict(current["teaching"], asset_name=scope.get("asset_name"))
 
 
 def present(row, plan, *, summary=False):
     info = dict(run_id=row.run_id, stage=row.stage, revision=row.revision, reason=plan["reason"],
                 source=row.source, skill=row.operation["label"], common=plan["common"])
+    if plan.get("asset_name"):
+        info["source"] = dict(row.source, name=plan["asset_name"])
     if summary:
         return info
     info["records"] = [dict(id=r["id"], course=r["course"], label=r["label"], state=r["state"],

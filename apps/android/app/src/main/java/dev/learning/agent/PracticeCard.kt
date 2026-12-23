@@ -50,6 +50,14 @@ internal class StudyAttempt(private val client: Client, initial: JSONObject) {
     private var dirty = false
     private var debounce: Job? = null
     private var submission: String? = null
+    var assistance by mutableStateOf("unknown")
+        private set
+    fun markHelp(value: String) {
+        if (!submitting && item.optJSONObject("answer") == null) {
+            assistance=value
+            submission=null
+        }
+    }
     private var failedReflection: String? = null
     private var disposed = false
     val evictable get() = !dirty && !submitting && !gate.isLocked
@@ -184,6 +192,7 @@ internal class StudyAttempt(private val client: Client, initial: JSONObject) {
                     if (submission == null) submission = UUID.randomUUID().toString()
                     val body = JSONObject().put("choice", choice).put("reason", draft.reason)
                         .put("revision", item.revision()).put("version", version).put("submission_id", submission)
+                        .put("assistance",assistance)
                     try {
                         receive(client.apiCall("$url/answer", "POST", body) as JSONObject, own = true)
                     } catch (e: CancellationException) { throw e }
@@ -387,6 +396,7 @@ internal fun PracticeCard(client: Client, activity: JSONObject, open: (JSONObjec
                     }
                 }
                 if (answer == null) {
+                    ReviewPicker("这次作答",state.assistance,helpOptions,!blocked,state::markHelp)
                     if (writing || draft.reason.isNotEmpty()) {
                         OutlinedTextField(value = draft.reason, onValueChange = {
                             if (it.length <= 2000) state.edit(draft.copy(reason = it), immediate = false)

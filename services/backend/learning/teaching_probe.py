@@ -14,19 +14,19 @@ def chart(r, x):
     draw = ImageDraw.Draw(image)
     draw.ellipse((93, 51, 487, 445), outline="#547071", width=2)
     draw.line((93, 248, 487, 248), fill="#a9bbb6", width=2)
-    font = ImageFont.load_default(size=20)
+    font = ImageFont.load_default(size=24)
 
     def xy(a, b, scale=197):
         z = complex(a, b)
         g = (z - 1) / (z + 1)
         return round(290 + scale * g.real), round(248 - scale * g.imag)
 
-    for value in sorted({r, r+1.3, .25 if r >= .65 else 1.4}):
+    for value in sorted({r, r+1.3, .15 if r >= .65 else 4.5}):
         draw.line([xy(value, j/8) for j in range(-800, 801)], fill="#468680", width=2)
         u, v = xy(value, 0)
         draw.text((u, v+14), f"{value:g}", font=font, anchor="mm", fill="#1e5049",
                   stroke_width=2, stroke_fill="white")
-    for value in sorted({abs(x), abs(x)+1.2, .25 if abs(x) > .6 else 1.25}):
+    for value in sorted({abs(x), abs(x)+1.2, .2 if abs(x) > .6 else 4.5}):
         for sign in (-1, 1):
             b = sign * value
             draw.line([xy(j/32, b) for j in range(1601)], fill="#9ea5c6", width=2)

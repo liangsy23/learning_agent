@@ -154,6 +154,8 @@ def test_original_reason_in_worker_request_and_late_revocation(student, history_
     url = "/api/agent/teaching/" + key
     result = client.get(url).raise_for_status().json()
     assert result["stage"] == "skip" and len(result["records"]) == 2
+    assert result["source"]["name"].endswith(".pdf")
+    assert client.get("/api/assistant/evidence/"+result["records"][0]["id"]).json()["source"]["name"].endswith(".pdf")
     assert client.get("/api/agent/conversations/"+cid).json()["messages"][-1]["data"]["teaching"]["run_id"] == key
     client.patch("/api/assistant/evidence/quiz:"+s["activities"][0],
                  json={"revision":0,"kind":"hint"}).raise_for_status()
@@ -191,6 +193,14 @@ def test_diagnostic_remediates_one_step_and_resumes_after_fresh_item(student, hi
             assert result["source"]["asset_id"] == s["files"]["target"] and not result.get("probe")
         view = result
     assert client.get(url).json()["stage"] == "resume"
+    with sessions.begin() as db:
+        raw = db.scalar(select(runs.c.payload).where(runs.c.id == key))
+        old = {**raw, "source_info":{"excerpt":"旧文档中\x00含控制字符"}}
+        db.execute(update(runs).where(runs.c.id == key).values(payload=old))
+        from learning.attempt_evidence import evidence_for
+        assert len([r for r in evidence_for(db,s["owner"]) if r["kind"]=="probe"]) == 2
+        # The legacy JSON still contains the original character after reading.
+        assert db.scalar(select(runs.c.payload).where(runs.c.id == key)) == old
     with sessions.begin() as db:
         db.execute(update(conversations).where(conversations.c.id == cid).values(archived=True))
     assert client.get(url).status_code == 404
@@ -244,3 +254,12 @@ def test_generated_probes_have_unique_choices_and_no_public_solution():
             if i == 0:
                 shown = public(candidate)
                 assert shown["prompt"] and set(shown) <= {"prompt", "options", "image"}
+
+
+def test_deeptutor_control_bytes_fall_back_to_same_immutable_page(student, monkeypatch):
+    from learning import workspace
+    monkeypatch.setattr(workspace, "unit_text", lambda *args: "M\x00乱码")
+    with sessions() as db:
+        page = workspace.checked_unit_text(db, {"asset_id":student["files"]["target"]}, 1)
+        assert "阻抗匹配" in page and "\x00" not in page
+        assert workspace.checked_unit_text(db, {"asset_id":student["files"]["target"]}, 2) == ""

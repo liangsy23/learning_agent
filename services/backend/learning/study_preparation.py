@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import func, select
 
 from .advice_schema import schedule
-from .agent_schema import conversations, runs
+from .agent_schema import conversations, readable_payload, runs
 from .classroom_schema import lessons, personal_evidence, recordings
 from .db import Asset
 from .library_schema import documents, pages
@@ -126,11 +126,11 @@ def questions(db, owner, now, catalog, add):
     # Only a question with an explicit course link. Do not surface private chat text
     # on the home screen, or treat asking a question as evidence of failure.
     turns = db.execute(select(runs.c.id, func.left(runs.c.text, 500).label("question"),
-        runs.c.payload["source"].label("source"), runs.c.created).join(conversations,
+        readable_payload()["source"].label("source"), runs.c.created).join(conversations,
         conversations.c.id == runs.c.conversation_id).where(runs.c.owner == owner,
         conversations.c.owner == owner, ~conversations.c.archived, runs.c.capability == "chat",
-        runs.c.state == "completed", runs.c.payload["source"]["course_id"].as_string().is_not(None),
-        runs.c.payload["assessment_rule"].as_string().is_(None), runs.c.payload["study_action"].as_string().is_(None),
+        runs.c.state == "completed", readable_payload()["source"]["course_id"].as_string().is_not(None),
+        readable_payload()["assessment_rule"].as_string().is_(None), readable_payload()["study_action"].as_string().is_(None),
         runs.c.created.between((now - 5 * DAY) * 1000, (now - 12 * 3600) * 1000))
         .order_by(runs.c.created.desc()).limit(12)).mappings()
     for row in turns:

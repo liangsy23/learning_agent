@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { StudySource } from "./StudyWorkspace";
+import { HistoryPanel } from "./PersonalTeaching";
 import { formatPaddedClock } from "./RichContent";
 
 type DoubtItem = {
@@ -134,6 +135,9 @@ export function MemoryModal({
         {error && <p role="alert">{error}</p>}
         {status && <p role="status" className="status-ok">{status}</p>}
 
+        <HistoryPanel open={source=>{if(mayClose()){onClose();openStudy(source)}}}
+          changed={()=>{void request('assistant/memory').then(latest=>setData(prev=>prev?{...prev,
+            weak_topics:latest.weak_topics,doubts:latest.doubts}:prev)).catch(()=>setError('请重新打开刷新档案。'))}}/>
         {data && (
           <div className="memory-cards">
             <article className="memory-card">

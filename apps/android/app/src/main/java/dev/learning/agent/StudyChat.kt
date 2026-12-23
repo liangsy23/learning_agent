@@ -583,6 +583,10 @@ internal fun LearningPreferences(client: Client, close: () -> Unit, openStudy: (
             verticalArrangement=Arrangement.spacedBy(8.dp)){
             if(error.isNotEmpty())Text(error,color=MaterialTheme.colorScheme.error)
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(editing.isBlank()) EvidenceHistory(client,{close(); openStudy(it)}) {
+                client.historyRevision++
+                load()
+            }
             val profile=data
             if(profile==null&&!busy)TextButton(onClick=::load){Text("重新读取")}
             if(profile!=null){

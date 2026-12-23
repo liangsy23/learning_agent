@@ -8,6 +8,7 @@ import {CalmIcon} from "./CalmIcon";
 import ChatMarkdown from "./ChatMarkdown";
 import {StudyPages, ReadingNow} from "./StudyPages";
 import {StudyLocation} from "./PracticeCard";
+import {TeachingCard} from "./PersonalTeaching";
 import {StudySheet} from "./StudySheet";
 import {GuidedStep, GuideChoices, uploadChatFile} from './StudyGuide';
 import {ReminderReceipt} from "./ReminderReceipt";
@@ -463,6 +464,7 @@ export function Assistant(props: Props) {
               <StudyPages pages={references} run={message.run_id} {...nextActions}/>
             </details>}
             {!mine&&(message.data.guide_options||message.data.guide_retry||message.data.guide_material)&&<GuideChoices uploaded={()=>onWorkspaceMutated?.([])} data={message.data} {...nextActions}/>}
+            {!mine&&message.data.teaching&&<TeachingCard summary={message.data.teaching} {...nextActions}/>}
             {!mine&&message.data.study_now&&<StudyNow placement="link" link={message.data.study_now} {...nextActions}/>}
             {!mine&&message.data.study_week&&<StudyWeek anchor={message.data.study_week} {...nextActions}/>}
             {message.data.products?.some(p=>p.research_report)&&client.conversation&&<NativeReport conversation={client.conversation.id} message={message.id} collect={()=>void collect(message.id)}/>}

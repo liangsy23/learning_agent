@@ -6,7 +6,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from .advice_schema import preferences
-from .agent_schema import conversations, runs
+from .agent_schema import conversations, readable_payload, runs
 from .classroom_schema import courses, lessons, terms
 from .db import Asset, Binding
 from .evidence_schema import changes, checks
@@ -36,7 +36,7 @@ def visible_sources(db, owner, sources):
         courses.c.id, courses.c.name, terms.c.name.label("term")).join(
         terms, courses.c.term_id == terms.c.id).where(courses.c.owner == owner, terms.c.owner == owner))}
     keys = {s[k] for s in sources for k in ("asset_id", "attachment_id") if s.get(k)}
-    files = {f.id: f for f in db.execute(select(Asset.id, Asset.course_id, Asset.lesson_id)
+    files = {f.id: f for f in db.execute(select(Asset.id, Asset.course_id, Asset.lesson_id, Asset.name)
              .where(Asset.owner == owner, ~Asset.internal_snapshot, Asset.id.in_(keys)))} if keys else {}
     ids = {s["lesson_id"] for s in sources if s.get("lesson_id")} | {
         f.lesson_id for f in files.values() if f.lesson_id}
@@ -65,7 +65,10 @@ def visible_sources(db, owner, sources):
             yield None
         else:
             title, term = catalog.get(cid, (None, None))
-            yield dict(course_id=cid, course=title, term=term, location=name)
+            result = dict(course_id=cid, course=title, term=term, location=name)
+            if source.get("asset_id"):
+                result["asset_name"] = files[source["asset_id"]].name
+            yield result
 
 
 def location(source):
@@ -79,7 +82,7 @@ def valid_run(owner, ref, *, completed=True):
     query = select(runs.c.id).select_from(runs.join(conversations, and_(
         conversations.c.id == runs.c.conversation_id, conversations.c.owner == owner))).where(
         runs.c.owner == owner, runs.c.id == ref, ~conversations.c.archived,
-        runs.c.payload["assessment_rule"].as_string().is_(None))
+        readable_payload()["assessment_rule"].as_string().is_(None))
     if completed:
         query = query.where(runs.c.state == "completed")
     return query.exists()
@@ -212,6 +215,8 @@ def project(db, owner, *, at_ms=None, skill_id=None, key=None, include_withdrawn
     for item, origin in zip(data, visible_sources(db, owner, [i["source"] for i in data])):
         if not origin:
             continue
+        if name := origin.pop("asset_name", None):
+            item["source"]["name"] = name
         item.update(origin)
         edit = edits.get(item["id"])
         correction = latest_feedback(item.get("correction"), edit)
@@ -221,7 +226,8 @@ def project(db, owner, *, at_ms=None, skill_id=None, key=None, include_withdrawn
         if state == "withdrawn" and not include_withdrawn:
             continue
         item["state"] = state
-        item["fingerprint"] = digest({k:v for k,v in item.items() if k not in ("pinned", "revision")})
+        verified = {k:v for k,v in item.items() if k not in ("pinned", "revision")}
+        item["fingerprint"] = digest({**verified, "source":location(item["source"])})
         records.append(item)
     return sorted(records, key=lambda x:(x["answered_at_ms"],x["id"]), reverse=True)
 

@@ -32,6 +32,20 @@ class ProductivityJourneyTest {
         screen.onAllNodes(match).onLast().performSemanticsAction(SemanticsActions.OnClick)
     }
 
+    @Test fun verifyEarlierReasonAndReturnToNewCourse() {
+        val ui = login()
+        ui.chat()
+        ui.waitText("从变化处开始")
+        ui.click("为什么从这里开始")
+        ui.waitText("共同步骤")
+        tapPart("看原答 · ")
+        ui.waitText("先找等电阻圆")
+        ui.click("回到当前题目")
+        screen.waitUntil(90_000) {
+            screen.onAllNodes(hasContentDescription("课件第 1 页")).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test fun openDesktopMarkAndReturnToTextbook() {
         val ui = login()
         ui.click("学习")

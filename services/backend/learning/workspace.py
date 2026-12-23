@@ -180,6 +180,22 @@ def unit_text(row, page):
     return upstream("GET", unit_url(row) + f"/units/{page}")["text"]
 
 
+def checked_unit_text(db, row, page):
+    """The mapped material has already been authorized by owner and reader.
+
+    Some upstream readers return binary CJK glyph codes as text. Use only a
+    current index of this immutable file and physical page, or report a gap.
+    """
+    content = unit_text(row, page) or ""
+    if "\x00" not in content:
+        return content
+    from .library_index import REVISION, VISIBLE
+    from .library_schema import documents, pages
+    return db.scalar(select(pages.c.body).join(documents, documents.c.asset_id == pages.c.asset_id)
+                     .where(pages.c.asset_id == row["asset_id"], pages.c.page == page,
+                            documents.c.state.in_(VISIBLE), documents.c.revision == REVISION)) or ""
+
+
 def page_mark(asset, row, page):
     mark = ""
     if row:
@@ -213,7 +229,7 @@ def existing_mark(db, owner, key, page):
 
 def read_page(db, owner, key, page):
     asset, row = mapped_material(db, owner, key)
-    text = unit_text(row, page)
+    text = checked_unit_text(db, row, page)
     return {
         **page_mark(asset, row, page),
         "pages": row["pages"],
@@ -243,7 +259,7 @@ def classroom_step(body: ClassroomPage, user: Principal, db: Db):
     check_teaching(db, user.id, asset_for(db, user.id, body.asset_id).course_id)
 
     _, row = mapped_material(db, user.id, body.asset_id)
-    text = (unit_text(row, body.page) or "").strip()
+    text = checked_unit_text(db, row, body.page).strip()
     db.commit()
     missing = {"explanation": "", "reason": "这页缺少可核对的推导，先记下这里。"}
     if not text:
