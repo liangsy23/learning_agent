@@ -5,7 +5,7 @@ import secrets
 
 from PIL import Image, ImageDraw, ImageFont
 
-from .learning_skills import digest
+from .learning_skills import variant_key
 
 
 def chart(r, x):
@@ -91,7 +91,7 @@ def generate(skill, rng=None):
 def next_item(operation, seen):
     for _ in range(60):
         item = generate(operation["skill_id"])
-        variant = digest([operation["family"], item["prompt"], item.get("point")])
+        variant = variant_key(operation["skill_id"], operation["family"], item["prompt"], point=item.get("point"))
         if variant not in seen:
             return dict(item, variant=variant)
     return None  # Exhausted new conditions. Never certify a repeated answer.

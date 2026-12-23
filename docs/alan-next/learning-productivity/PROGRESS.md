@@ -85,3 +85,11 @@ Android 28 TCG 模拟器通过 2 项仪器测试。第一次跨端测试未能�
 - 原先同句多页只验证了已存在的引用。新测试从课堂 Worker 取一条原声，第一次只返回 1 条，接入选定教材后有 2 条，发现第三份资料把术语分成了两行。保留原页空格，按每份资料中唯一可核对的文字关联。原始分析和转写保留，选书时仅重建派生引用。旧数据用相同资料版本复核，原声在第 59 段，实际可到 13、155 和 2 页。移除再加回教材后旧引用依旧失效。两端回听面板和网页课堂整理均按编号重验。
 - 在 services/backend 核库后，按隔离回归命令跑 tests/test_lesson_{routes,actions,marks,requirements}.py tests/test_study_pages.py tests/test_attachment_material.py tests/test_classroom.py tests/test_advice.py tests/test_productivity_regressions.py，85 通过，1 警告，退出 0。Web 构建和四份脚本通过。首次扩展浏览器检查误用 button 找课堂整理，改用 tab 复跑，390 和 1340 两种宽度下从课堂整理打开原页、回听三份资料、跨书与返回均成功。Android 重新构建及仪器 APK 通过，tests/productivity_android.py --install links 用 API 28 独立模拟器通过 openMatchingBookFromRecording，143.917 秒，退出 0。
 - 站内限时考试原来没有拦住课堂 Worker。新增测试先见任务被误领取，复用同一检查覆盖后台、交互和旧引用后，考试期间保留队列，结束后按原转写续跑。课堂、证据与实验组合 88 项通过，2 警告，退出 0。下一步核对跨端的等价题判定、周报与撤回。
+
+## P4 · 重启、变式和试用统计（第三部分）
+
+- 新增已知量与目标、等价单位和普通题图点在专项复测中重复的测试，先有 3 项失败。统一变式键，优先使用明确所求量，区分坐标互换和条件换序。周报最初误计撤权或版本不一致的两条作答，按权限、课次、版本和题族重算。定向复测通过。
+- 开启共享记忆，使用隔离运行器测试证据、专项、教学、原建议、复核、带学和实验。两轮均为 221 通过、1 失败。第一次修理覆盖了无绑定的本地笔记，但原测试的用户后来已绑定阅读器。单跑原例复现后限定旧 origin 为 local，只有本地活动摘要允许计入，脱离原绑定的笔记仍不能给模型或跨课回忆使用。服务重启前在 services/backend 核库后，LEARNING_SHARED_MEMORY=true ALAN_ISOLATED_TEST_DB=1 PYTHONPATH=. python tests/run_isolated.py tests/test_continuity.py::test_note_revisions_old_terms_and_different_owner_files_never_suggest tests/test_attempt_evidence.py 为 11 通过，2 警告，退出 0。
+- 单独打开 LEARNING_EXPERIMENT_MODEL，在测试用户的真实 QwenPaw 执行 tests/productivity_runtime.py --experiment，退出 0。检查异步结果确由模型选参、预演有效、只绑定原消息、预测前未泄露答案。无规则兜底冒充模型。
+- 另外生成三名新学生，配套三套新阅读器。按 DEMO 预定顺序以 ALAN_DEMO_PORT_OFFSET=40 跑 lesson、teaching、before、experiments，重启服务，接着跑 experiments --resume 和 after。6 次退出 0，独立、受助和空白历史的同题起点不同，批注、练习、原答和反馈按重启前的结果读出。学生完成匹配判断后从先核对转为跳过，标记存疑改回核对，撤销存疑恢复跳过。
+- 离线统计最初缺少首答与打扰的分母，写入新测试后为 3 通过、1 失败。修正后 python -m pytest -q tests/test_productivity_metrics.py 共 4 项通过。按 EVALUATION.md 将 45 条合成记录导成 9 行，无参与者编号。无实际成效数据。下一步完成两种配置的全量复跑与交付手册。

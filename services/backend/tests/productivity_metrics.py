@@ -80,6 +80,11 @@ def summarize(arm, task, rows):
     unaided = [r for r in rows if r.first == "independent"]
     recovered = [r.recovered_ms for r in rows if r.recovered_ms is not None]
     locating = task == "locate"
+    answered = sum(r.first_correct is not None for r in rows)
+    first_errors = sum(r.first_correct is False for r in rows)
+    independent_correct = sum(r.first_correct for r in unaided)
+    offers = sum(r.offers for r in rows)
+    intrusive = sum(r.intrusive for r in rows)
     return {
         "arm": arm,
         "task": task,
@@ -88,20 +93,29 @@ def summarize(arm, task, rows):
         "timeout": sum(r.status == "timeout" for r in rows),
         "abandoned": sum(r.status == "abandoned" for r in rows),
         "success": len(done),
+        "success_rate": len(done) / len(rows),
+        "tool_used": sum(r.used_tool for r in rows),
         "tool_success": sum(r.used_tool for r in done),
         "correct_median_ms": middle([r.elapsed for r in done]),
         "extra_turns_median": middle([max(0, r.turns - r.minimum) for r in done]) if locating else None,
         "coverage": sum(r.covered for r in rows) / sum(r.required for r in rows) if locating else None,
         "independent_first": len(unaided),
-        "independent_correct": sum(r.first_correct for r in unaided),
-        "first_errors": sum(r.first_correct is False for r in rows),
+        "independent_correct": independent_correct,
+        "independent_accuracy": independent_correct / len(unaided) if unaided else None,
+        **{
+            "first_" + label: sum(r.first == label for r in rows)
+            for label in ("hint", "solution", "tool", "guess", "unknown")
+        },
+        "first_errors": first_errors,
+        "first_error_rate": first_errors / answered if answered else None,
         "no_answer": sum(r.first_correct is None for r in rows),
         "recovered": len(recovered) if task == "recall" else None,
         "recovery_median_ms": middle(recovered),
         "clicks": sum(r.clicks for r in rows),
         "active_revisits": sum(r.revisits for r in rows),
-        "offers": sum(r.offers for r in rows),
-        "intrusive": sum(r.intrusive for r in rows),
+        "offers": offers,
+        "intrusive": intrusive,
+        "intrusive_rate": intrusive / offers if offers else None,
     }
 
 

@@ -30,7 +30,7 @@ def access(db, owner):
     return enabled(db, owner) and not restricted(db, owner, int(time.time()))
 
 
-def visible_sources(db, owner, sources):
+def visible_sources(db, owner, sources, *, activity_summary=False):
     """Batch re-resolve ownership, assignment, cancellation and immutable file revisions."""
     catalog = {r.id: (r.name, r.term) for r in db.execute(select(
         courses.c.id, courses.c.name, terms.c.name.label("term")).join(
@@ -43,8 +43,15 @@ def visible_sources(db, owner, sources):
     live = {r.id: r.course_id for r in db.execute(select(lessons.c.id, lessons.c.course_id).where(
         lessons.c.owner == owner, ~lessons.c.cancelled, lessons.c.id.in_(ids)))} if ids else {}
     note_ids = {s["note_id"] for s in sources if s.get("note_id")}
-    bound = set(db.scalars(select(notes.c.id).join(Binding, Binding.owner == notes.c.owner).where(
-        notes.c.id.in_(note_ids), notes.c.origin == Binding.deeptutor, notes.c.owner == owner))) if note_ids else set()
+    bound = set()
+    if note_ids:
+        # Legacy local activity counts require no remote content. Never send
+        # detached notes or answers to personal recall, even with no binding.
+        allowed = notes.c.origin == Binding.deeptutor
+        if activity_summary:
+            allowed = or_(allowed, notes.c.origin == "local")
+        bound = set(db.scalars(select(notes.c.id).outerjoin(Binding, Binding.owner == notes.c.owner).where(
+            notes.c.id.in_(note_ids), notes.c.owner == owner, allowed)))
     for source, (valid, cid, name) in zip(sources, authorized(db, owner, sources, catalog)):
         lesson = source.get("lesson_id")
         if source.get("note_id") and source["note_id"] not in bound:

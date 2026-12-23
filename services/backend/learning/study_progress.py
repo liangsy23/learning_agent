@@ -87,12 +87,17 @@ def family(row, course_id):
     # Sharing a course, page or keyword does not make two answers comparable.
     if row.graph and row.edge is not None:
         return (course_id, row.graph, row.edge)
+    if row.question and course_id:
+        from .learning_skills import describe
+        operation = describe(row.question)
+        if operation["skill_id"] != "unknown":
+            return (course_id, operation["family"])
     return (course_id, row.variant_of or row.id)
 
 
 def progress(db, owner, now, catalog, *, course=None, scope=None, graphs=None):
     """Return only small fact records. Never fetch explanations, keys or draft text."""
-    from .attempt_evidence import interpretation, latest_feedback, personal_history
+    from .attempt_evidence import interpretation, latest_feedback, personal_history, visible_sources
     from .evidence_schema import changes
     if not personal_history(db, owner):
         return dict(history=[], drafts=[], cards=[], latest=[], limited=False)
@@ -118,10 +123,12 @@ def progress(db, owner, now, catalog, *, course=None, scope=None, graphs=None):
             recent = recent.where(a.source[k].as_string() == str(scope[k]))
     a = recent.order_by(a.touched_at.desc(), a.id.desc()).limit(LIMIT + 1).subquery("recent").c
     cols = ("asset_id", "attachment_id", "note_id", "note_revision", "recording_id", "course_id",
-            "page", "segment", "changed", "unavailable")
+            "lesson_id", "file_revision", "page", "segment", "changed", "unavailable")
     query = select(a.id, a.kind, a.answered_at, a.touched_at, a.reflection, a.variant_of, a.origin_run,
         *[a.source[k].label(k) for k in cols], a.source["activity_id"].label("graph"),
         a.source["edge_index"].label("edge"), a.answer["correct"].label("correct"),
+        a.product["question"].label("question"), a.product["version"].label("version"),
+        a.answer["version"].label("answered_version"),
         a.answer["assistance"].label("assistance"), a.answer["assistance_timing"].label("timing"),
         a.answer["choice"].label("choice"), a.answer["remembered"].label("remembered"),
         case((a.kind == "flashcards", func.json_array_length(a.product["cards"]))).label("card_count"),
@@ -134,8 +141,11 @@ def progress(db, owner, now, catalog, *, course=None, scope=None, graphs=None):
     history, drafts, cards, last, pending = [], [], [], {}, {}
     edited = {row.evidence_id: row for row in db.execute(select(changes).where(changes.c.owner == owner,
         changes.c.evidence_id.in_(["quiz:" + r.id for r in rows])))} if rows else {}
-    for row, (ok, cid, origin) in zip(rows, authorized(db, owner, refs, catalog)):
-        if not ok or (course and cid != course):
+    for row, source in zip(rows, visible_sources(db, owner, refs, activity_summary=True) if refs else ()):
+        if not source:
+            continue
+        cid, origin = source["course_id"], source["location"]
+        if (cid and cid not in catalog) or (course and cid != course):
             continue
         item = dict(id=row.id, course_id=cid, touched=row.touched_at, origin=row.origin_run, location=origin)
         if row.kind == "flashcards":
@@ -144,6 +154,8 @@ def progress(db, owner, now, catalog, *, course=None, scope=None, graphs=None):
                 cards.append(dict(**item, total=row.card_count, again=remembered.count(False),
                                   left=remembered.count(None), known=remembered.count(True)))
         elif row.answered_at and row.choice is not None and type(row.correct) is bool:
+            if row.answered_version is not None and row.answered_version != (row.version or 1):
+                continue
             key = family(row, cid)
             edit = edited.get("quiz:" + row.id)
             state = interpretation(row.correct, row.assistance, row.timing, latest_feedback(row.reflection, edit))

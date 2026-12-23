@@ -37,6 +37,60 @@ def test_variants_track_goals_conditions_and_representation():
     assert describe("由 R=8 Ω、U=2 V 求电流。")["target"] != describe("同电阻 8 Ω、电压 2 V 求功率。")["target"]
 
 
+def test_equivalent_units_and_coordinate_order_cannot_create_a_second_variant():
+    from learning.learning_skills import describe
+
+    def key(question):
+        return describe(question)["variant"]
+
+    assert key("4.70 千欧姆和 100 纳法，求时间常数。") == key("电容0.1μF，R=4700Ω，计算时间常数。")
+    first = key("阻抗圆图的等电阻圆 0.6 与电抗弧 −0.8 相交，读出归一化阻抗。")
+    assert key("第9题 史密斯图电抗弧为-0.80，电阻圆为0.60，求归一化阻抗。") == first
+    assert key("圆图电阻圆 0.6 与电抗弧 +0.8，求阻抗值。") != first
+    assert key("阻抗圆图电抗弧 0.6 和电阻圆 0.8 处读出阻抗值。") != key(
+        "阻抗圆图电阻圆 0.6 和电抗弧 0.8 处读出阻抗值。")
+
+
+def test_local_activity_counts_do_not_authorize_detached_notes_for_recall(student):
+    from learning.attempt_evidence import visible_sources
+    from learning.workspace_schema import notes
+
+    owner, course = student["owner"], student["course"]
+    sources = []
+    with sessions.begin() as db:
+        for origin in ("local", "http://127.0.0.1:1", "retired"):
+            note = str(uuid4())
+            db.execute(notes.insert().values(id=note, owner=owner, source={"course_id": course},
+                                            origin=origin, document=str(uuid4())))
+            sources.append({"note_id": note, "course_id": course})
+        assert list(visible_sources(db, owner, sources)) == [None] * 3
+        summary = list(visible_sources(db, owner, sources, activity_summary=True))
+        assert summary[0]["course_id"] == course and summary[1:] == [None, None]
+        assert list(visible_sources(db, str(uuid4()), sources, activity_summary=True)) == [None] * 3
+
+
+def test_known_quantities_do_not_replace_the_requested_operation():
+    from learning.learning_skills import describe
+
+    assert describe("已知截止频率，求时间常数")["skill_id"] == "rc.tau"
+    assert describe("已知时间常数，计算截止频率")["skill_id"] == "rc.cutoff"
+    assert describe("给出RC电路时间常数，求电流。")["skill_id"] != "rc.tau"
+    assert describe("已知电缆长度和往返时差，求传播速度")["skill_id"] != "echo.distance"
+    assert describe("一阶 RL 的时间常数是多少？")["skill_id"] != "rc.tau"
+
+
+def test_backend_probe_excludes_the_same_point_seen_in_a_normal_quiz(monkeypatch):
+    from learning import teaching_probe
+    from learning.learning_skills import describe
+
+    current = describe("从史密斯圆图读归一化阻抗")
+    old = describe("从阻抗圆图读出电阻圆0.7与电抗弧-0.8处的归一化阻抗")
+    points = iter([[0.7, -0.8], [0.7, 0.8]])
+    monkeypatch.setattr(teaching_probe, "generate", lambda _: {"prompt": "圆图红点", "point": next(points)})
+    item = teaching_probe.next_item(current, {old["variant"]})
+    assert item["point"] == [0.7, 0.8]
+
+
 def test_old_answers_not_drowned_out_and_revocation(student):
     from learning.attempt_evidence import evidence_for
     owner = student["owner"]
@@ -55,6 +109,39 @@ def test_old_answers_not_drowned_out_and_revocation(student):
         assert not evidence_for(db, str(uuid4()))
         db.execute(update(Asset).where(Asset.id == student["files"]["slides"]).values(course_id=student["other"]))
         assert len(evidence_for(db, owner, skill_id="impedance.read")) == 1
+
+
+def test_week_and_practice_use_current_permissions_versions_and_exact_operation(student):
+    from learning.attempt_evidence import evidence_for, next_steps
+    from learning.study_progress import course_map, progress, weekly
+    from learning.classroom_schema import lessons
+    owner, course, lesson = student["owner"], student["course"], student["lesson"]
+    now = int(time.time())
+    with sessions.begin() as db:
+        catalog = course_map(db, owner, now, "Asia/Shanghai")
+        base = db.execute(select(activities).where(activities.c.id == student["activities"][0])).mappings().one()
+
+        def quiz(age, prompt, right, *, asset="slides", changed=False, old=False):
+            source = {"course_id":course, "asset_id":student["files"][asset], "lesson_id":lesson, "page":1}
+            source["file_revision"] = str(uuid4()) if changed else source["asset_id"]
+            stamp = (now - age) * 1000
+            db.execute(activities.insert().values(id=str(uuid4()), owner=owner, kind="quiz", source=source,
+                product={**base.product, "question":prompt, "version":2},
+                answer=dict(choice=int(not right), correct=right, assistance="none", version=1 if old else 2),
+                created=stamp-1000, touched_at=stamp, answered_at=stamp))
+
+        quiz(4200, "归一化阻抗圆图的电阻圆1与电抗弧0.2，读出阻抗。", False)
+        quiz(3900, "推导史密斯圆图的等电阻圆。", False)
+        quiz(3200, "归一化阻抗圆图的电阻圆1.5与电抗弧0.3，读出阻抗。", True, asset="supplement")
+        quiz(2200, "计算截止频率。", False, changed=True)
+        quiz(1900, "计算截止频率。", False, old=True)
+        facts = progress(db, owner, now, catalog)
+        assert len(facts["history"]) == 3 and len(facts["latest"]) == 2
+        assert "有 1 组题" in weekly(facts, now, catalog)
+        assert next_steps(evidence_for(db, owner)) == ["推导圆图关系"]
+        db.execute(lessons.update().where(lessons.c.id == lesson).values(cancelled=True))
+        assert progress(db, owner, now, catalog)["history"] == []
+        assert not [r for r in evidence_for(db, owner) if r["source"].get("lesson_id") == lesson]
 
 
 def test_missing_assistance_and_corrections_never_modify_student_words(student):

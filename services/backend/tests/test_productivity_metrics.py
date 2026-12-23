@@ -77,3 +77,23 @@ def test_rejects_sensitive_fields_duplicates_and_inconsistent_counts():
             export(group)
         assert "unwanted detail" not in str(error.value)
     assert not export([line])
+
+
+def test_rates_keep_abandonment_tool_use_and_exposure_denominators_separate():
+    rows = [
+        trial(
+            "transfer", used_tool=False, first="none", first_correct=None, status="abandoned", correct=False
+        ),
+        trial("transfer", used_tool=True, first="tool", first_correct=False, offers=2, intrusive=1),
+        trial("transfer", first="hint", first_correct=True),
+        trial("transfer", first="independent", first_correct=True),
+        trial("transfer", first="independent", first_correct=False, correct=False),
+    ]
+    (result,) = export(rows)
+    assert result["success_rate"] == 3 / 5
+    assert result["tool_success"] == 1 and result["tool_used"] == 1
+    assert result["first_hint"] == 1 and result["first_tool"] == 1
+    assert result["independent_accuracy"] == 1 / 2
+    assert result["first_error_rate"] == 2 / 4 and result["intrusive_rate"] == 1 / 2
+    (no_basis,) = export([trial("transfer", first="none", first_correct=None) for _ in range(5)])
+    assert all(no_basis[k] is None for k in ("independent_accuracy", "first_error_rate", "intrusive_rate"))

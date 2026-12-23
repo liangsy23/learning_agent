@@ -19,25 +19,31 @@ def plain(value):
     text = unicodedata.normalize("NFKC", str(value or "")).replace("−", "-")
     text = re.sub(r"\\(?:mathrm|text|mathit|mathbf|operatorname)\{([^{}]*)\}", r"\1", text)
     for symbol, literal in ((r"\Omega", "Ω"), (r"\mu", "μ"), (r"\,", ""), (r"\ ", ""),
-                            ("欧姆", "Ω"), ("千欧", "kΩ"), ("纳法", "nF"), ("微秒", "μs"),
+                            ("千欧姆", "kΩ"), ("欧姆", "Ω"), ("千欧", "kΩ"), ("纳法", "nF"),
+                            ("微法", "μF"), ("微秒", "μs"),
                             ("标准化阻抗", "归一化阻抗"), ("史密斯图", "阻抗圆图")):
         text = text.replace(symbol, literal)
     return re.sub(r"\s+", "", text)
 
 
-def number(n):
+PREFIX = {"M": 6, "k": 3, "m": -3, "μ": -6, "n": -9, "p": -12}
+VALUE = r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)"
+QUANTITY = re.compile(rf"(?<![\d.])({VALUE})([kMmnμp]?)(Ω|Hz|[FVAWHs]|m|%|°)")
+
+
+def number(n, scale=0):
     try:
-        return str(Decimal(n).normalize())
+        return str(Decimal(str(n)).scaleb(scale).normalize())
     except InvalidOperation:
-        return n
+        return str(n)
 
 
 def quantities(prompt):
-    """Preserve values, units and assigned roles while ignoring presentation order."""
+    """Sort physical quantities after converting equivalent SI prefixes."""
     text = plain(prompt)
     text = re.sub(r"第\d+[题页]|[（(]\d+[)）]|[A-Za-z]_?\d+(?==)", "", text)
-    pairs = re.findall(r"(?<![\d.])([+-]?\d+(?:\.\d+)?)((?:[kMmunpμ]?)(?:Ω|[FVAWHs]|Hz|m|%|°))", text)
-    return tuple(sorted({(number(n), unit) for n, unit in pairs}))
+    return tuple(sorted({(number(n, PREFIX.get(prefix, 0)), unit)
+                         for n, prefix, unit in QUANTITY.findall(text)}))
 
 
 def exercise_signature(prompt):
@@ -55,6 +61,21 @@ def identify(prompt, context=""):
     if not s:
         return ("unknown", "unknown", "unknown", [], "待核对的步骤")
     has = lambda pattern: re.search(pattern, s, re.I) is not None
+    # A given quantity is not the task. Prefer a named goal to facts in the stem.
+    goals = re.findall(r"(?:计算|求解?|确定|算出|推算)(?:其|该电路的?|电路的?)?"
+                       r"(时间常数|时常数|截止频率|转折频率|电流|功率|传播速度|波速|往返时差)", s)
+    goal = goals[-1] if goals else ""
+    if goal in ("传播速度", "波速", "往返时差") and has(r"定位|往返|回波|测距|双程|反射点"):
+        time = goal == "往返时差"
+        return ("echo.time" if time else "echo.velocity", "delay" if time else "velocity",
+                "time_trace", ["round_trip"], "求" + goal)
+    if goal in ("电流", "功率"):
+        # A transient or non-ohmic task cannot be skipped using a DC resistor check.
+        if has(r"时间常数|时常数|非欧姆|交流|瞬态|暂态|二极管"):
+            return "unknown", goal, "unknown", [], "求" + goal
+        if goal == "电流":
+            return "circuit.current", "current", "algebra", ["ohmic"], "求电流"
+        return "circuit.power", "power", "algebra", ["ohmic"], "求功率"
     chart = has(r"圆图|smith(?:chart)?|电阻圆|电抗弧|圆弧|阻抗图|史密斯")
     if chart and has(r"推导|证明|推演|derive"):
         return "chart.derive", "circle_equation", "algebra", ["normalized"], "推导圆图关系"
@@ -85,9 +106,11 @@ def identify(prompt, context=""):
         return "impedance.read", "normalized_impedance", "chart", ["normalized"], "从圆图读归一化阻抗"
     if has("归一化阻抗"):
         return "impedance.normalize", "normalized_impedance", "complex", ["reference_impedance"], "归一化阻抗"
-    if has("截止频率|转折频率"):
+    if goal not in ("时间常数", "时常数") and has("截止频率|转折频率"):
         return "rc.cutoff", "frequency", "algebra", ["first_order"], "求截止频率"
     if has(r"时间常数|时常数|τ") or (has(r"电阻|Ω") and has(r"电容|[nμp]F") and has(r"换算|单位|计算")):
+        if has(r"电感|RL|LR"):
+            return "rl.tau", "time_constant", "algebra", ["inductive"], "求电感电路时间常数"
         if has(r"热容|热阻|热导"):
             return "thermal.tau", "thermal_time", "algebra", ["lumped"], "求热时间常数"
         return "rc.tau", "time_constant", "algebra", ["rc"], "求电路时间常数"
@@ -105,19 +128,32 @@ def identify(prompt, context=""):
     return "unknown", target or "unknown", "unknown", [], label
 
 
+def variant_key(skill, family, prompt, *, point=None):
+    """Share a condition key between ordinary questions and blind entry checks."""
+    text = re.sub(r"第\d+[题页]", "", plain(prompt))
+    values = quantities(text)
+    if skill in ("impedance.read", "admittance.read"):
+        if point is None:
+            r = re.search(rf"(?:电阻圆|电导圆|实部|[rRgG])[为是=:]*({VALUE})", text)
+            x = re.search(rf"(?:电抗弧|电纳弧|虚部|[xXbB])[为是=:]*({VALUE})", text)
+            if r and x:
+                point = [r[1], x[1]]
+        # Do not let word order define a second success. If axes are unlabeled
+        # only an actual change in the numbers can count as a different case.
+        if point is not None:
+            signature = ("point", *(number(n) for n in point))
+        else:
+            coords = re.findall(VALUE, text)
+            signature = sorted(number(n) for n in coords) if len(coords) >= 2 else ("unverified_point",)
+    elif len(values) >= 2:
+        signature = values
+    else:
+        signature = text
+    return digest([family, signature])
+
+
 def describe(prompt, context="", *, operation=None):
     skill, target, representation, conditions, label = operation or identify(prompt, context)
     family = digest([skill, target, representation, sorted(conditions)])
-    text = plain(prompt)
-    # A numerical exercise remains the same if its options were shuffled or
-    # duplicate quantities are rephrased. Keep the requested quantity in the key.
-    values = quantities(text)
-    if len(values) >= 2:
-        signature = values
-    elif skill in ("impedance.read", "admittance.read"):
-        coords = re.findall(r"[+-]?\d+(?:\.\d+)?", re.sub(r"第\d+[题页]", "", text))
-        signature = [number(n) for n in coords] if len(coords) >= 2 else text
-    else:
-        signature = text
     return dict(skill_id=skill, target=target, representation=representation, conditions=list(conditions),
-                label=label, family=family, variant=digest([family, signature]))
+                label=label, family=family, variant=variant_key(skill, family, prompt))

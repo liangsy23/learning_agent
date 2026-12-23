@@ -101,13 +101,44 @@ def practice(api, s):
     )
 
 
+def experiment(api, s):
+    from learning import experiment_catalog, experiment_worker
+    from learning.experiment_schema import opportunities
+
+    if os.getenv("LEARNING_EXPERIMENT_MODEL", "").lower() != "true":
+        raise RuntimeError("Enable the optional experiment model for this test process")
+    api.put("advice/settings", json={"quiet_from": 0, "quiet_to": 0}).raise_for_status()
+    _, reply = turn(api, s, "这道题已经做完，我想自己验证串联电抗是不是就能匹配。")
+    pending = reply["data"]["opportunity"]
+    assert pending["state"] == "pending" and pending["message_id"] == reply["id"]
+    key = pending["opportunity_id"]
+    assert experiment_worker.run_once(key)
+    with sessions() as db:
+        item = (
+            db.execute(
+                select(opportunities).where(opportunities.c.owner == s["owner"], opportunities.c.id == key)
+            )
+            .mappings()
+            .one()
+        )
+    assert item.state == "offered" and item.template == "impedance"
+    assert item.plan["origin"] == "model", "Rule fallback does not verify the model"
+    assert experiment_catalog.preflight(item.template, item.plan["parameters"])
+    view = api.get("agent/opportunities/" + key).raise_for_status().json()
+    assert view["state"] == "offered" and view["focus"] == item.plan["focus"]
+    assert not set(view) & {"parameters", "trial", "evaluation", "observation"}
+    print("PASS native asynchronous experiment, model-selected validated parameters, prediction hidden")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--subject-file", type=Path, required=True)
     parser.add_argument("--agent-port", type=int, default=15506)
     parser.add_argument("--reader-port", type=int, default=15507)
-    parser.add_argument("--teaching", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--teaching", action="store_true")
+    mode.add_argument("--experiment", action="store_true")
     args = parser.parse_args()
     require_lab()
     if not __debug__ or os.getenv("ALAN_LIVE_SYNTHETIC") != "1":
@@ -126,7 +157,9 @@ def main():
     else:
         s = create_student(args.data, owner, agent, tutor)
     with logged_in(args.data, s) as api:
-        if args.teaching:
+        if args.experiment:
+            experiment(api, s)
+        elif args.teaching:
             _, msg = turn(api, s)
             view = api.get("agent/teaching/" + msg["run_id"]).raise_for_status().json()
             assert view["stage"] == "skip" and len(view["records"]) == 2 and "opportunity" not in msg["data"]
