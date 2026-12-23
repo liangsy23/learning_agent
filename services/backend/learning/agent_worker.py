@@ -803,6 +803,8 @@ async def main():
     indexing = asyncio.create_task(knowledge_worker())
     from .library_index import worker as library_worker
     text_indexing = asyncio.create_task(library_worker())
+    from .experiment_worker import worker as opportunity_worker
+    opportunities = asyncio.create_task(opportunity_worker())
     try:
         while True:
             active = {t for t in active if not t.done()}
@@ -813,6 +815,9 @@ async def main():
                     continue
             await asyncio.sleep(.3)
     finally:
+        opportunities.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await opportunities
         text_indexing.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await text_indexing

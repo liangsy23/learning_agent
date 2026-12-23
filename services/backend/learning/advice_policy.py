@@ -75,6 +75,13 @@ def invalidate(db, lesson_id):
     )
 
 
+def recent_opportunities(db, owner, since):
+    # Inline offers and scheduled advice share the student's budget.
+    from .experiment_schema import opportunities
+    return [stamp // 1000 for stamp in db.scalars(select(opportunities.c.offered_at).where(
+        opportunities.c.owner == owner, opportunities.c.offered_at >= since * 1000))]
+
+
 def delivery_time(db, owner, p, now):
     zone = ZoneInfo(p.timezone)
     midnight = datetime.fromtimestamp(now, zone).replace(
@@ -88,5 +95,6 @@ def delivery_time(db, owner, p, now):
             deliveries.c.published >= int(midnight.timestamp()),
         )
     )
+    count += len(recent_opportunities(db, owner, int(midnight.timestamp())))
     next_day = int((midnight + timedelta(days=1)).timestamp())
     return quiet_until(p, next_day if count >= p.daily_limit else now)

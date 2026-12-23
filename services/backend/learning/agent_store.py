@@ -195,6 +195,8 @@ def conversation_view(db, owner, key, limit=None, before=None, at=None):
             from .teaching_api import message_view
             value["data"], value["text"] = message_view(db, owner, message.run_id, value["data"], value["text"])
         projected.append(value)
+    from .experiment_api import add_to_messages
+    add_to_messages(db, owner, projected)
     return dict(row) | {"messages": projected,
                         "active_run": run_view(active) if active else None,
                         "before": items[0].ordinal if older and items else None}
@@ -482,8 +484,11 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
         if receipts:
             data["receipts"] = receipts
         if answer or products or receipts:
-            append_message(db, row.conversation_id, uuid5(NAMESPACE_URL, key + ":assistant"), "assistant", answer,
+            assistant_id = append_message(db, row.conversation_id, uuid5(NAMESPACE_URL, key + ":assistant"), "assistant", answer,
                            data, run=key)
+            if state == "completed" and answer:
+                from .experiment_worker import after_reply
+                after_reply(db, row, assistant_id, data)
         # DeepTutor persists the grade before generating tutor prose. A later
         # interruption must not undo that committed learner action.
         if products and row.payload.get("mastery_answer"):

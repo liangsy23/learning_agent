@@ -54,3 +54,9 @@ Android 28 TCG 模拟器通过 2 项仪器测试。第一次跨端测试未能�
 
 - 两种模板均有适用动作、可改参数、固定条件、判据、反例、时长和版本。服务端计算复反射系数、驻波比、时间波形、光标估计与分技能反馈。看不清回波、缺波速或只有单频驻波比时不能报出定位结果。首次三阶段回归已改为 pytest 默认收集。按同一片段中的对象和动作检索，先查整页和当前题，再用经授权的相关经历消歧。模型可在限定选项中选任务描述和参数，默认关闭，服务不可用时规则可独立运行。
 - services/backend 核库后，最初因缺实验模块失败，完成目录后 22 项通过。新增选题测试发现「先出一道练习，再推荐探索」过早触发。收紧后用 python -m pytest -q tests/test_productivity_regressions.py tests/test_experiment*.py 复跑，40 项通过，退出 0。数值包括正负虚部、全反射、改变电阻、未知样例、缺测和多回波，参数与分数篡改不能通过目录校验。下一步接入异步候选、消息和真实作答。
+
+## P3 · 投递与验证（第二部分）
+
+- 新增 0034（邀请与回执），在有旧合成数据的库核对 alembic heads、upgrade head、current，单头 0034。原回答与整组作答入库时只登记候选，Agent Worker 异步领取。提前结束、主动实践、整组答对三种来源分别核对。免打扰、频率、课程静音、拒绝、未完成步骤和新任务会阻止干扰。再次展示、打开与操作都按旧引用和新权限复验，GET 不生成新题。只有主动保留才进入跟进。
+- 预测、提示、调参、换未见条件、分项判分、回访均有独立回执。首次预测不等同于独立复测。换题后锁住计算入口。实测 CSV 复用源文件检查，保留行号、空值和原顺序。评分只更新对应技能。请求重放和同时提交按相同编号得到同一回执。修改旧证据会改变下一次教学判断。
+- 先运行投递测试缺模块，接入后 10 项通过。首次三条实验链在尚未开放预测参数时失败。实现后一次命令误选了不存在的 test_study_now.py，定位到 test_continuity.py 后开启共享记忆复测 91 项通过。补充过期租约、上一组未答完与新一轮任务测试。最后在 services/backend 核库后，使用默认历史开关、ALAN_ISOLATED_TEST_DB=1 PYTHONPATH=. python tests/run_isolated.py tests/test_experiment_journey.py tests/test_experiment_delivery.py tests/test_advice.py tests/test_study_skills.py tests/test_continuity.py tests/test_experiment_catalog.py tests/test_experiment_selection.py tests/test_experiment_controls.py tests/test_productivity_regressions.py tests/test_personal_teaching.py tests/test_attempt_evidence.py tests/test_classroom.py tests/test_study_guide.py，213 项通过，退出 0。下一步完成两端实践卡。

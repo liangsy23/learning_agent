@@ -12,7 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from . import study
 from .advice_api import _stored_settings_map, _write_settings_map
-from .advice_policy import Settings, lock_owner, quiet_until
+from .advice_policy import Settings, lock_owner, quiet_until, recent_opportunities
 from .agent_schema import conversations, messages, runs
 from .auth import Db, Principal
 from .classroom_schema import courses
@@ -84,6 +84,7 @@ class Plan:
             # A suggestion can appear twice, including twice in one local day.
             # Count actual impressions, even if the user later snoozes the item.
             seen = [t for r in self.records.values() for t in (r.previous_seen, r.last_seen) if t]
+            seen.extend(recent_opportunities(db, owner, min(start, now - 3600)))
             if sum(t >= start for t in seen) >= prefs.daily_limit or (seen and max(seen) > now - 3600):
                 return
         scoped = any(self.scope.get(k) for k in ("asset_id", "recording_id", "note_id"))

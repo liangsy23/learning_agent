@@ -325,6 +325,9 @@ def submit(db, row, body):
                        reason=body.reason, submitted_at=stamp)
     db.execute(activities.update().where(activities.c.id == row.id).values(
         answer=receipt, draft=None, answered_at=stamp, touched_at=stamp))
+    if receipt["correct"] and row.origin_run:
+        from .experiment_worker import after_answer
+        after_answer(db, row)
     return live(db, owned(db, row.owner, row.id))
 
 
