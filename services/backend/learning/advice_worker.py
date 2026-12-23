@@ -120,7 +120,8 @@ def context(db, job, now):
                 .order_by(personal_evidence.c.segment)
             ).all()
             segs = r.segments or []
-            evidence = {e["segment"]: e for e in r.evidence or []}
+            from .lesson_links import by_segment
+            evidence = by_segment(db, job.owner, lesson, r)
             kinds = {i: k for i, k in marks}
             practice = {}
             attempts = db.execute(
@@ -144,7 +145,8 @@ def context(db, job, now):
                 if not 0 <= i < len(segs):
                     continue
                 seg = segs[i]
-                e = evidence.get(i, {})
+                matches = evidence.get(i, [])
+                e = matches[0] if len(matches) == 1 else {}
                 sources.append(
                     dict(
                         recording_id=r.id,
@@ -159,6 +161,8 @@ def context(db, job, now):
                         topic=e.get("topic", ""),
                         chapter=e.get("chapter", ""),
                         material_id=e.get("material_id"),
+                        links=[{k: item.get(k) for k in ("link_id", "material_id", "page", "topic")}
+                               for item in matches if item.get("link_id")],
                         taught_at=lesson.starts,
                     )
                 )

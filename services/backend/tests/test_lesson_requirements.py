@@ -1,0 +1,98 @@
+import asyncio
+import wave
+
+from learning import class_worker, speech
+from learning.lesson_requirements import extract_requirements, supports_claim
+from productivity_fixture import transcript
+
+
+def rows(*texts):
+    return [dict(text=t, speaker="teacher", start_ms=i * 2000, end_ms=i * 2000 + 1000)
+            for i, t in enumerate(texts)]
+
+
+def test_local_quote_cannot_invert_a_claim_or_promote_a_question():
+    segments = transcript()
+    items = extract_requirements(segments, "史密斯圆图")
+    assert not any(i["segment"] == 60 and i["status"] == "active" for i in items)
+    current = {i["action"]: i for i in items if i["status"] == "active"}
+    assert current["read"]["required"] and current["read"]["session"] == "期末"
+    claim = current["derive"]
+    assert not claim["required"] and claim["start_ms"] == 59000
+    assert supports_claim(segments, claim)
+    assert not supports_claim(segments, dict(claim, required=True))
+    assert not supports_claim(segments, dict(claim, quote="推导"))
+    assert any(i["status"] == "historic" and i["action"] == "derive" for i in items)
+    assert any(i["status"] == "application" for i in items)
+
+
+def test_changes_only_supersede_the_scope_and_action_they_correct():
+    items = extract_requirements(rows("往年期末考推导。今年期末不要求推导，要会计算。",
+        "本次期末也考推导。", "本次期中考推导。"), "折射率")
+    assert len([r for r in items if r["status"] == "conflict"]) == 2
+    assert any(r["status"] == "active" and r["session"] == "期中" for r in items)
+    updated = extract_requirements(rows("今年期末不要求推导，要会计算。", "更正，今年期末也考推导。"), "折射率")
+    assert {r["action"] for r in updated if r["status"] == "active"} == {"derive", "calculate"}
+    assert sum(r["status"] == "superseded" for r in updated) == 1
+
+
+def test_unknown_speaker_conditions_and_scoped_topic_change():
+    data = rows("如果有时间才要求推导。", "今年期末要会计算。", "不用推导。",
+                "衍射角：期末考推导。", "折射率：期末不考推导。")
+    data[1]["speaker"] = "student"
+    data[2].pop("speaker")
+    result = extract_requirements(data, "折射率")
+    assert not any(r["segment"] < 3 and r["status"] == "active" for r in result)
+    assert {r["topic"] for r in result if r["status"] == "active"} == {"衍射角", "折射率"}
+
+
+def test_cross_batch_absolute_indexes_and_quotes(monkeypatch):
+    data = transcript(True)
+    prompts = []
+
+    def respond(client, prompt):
+        prompts.append(prompt)
+        pos = prompt["transcript"].index("更正，今年期末圆图推导也要求。") if len(prompts) == 2 else 59
+        return {"items": [{"segment": pos, "topic": "圆图", "quote": prompt["transcript"][pos]}]}
+
+    monkeypatch.setattr(class_worker, "analyze_batch", respond)
+    items = class_worker.analyze(data, None, "史密斯圆图")
+    assert [r["segment"] for r in items] == [59, 62]
+    assert prompts[1]["context"][-1]["segment"] == 59
+    assert prompts[1]["start_segment"] == 60
+
+
+def test_sixty_second_chunks_are_not_sixty_text_segments(tmp_path, monkeypatch):
+    target = tmp_path / "synthetic.wav"
+    with wave.open(str(target), "wb") as track:
+        track.setparams((1, 2, 16000, 0, "NONE", ""))
+        track.writeframes(bytes(62 * 32000))
+    calls = []
+
+    async def recognize(pcm, key, offset):
+        calls.append(offset)
+        return [{"text": "本次期末" if not offset else "不要求证明。", "speaker": "teacher",
+                 "start_ms": 59400 if not offset else 20, "end_ms": 59900 if not offset else 400}]
+
+    monkeypatch.setattr(speech, "recognize_with_retry", recognize)
+    segments = asyncio.run(speech.transcribe(target))
+    assert calls == [0, 60000]
+    claims = extract_requirements(segments, "线性空间")
+    claim = next(r for r in claims if r["action"] == "prove")
+    assert not claim["required"] and claim["session"] == "期末" and claim["start_ms"] == 60020
+
+
+def test_late_page_and_reversed_model_claim(monkeypatch):
+    from types import SimpleNamespace
+    pages = {str(n): "例题背景。" * 150 for n in range(1, 150)}
+    pages["41"] = "背景。" * 930 + "校准参考面。"
+    monkeypatch.setattr(class_worker, "material_pages", lambda asset: pages)
+    def respond(client, prompt):
+        assert "校准参考面" in prompt["pages"]["41"]
+        common = dict(segment=0, quote="今年期末不要求证明", action="prove",
+                      page="41", page_quote="校准参考面")
+        return {"items": [dict(common, topic="反向结论", required=True),
+                          dict(common, topic="校准参考面", required=False)]}
+    monkeypatch.setattr(class_worker, "analyze_batch", respond)
+    result = class_worker.analyze(rows("今年期末不要求证明。"), SimpleNamespace(id="key"), "校准参考面")
+    assert [(e["topic"], e["page"]) for e in result] == [("校准参考面", 41)]

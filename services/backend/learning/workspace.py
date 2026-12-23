@@ -50,6 +50,7 @@ class Source(BaseModel):
     model_config = ConfigDict(extra="forbid")
     course_id: UUID | None = None
     recording_id: UUID | None = None
+    link_id: UUID | None = None
     segment: int = Field(default=0, ge=0)
     asset_id: UUID | None = None
     page: int = Field(default=1, ge=1)
@@ -238,6 +239,8 @@ class ClassroomStep(BaseModel):
 @router.post("/classroom-step")
 def classroom_step(body: ClassroomPage, user: Principal, db: Db):
     from .runtime_json import generate
+    from .lesson_marks import check_teaching
+    check_teaching(db, user.id, asset_for(db, user.id, body.asset_id).course_id)
 
     _, row = mapped_material(db, user.id, body.asset_id)
     text = (unit_text(row, body.page) or "").strip()
@@ -325,6 +328,8 @@ def tool_annotation(body: Annotation, request: Request, db: Db):
 
 def resolve(db, owner, source, *, photo_attachment=False, whole_document=False):
     info = {}
+    if source.link_id and not source.recording_id:
+        raise HTTPException(422, "请提供课堂录音")
     if source.course_id:
         course = db.execute(select(courses).where(courses.c.id == str(source.course_id), courses.c.owner == owner)).mappings().first()
         if not course:
@@ -349,6 +354,8 @@ def resolve(db, owner, source, *, photo_attachment=False, whole_document=False):
         )
         if not row or source.segment >= len(row.segments or []):
             raise HTTPException(404, "课堂片段不存在")
+        if source.course_id and str(source.course_id) != row.course_id:
+            raise HTTPException(422, "课程与录音不对应")
         segment = row.segments[source.segment]
         info = dict(
             recording_id=row.id,
@@ -359,23 +366,23 @@ def resolve(db, owner, source, *, photo_attachment=False, whole_document=False):
             start_ms=segment["start_ms"],
             quote=segment["text"][:3000],
         )
-        evidence = next(
-            (
-                e
-                for e in row.evidence or []
-                if e["segment"] == source.segment and e.get("material_id")
-            ),
-            None,
-        )
-        if evidence:
-            match = re.search(r"(\d+)$", evidence.get("chapter", ""))
-            if match and not source.asset_id:
-                info.update(asset_id=evidence["material_id"], page=int(match[1]))
-        if (
-            source.asset_id
-            and str(source.asset_id) != row.material_id
-            and (not evidence or str(source.asset_id) != evidence["material_id"])
-        ):
+        from .lesson_links import links
+        lesson = db.execute(select(lessons).where(
+            lessons.c.id == row.lesson_id, lessons.c.owner == owner)).mappings().one()
+        choices = [e for e in links(db, owner, lesson, row.id, row.evidence)
+                   if e["segment"] == source.segment and e.get("material_id")]
+        if source.link_id:
+            choices = [c for c in choices if c["link_id"] == str(source.link_id)]
+            if not choices:
+                raise HTTPException(404, "课堂引用已失效")
+            if source.asset_id and (str(source.asset_id) != choices[0]["material_id"]
+                                    or source.page != choices[0]["page"]):
+                raise HTTPException(422, "指定页与引用不对应")
+        if len(choices) == 1 and not source.asset_id:
+            link = choices[0]
+            info.update(asset_id=link["material_id"], page=link["page"], link_id=link["link_id"])
+        if source.asset_id and str(source.asset_id) != row.material_id and not any(
+                str(source.asset_id) == c["material_id"] and source.page == c["page"] for c in choices):
             raise HTTPException(422, "资料与课次不对应")
     if source.asset_id:
         info.update(asset_id=str(source.asset_id), page=source.page)

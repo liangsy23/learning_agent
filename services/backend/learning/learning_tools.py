@@ -302,9 +302,10 @@ def detail(
                     "student_question": i in marks,
                 }
             )
+        from .lesson_links import links
         evidence = [
             e
-            for e in recording.evidence or []
+            for e in links(db, owner, row, recording.id, recording.evidence)
             if offset <= e["segment"] < offset + len(chunk)
         ]
         result.append(

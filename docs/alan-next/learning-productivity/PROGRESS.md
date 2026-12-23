@@ -10,3 +10,9 @@
 - apps/web 下 Node 22.24.0，npm ci、npm run build、node scripts/test-study-ui.mjs 均退出 0，原检查报告 23 个课程名称及封面、状态等。随后 apps/android 使用 JDK 17.0.13、SDK 35 和缓存，在 ./gradlew --offline :app:compileDebugKotlin :app:testDebugUnitTest :app:assembleDebug 构建成功，原单测任务 NO-SOURCE，未计作设备或单测通过。
 - 生成器启用前要在专用测试文件根创建 .alan-test-only，使用回环主机的 alan_productivity 开头独立数据库。ALAN_PRODUCTIVITY_DEMO=1 PYTHONPATH=. python tests/productivity_fixture.py --out <仓库外新目录> 实际生成三组新账号，按登录、排课、文件与录音分块上传、真实索引和作答夹具写入。每人 7 个文件、308 个有文本的索引页、1 条录音和 2/1/0 份原答。此处音轨为静音，转写为夹具。重置使用新目录与新账号，避免清除用户数据。
 - python -m pytest -q tests/test_productivity_baseline.py 为 3 通过。额外显式执行 tests/productivity_regressions.py 为 3 项失败，原代码缺少跨批修订、统一证据与复阻抗判分器。下一步分阶段实现并纳入默认回归。
+
+## P1 · 课堂证据（第一部分）
+
+- 0031 只新增点击、资料选择、要求版本和动作回执表。空库和 P0 合成数据所在的 0030 库均升级到新单头。保留课表原有主外键、marks_ms 和个人疑点。录音上传与新元数据同事务提交。原始点击不可被重传覆盖，校正按版本，独立页标记不声称有教师原话。
+- 转写保留绝对毫秒与全局段号，批次显式附带最近前文。要求分句判定、保留提问与历史的边界，未识别说话人不直接定为老师。课堂选页改为从整份索引按本批相关度选取片段，逐个 link_id 校验。没有更改聊天附件的预算。原页关联改变后不再从课堂发出旧引用。
+- 新测试最初暴露缺失的接口、跨批上下文和第二份链接。持续使用同一个测试库会让旧的排队录音干扰旧版 work_once() 断言；改为每次核库后用仓库 tests/run_isolated.py 创建新测试 schema 和文件根。services/backend 下 ALAN_ISOLATED_TEST_DB=1 PYTHONPATH=. python tests/run_isolated.py tests/test_classroom.py tests/test_evidence.py tests/test_lesson_marks.py tests/test_lesson_requirements.py tests/test_advice.py tests/test_workspace.py tests/test_study_pages.py tests/productivity_regressions.py::test_p1_cross_batch_revision 为 57 通过，退出 0。下一步接入跨书路线、确认冲突、练习和双端读写。

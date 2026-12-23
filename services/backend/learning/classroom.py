@@ -11,12 +11,14 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import case, select, update, delete
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.dialects.postgresql import insert
 
 from .advice_policy import invalidate, lock_owner
 from .advice_schema import schedule as lessons
 from .auth import Db, Principal
 from .classroom_schema import courses, personal_evidence, recordings, terms
 from .db import Asset
+from .lesson_marks import Tap, save_tap
 from .timetable import Schedule, Slot, csv_schedules
 from .school_import import SchoolSnapshot, parse_snapshot
 
@@ -242,6 +244,7 @@ class AudioMeta(BaseModel):
     size: int = Field(gt=44, le=512 * 1024 * 1024)
     sha256: str = Field(pattern="^[0-9a-f]{64}$")
     marks_ms: list[int] = Field(default_factory=list, max_length=64)
+    marks: list[Tap] = Field(default_factory=list, max_length=64)
 
 
 def segment_for_ms(segments: list[dict], offset_ms: int) -> int | None:
@@ -284,28 +287,27 @@ def apply_millisecond_marks(db, owner: str, recording_id: str, segments, marks_m
 
 @router.put("/recordings/{key}")
 def begin(key: UUID, body: AudioMeta, user: Principal, db: Db):
-    owned(db, lessons, body.lesson_id, user.id, True)
+    lesson = owned(db, lessons, body.lesson_id, user.id, True)
     values = {
         "owner": user.id,
         "lesson_id": str(body.lesson_id),
         "size": body.size,
         "sha256": body.sha256,
     }
-    try:
-        db.execute(
-            recordings.insert().values(
-                id=str(key), received=0, status="uploading", **values
-            )
-        )
-        db.commit()
-    except IntegrityError:
-        db.rollback()
+    db.execute(insert(recordings).values(
+        id=str(key), received=0, status="uploading", **values
+    ).on_conflict_do_nothing())
     row = owned(db, recordings, key, user.id, True)
     if any(row[k] != v for k, v in values.items()):
         raise HTTPException(409, "录音元数据冲突")
-    if body.marks_ms:
-        apply_millisecond_marks(db, user.id, row.id, row.segments, body.marks_ms)
-        db.commit()
+    if lesson.cancelled and body.marks:
+        raise HTTPException(409, "已取消的课次不能新增疑点")
+    for tap in body.marks:
+        save_tap(db, user.id, lesson, tap, row)
+    offsets = dict.fromkeys([*(tap.offset_ms for tap in body.marks), *body.marks_ms])
+    if offsets:
+        apply_millisecond_marks(db, user.id, row.id, row.segments, list(offsets))
+    db.commit()
     return {"received": row.received, "status": row.status}
 
 
@@ -354,6 +356,7 @@ async def append(
 
 @router.get("/recordings")
 def summaries(user: Principal, db: Db):
+    from .lesson_links import links
     rows = [
         dict(row)
         for row in db.execute(
@@ -362,6 +365,13 @@ def summaries(user: Principal, db: Db):
     ]
     if not rows:
         return rows
+    classes = {r.id: r for r in db.execute(select(lessons).where(
+        lessons.c.owner == user.id, lessons.c.id.in_({r["lesson_id"] for r in rows})
+    )).mappings()}
+    for row in rows:
+        if row["evidence"]:
+            lesson = classes.get(row["lesson_id"])
+            row["evidence"] = list(links(db, user.id, lesson, row["id"], row["evidence"])) if lesson else []
     by_id = {r["id"]: r for r in rows}
     fields = {"pending_ms": "pending_marks_ms", "student_question": "question_segments"}
     for rec_id, kind, offset in db.execute(

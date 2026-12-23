@@ -38,6 +38,7 @@ from .agent_schedules import router as agent_schedules_router
 from .agent_knowledge import router as agent_knowledge_router
 from .auth import Db, Principal, credential, digest, hasher
 from .classroom import owned, router as classroom_router
+from .lesson_marks import router as lesson_marks_router
 from .classroom_schema import courses, lessons, terms
 from .db import Asset, Binding, Session, User
 from .learning_tools import router as tools_router
@@ -46,6 +47,7 @@ from .learning_tools import runtime_owner
 
 app = FastAPI(title="Learning Backend", version="0.7.0-dev.15")
 app.include_router(classroom_router)
+app.include_router(lesson_marks_router)
 app.include_router(catalog_router)
 app.include_router(assistant_router)
 app.include_router(agent_router)
