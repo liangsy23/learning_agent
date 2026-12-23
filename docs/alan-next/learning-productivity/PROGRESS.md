@@ -60,3 +60,9 @@ Android 28 TCG 模拟器通过 2 项仪器测试。第一次跨端测试未能�
 - 新增 0034（邀请与回执），在有旧合成数据的库核对 alembic heads、upgrade head、current，单头 0034。原回答与整组作答入库时只登记候选，Agent Worker 异步领取。提前结束、主动实践、整组答对三种来源分别核对。免打扰、频率、课程静音、拒绝、未完成步骤和新任务会阻止干扰。再次展示、打开与操作都按旧引用和新权限复验，GET 不生成新题。只有主动保留才进入跟进。
 - 预测、提示、调参、换未见条件、分项判分、回访均有独立回执。首次预测不等同于独立复测。换题后锁住计算入口。实测 CSV 复用源文件检查，保留行号、空值和原顺序。评分只更新对应技能。请求重放和同时提交按相同编号得到同一回执。修改旧证据会改变下一次教学判断。
 - 先运行投递测试缺模块，接入后 10 项通过。首次三条实验链在尚未开放预测参数时失败。实现后一次命令误选了不存在的 test_study_now.py，定位到 test_continuity.py 后开启共享记忆复测 91 项通过。补充过期租约、上一组未答完与新一轮任务测试。最后在 services/backend 核库后，使用默认历史开关、ALAN_ISOLATED_TEST_DB=1 PYTHONPATH=. python tests/run_isolated.py tests/test_experiment_journey.py tests/test_experiment_delivery.py tests/test_advice.py tests/test_study_skills.py tests/test_continuity.py tests/test_experiment_catalog.py tests/test_experiment_selection.py tests/test_experiment_controls.py tests/test_productivity_regressions.py tests/test_personal_teaching.py tests/test_attempt_evidence.py tests/test_classroom.py tests/test_study_guide.py，213 项通过，退出 0。下一步完成两端实践卡。
+
+## P3 · 两端实践卡（第三部分）
+
+- 两端对话保留原题和常用操作，邀请展示依据、保留或拒绝。复平面、补偿前后读数、波形点选、两种换题判分和跟进回访都从服务端读取。网页初测发现全局 svg 样式把波形高度压到 23 像素，修正并加入真实画布尺寸检查。干扰后的重试沿用客户端编号，回读只有一次预测和一次交卷。
+- apps/web 下 npm run build 及 node scripts/test-study-ui.mjs、test-lesson-path.mjs、test-evidence.mjs、test-experiments.mjs 均退出 0。services/backend 核库后，LEARNING_SHARED_MEMORY=true ALAN_PRODUCTIVITY_DEMO=1 PYTHONPATH=. python tests/productivity_experiments.py --data <隔离样例目录> --screenshots <临时目录> --resume。在同一实验恢复途中补测并再次读回，1340 像素下阻抗补偿、390 像素下移动断点和 CSV 空白乱序检查均通过，使用 QwenPaw 协议替身，服务端实际判分。后续用新账号从未生成邀请开始重放。
+- Android 新增单测在实现前缺类型。apps/android 按 P1 离线命令重新构建应用和仪器 APK，6 项 JVM 测试通过。API 28 模拟器通过 ProductivityJourneyTest#verifyWebExperimentAndOpenSource，77.334 秒，OK (1 test)，退出 0。在 Android 读回网页完成的两项阻抗判分，查看推荐依据，回到新课原题第 1 页。下一步进行 P4 的整链、升级和效果采集验证。

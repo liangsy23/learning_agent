@@ -46,6 +46,23 @@ class ProductivityJourneyTest {
         }
     }
 
+    @Test fun verifyWebExperimentAndOpenSource() {
+        val ui = login()
+        ui.chat()
+        ui.waitText("动手验证")
+        ui.click("回看验证结果")
+        ui.waitText("新条件判分")
+        ui.waitText("选择串联补偿方向 · 正确")
+        ui.waitText("判断阻抗是否匹配 · 正确")
+        ui.waitText("驻波比 1")
+        ui.click("为什么建议我试这个？")
+        ui.waitText("实验模板 v1")
+        ui.click("回到原题")
+        screen.waitUntil(90_000) {
+            screen.onAllNodes(hasContentDescription("课件第 1 页")).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test fun openDesktopMarkAndReturnToTextbook() {
         val ui = login()
         ui.click("学习")

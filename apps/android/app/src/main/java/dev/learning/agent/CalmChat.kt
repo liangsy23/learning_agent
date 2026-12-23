@@ -224,6 +224,7 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
                 }
                 items(visibleMessages, key = ::chatItemKey) { message ->
                     val teaching = message.data.optJSONObject("teaching")
+                    val opportunity = message.data.optJSONObject("opportunity")?.takeUnless { assessment }
                     val cards = message.data.optJSONArray("activities")?.objects().orEmpty().filter { studyNames.containsKey(it.optString("kind")) }
                     val quizzes = cards.filter { it.optString("kind") == "quiz" }
                     val issue = message.data.optJSONObject("study_issue")
@@ -236,6 +237,7 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
                             client.askStudy(text, hint)
                             scrollOnSend = true
                         }
+                        if (opportunity != null) ExperimentCard(client, opportunity, openFile)
                         return@items
                     }
                     val resumed = message.data.has("study_resumed")
@@ -254,6 +256,7 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
                             scrollOnSend = true
                         }
                         if (expanded && teaching != null) TeachingCard(client, teaching, openFile)
+                        if (expanded && opportunity != null) ExperimentCard(client, opportunity, openFile)
                         return@items
                     }
                     if (cards.isNotEmpty() || issue != null || retrySkill != null || resumed || materials.isNotEmpty()) {
@@ -298,6 +301,7 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
                                 }
                             }
                         }
+                        if (opportunity != null) ExperimentCard(client, opportunity, openFile)
                         return@items
                     }
                     CalmBubble(if (message.data.optJSONArray("products")?.objects()?.any { it.has("visualization")||it.has("research_report") } == true) "" else message.text, message.role == "user", highlighted = focused==message.id, extra = {
@@ -309,6 +313,7 @@ internal fun CalmChat(client: Client, record: () -> Unit, upload: () -> Unit, op
                             }
                         }
                         if (teaching != null) TeachingCard(client, teaching, openFile)
+                        if (opportunity != null) ExperimentCard(client, opportunity, openFile)
                         message.data.optJSONObject("study_now")?.let {
                             StudyNow(client, NextPlace.Link, openFile, link = it)
                         }

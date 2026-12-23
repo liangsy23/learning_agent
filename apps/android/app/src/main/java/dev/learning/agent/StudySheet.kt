@@ -250,7 +250,7 @@ private fun StudyPanel(title: String, dismiss: () -> Unit, content: @Composable 
 }
 
 @Composable
-private fun RawTable(table: JSONObject) {
+internal fun RawTable(table: JSONObject) {
     val labels = table.getJSONArray("labels")
     var expanded by rememberSaveable { mutableStateOf(false) }
     TextButton(onClick = { expanded = !expanded }) {

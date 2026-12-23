@@ -195,6 +195,8 @@ internal class StudyAttempt(private val client: Client, initial: JSONObject) {
                         .put("assistance",assistance)
                     try {
                         receive(client.apiCall("$url/answer", "POST", body) as JSONObject, own = true)
+                        if (item.optJSONObject("answer")?.optBoolean("correct")==true && !client.chatBusy)
+                            client.loadChat()
                     } catch (e: CancellationException) { throw e }
                     catch (e: Exception) {
                         val found = reload()

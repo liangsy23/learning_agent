@@ -8,7 +8,7 @@ import type {StudySource} from './StudyWorkspace';
 import './StudySheet.css';
 
 type LabRow={line:number;values:string[];check?:boolean};
-function LabTable({table}:{table:{labels:string[];truncated:boolean;rows:LabRow[];focus?:number[]}}){
+export function LabTable({table}:{table:{labels:string[];truncated:boolean;rows:LabRow[];focus?:number[]}}){
   const [all,setAll]=useState(false);
   const highlighted=table.focus?.length&&table.focus.length<table.rows.length;
   const rows=highlighted&&!all?table.rows.filter(r=>table.focus?.includes(r.line)):table.rows;

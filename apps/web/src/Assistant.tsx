@@ -9,6 +9,7 @@ import ChatMarkdown from "./ChatMarkdown";
 import {StudyPages, ReadingNow} from "./StudyPages";
 import {StudyLocation} from "./PracticeCard";
 import {TeachingCard} from "./PersonalTeaching";
+import {ExperimentCard} from "./ExperimentCard";
 import {StudySheet} from "./StudySheet";
 import {GuidedStep, GuideChoices, uploadChatFile} from './StudyGuide';
 import {ReminderReceipt} from "./ReminderReceipt";
@@ -433,7 +434,7 @@ export function Assistant(props: Props) {
               const panel=<StudySheet key={card.id} item={card}
                 step={quizzes.length>1?(quizzes.indexOf(card)+1)+' / '+quizzes.length:undefined}
                 open={props.openStudy} save={onSaveAnswer} ask={askFromStudy} disabled={busy||disabled||waiting}
-                changed={value=>{if(value.answer)onWorkspaceMutated?.([]);}}/>;
+                changed={value=>{if(value.answer){onWorkspaceMutated?.([]);if(value.answer.correct&&!historical)void client.reload();}}}/>;
               return together&&card.kind!=='quiz'?<details key={card.id} className="study-reveal"><summary>查看{toolNames[card.kind]} · 含解题线索</summary>{panel}</details>:panel;
             })}
             {pageResult&&(pendingGuide?<details className="study-reveal"><summary>回看查到的原文 · 含解题线索</summary>{pageResult}</details>:pageResult)}
@@ -465,6 +466,8 @@ export function Assistant(props: Props) {
             </details>}
             {!mine&&(message.data.guide_options||message.data.guide_retry||message.data.guide_material)&&<GuideChoices uploaded={()=>onWorkspaceMutated?.([])} data={message.data} {...nextActions}/>}
             {!mine&&message.data.teaching&&<TeachingCard summary={message.data.teaching} {...nextActions}/>}
+            {!mine&&!assessment&&message.data.opportunity&&<ExperimentCard key={message.data.opportunity.opportunity_id}
+              offer={message.data.opportunity} {...nextActions}/>}
             {!mine&&message.data.study_now&&<StudyNow placement="link" link={message.data.study_now} {...nextActions}/>}
             {!mine&&message.data.study_week&&<StudyWeek anchor={message.data.study_week} {...nextActions}/>}
             {message.data.products?.some(p=>p.research_report)&&client.conversation&&<NativeReport conversation={client.conversation.id} message={message.id} collect={()=>void collect(message.id)}/>}

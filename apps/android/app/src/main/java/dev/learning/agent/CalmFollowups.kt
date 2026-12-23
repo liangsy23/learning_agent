@@ -163,6 +163,7 @@ internal fun CalmFollowups(
             StudyNow(client, NextPlace.Follow, openStudy, active = !quiet && !sentence &&
                 !editing && selectedGoal == null && scheduledReview == null, compose = ask, ask = askStudy)
         }
+        item(key = "saved-practicals") { SavedExperiments(client, openStudy, openTask) }
         if (recommendations.isNotEmpty() || history.isNotEmpty()) item {
             Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (recommendations.isNotEmpty()) Text("为你推荐", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)

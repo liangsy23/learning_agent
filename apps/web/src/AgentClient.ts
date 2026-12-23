@@ -18,6 +18,7 @@ export type AgentMessage = {id:string; ordinal?:number; role:string; text:string
   study_now?:{id:string;action:string;anchor?:string};
   study_week?:string;
   teaching?:import("./evidence").Teaching;
+  opportunity?:import("./experiments").Offer;
   study_pages?:StudyPage[];
   reference_pages?:StudyPage[];
   page_fallback?:boolean;

@@ -1,3 +1,4 @@
+import {SavedExperiments} from './ExperimentCard';
 import {useEffect,useState} from 'react';
 import {type Api,jsonBody} from './CalmApp';
 import type {StudySource} from './StudyWorkspace';
@@ -42,6 +43,7 @@ export function CalmFollowups({request,onMenu,onAsk,openStudy,settingsOnly=false
    catch(e){setError((e as Error).message)}finally{setChecking(false)}
  }}><input aria-label="一句话创建任务" placeholder="例如，明晚八点提醒我复习信道容量" maxLength={1000} value={line} disabled={checking} onChange={e=>setLine(e.target.value)}/><button aria-label="查看安排" disabled={!line.trim()||checking}><CalmIcon name={checking?'more':'up'}/></button></form>
  {openStudy&&<StudyNow placement="follow" open={openStudy} compose={onAsk} active={!sentence&&!form&&!selected}/>}
+ {openStudy&&<SavedExperiments open={openStudy} onChat={id=>onAsk('',id)}/>}
  <Recommendations request={request} open={setPractice} onScheduled={() => void load()}/>
  <h2 className="calm-page-title">已安排</h2>
  <AgentTasks onOpen={id=>onAsk('',id)} revision={scheduleRevision}>
