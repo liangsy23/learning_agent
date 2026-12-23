@@ -25,11 +25,17 @@ class Appointment(BaseModel):
 
 
 def query_for(owner):
+    from .attempt_evidence import valid_run
+    from .evidence_schema import changes
+    withdrawn = select(changes.c.owner).where(changes.c.owner == owner,
+        changes.c.evidence_id == "mastery:" + attempts.c.run_id,
+        changes.c.correction["kind"].as_string().in_(["withdraw", "disputed"])).exists()
     return select(recommendations, courses.c.name.label("course"), attempts.c.topic,
         attempts.c.source, attempts.c.prompt, attempts.c.feedback, attempts.c.learner_answer).select_from(
         recommendations.join(attempts, attempts.c.run_id == recommendations.c.evidence_id)
         .join(courses, courses.c.id == attempts.c.course_id)).where(
-            recommendations.c.owner == owner, attempts.c.owner == owner, courses.c.owner == owner)
+            recommendations.c.owner == owner, attempts.c.owner == owner, courses.c.owner == owner,
+            ~withdrawn, valid_run(owner, attempts.c.run_id, completed=False))
 
 
 def retire_course_reviews(db, owner, course_id):
@@ -65,7 +71,8 @@ def owned_item(db, owner, key):
     lock_owner(db, owner)
     row = db.execute(query_for(owner).where(recommendations.c.id == str(key))
                      .with_for_update(of=recommendations)).mappings().first()
-    if not row or not course_source(db, owner, row.source):
+    from .attempt_evidence import personal_history
+    if not row or not personal_history(db, owner) or not course_source(db, owner, row.source):
         raise HTTPException(404, "这条复习推荐已不可用")
     return row
 
@@ -80,6 +87,9 @@ def view(row, history):
 
 @router.get("")
 def list_items(user: Principal, db: Db, history: bool = False):
+    from .attempt_evidence import personal_history
+    if not personal_history(db, user.id):
+        return []
     query = query_for(user.id)
     if history:
         # One row per completed exercise. A later attempt on the same recommendation

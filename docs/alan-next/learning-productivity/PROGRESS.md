@@ -28,3 +28,12 @@
 - Web 录音按已采到的 PCM 帧数取毫秒，录音与标记落 IndexedDB。课表、课堂记录和阅读器接到同一份疑点与补读。Android 用 AtomicFile 保留时间标记和带页标记，快速翻页不会用上传时的页覆盖，停止时核对录音 ID。资料移走导致上传失败时，两端可由学生先传录音与时间点，再补标。两端可选书、改页、回听、核对冲突、回原页和追加批注，出题接原练习卡。
 - apps/web 下 npm run build、node scripts/test-study-ui.mjs、node scripts/test-lesson-path.mjs 退出 0。初次浏览器测试依赖监听已缓存的音频请求，且过早断言 URL，改为等媒体元数据及 PDF 实际页码。修复窄屏页数裁切和标题换行。services/backend 核库后，ALAN_PRODUCTIVITY_DEMO=1 PYTHONPATH=. python tests/productivity_browser.py --data <隔离样例目录> --screenshots <临时目录>。1340 和 390 像素实测均通过，服务器提交后丢响应重试编号相同，59.5 秒疑点从 57 秒回听，实际打开 PDF 155，再回 PDF 89。使用合成转写与静音音轨。
 - apps/android 的 LessonTapTest 最初缺类，接入后 2 个 JVM 测试通过。补齐 horizontalScroll 导入后，./gradlew --offline --max-workers=3 :app:compileDebugKotlin :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest 退出 0。新建 API 28 独立 AVD，无 KVM，按模拟器提示用 TCG，adb reverse tcp:8010 tcp:8010 仅连接本机隔离后端。LessonMarkDeviceTest 模拟器读写首轮 1 通过，扩展后的设备测试与跨端读回仍在复测。下一步整合长期学习证据。
+
+### P1 设备复测
+
+Android 28 TCG 模拟器通过 2 项仪器测试。第一次跨端测试未能通过 adb exec-in 把测试登录文件交给 App，改为 adb shell -T、应用专属临时文件与一次性读取，未将口令放入命令行。安装两份 APK 后 adb shell am instrument 分别执行 LessonMarkDeviceTest、ProductivityJourneyTest#openDesktopMarkAndReturnToTextbook，退出 0，测试报告各 OK (1 test)。覆盖 3 个标记重新打开、失效页保留时间点、手机读到网页疑点、打开乙书 155 再回甲书 89。无实体手机测试。
+
+## P2 · 可核对的个人证据（第一部分）
+
+- 0032 新增说明和服务端技能核对表，0033 单独保存专项判分信息和教学决策。核库后 alembic heads、upgrade head、current 通过，0033 单头。未回填旧原答。合并普通题与专项题的只读证据，毫秒统一，先按能力筛选再分页，保留理由、提示时机和不确定性。收藏原页与答题结果分开，允许更正、存疑、撤回、关闭与再开。关于你不再截取题干当弱项。周报和复练检查反馈。
+- 共享记忆仍需显式开启，仅在隔离测试进程中设置。services/backend 核库后 LEARNING_SHARED_MEMORY=true ALAN_ISOLATED_TEST_DB=1 PYTHONPATH=. python tests/run_isolated.py tests/test_attempt_evidence.py tests/productivity_regressions.py::test_p2_hiding_memory_overrides_verified_answers tests/test_mastery_followups.py tests/test_agent_recall.py tests/test_continuity.py tests/test_study_worked.py。最初 23 通过 1 失败，新判分字段混入旧资料引用，改为独立存储。扩大复跑 71 通过，退出 0。开关默认关闭时，5 个证据测试通过（ASGI 用例只在测试进程启用），下一批三组教学对照在尚未开发选步逻辑时如期失败。

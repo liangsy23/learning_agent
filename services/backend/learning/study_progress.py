@@ -92,6 +92,10 @@ def family(row, course_id):
 
 def progress(db, owner, now, catalog, *, course=None, scope=None, graphs=None):
     """Return only small fact records. Never fetch explanations, keys or draft text."""
+    from .attempt_evidence import interpretation, latest_feedback, personal_history
+    from .evidence_schema import changes
+    if not personal_history(db, owner):
+        return dict(history=[], drafts=[], cards=[], latest=[], limited=False)
     a = activities.c
     origin = runs.join(conversations, and_(conversations.c.id == runs.c.conversation_id,
                                            conversations.c.owner == owner))
@@ -118,6 +122,7 @@ def progress(db, owner, now, catalog, *, course=None, scope=None, graphs=None):
     query = select(a.id, a.kind, a.answered_at, a.touched_at, a.reflection, a.variant_of, a.origin_run,
         *[a.source[k].label(k) for k in cols], a.source["activity_id"].label("graph"),
         a.source["edge_index"].label("edge"), a.answer["correct"].label("correct"),
+        a.answer["assistance"].label("assistance"), a.answer["assistance_timing"].label("timing"),
         a.answer["choice"].label("choice"), a.answer["remembered"].label("remembered"),
         case((a.kind == "flashcards", func.json_array_length(a.product["cards"]))).label("card_count"),
         a.draft["choice"].label("draft_choice"), a.draft["revision"].label("revision"),
@@ -127,6 +132,8 @@ def progress(db, owner, now, catalog, *, course=None, scope=None, graphs=None):
     rows = db.execute(query).mappings().all()
     refs = [{k: r[k] for k in cols if r[k] is not None} for r in rows[:LIMIT]]
     history, drafts, cards, last, pending = [], [], [], {}, {}
+    edited = {row.evidence_id: row for row in db.execute(select(changes).where(changes.c.owner == owner,
+        changes.c.evidence_id.in_(["quiz:" + r.id for r in rows])))} if rows else {}
     for row, (ok, cid, origin) in zip(rows, authorized(db, owner, refs, catalog)):
         if not ok or (course and cid != course):
             continue
@@ -138,9 +145,13 @@ def progress(db, owner, now, catalog, *, course=None, scope=None, graphs=None):
                                   left=remembered.count(None), known=remembered.count(True)))
         elif row.answered_at and row.choice is not None and type(row.correct) is bool:
             key = family(row, cid)
-            fact = dict(**item, at=row.answered_at, correct=row.correct, group=key,
-                        flag=(row.reflection or {}).get("kind", "clear"),
-                        revision=(row.reflection or {}).get("revision", 0))
+            edit = edited.get("quiz:" + row.id)
+            state = interpretation(row.correct, row.assistance, row.timing, latest_feedback(row.reflection, edit))
+            if state == "withdrawn":
+                continue
+            flag = {"assisted":"hint", "guess":"guess", "disputed":"disputed"}.get(state, "clear")
+            fact = dict(**item, at=row.answered_at, correct=row.correct, group=key, state=state,
+                        flag=flag, revision=(row.reflection or {}).get("revision", 0) + (edit.revision if edit else 0))
             history.append(fact)
             other = last.get(key)
             if not other or fact["at"] > other["at"]:
@@ -155,6 +166,19 @@ def progress(db, owner, now, catalog, *, course=None, scope=None, graphs=None):
         fact["pending"] = pending.get(key, 0) >= fact["at"]
     return dict(history=sorted(history, key=lambda f: f["at"], reverse=True), drafts=drafts,
                 cards=cards, latest=list(last.values()), limited=len(rows) > LIMIT)
+
+
+def enrich_week(db, owner, facts, now, course=None, scope=None):
+    """Count only what was tested. Do not fetch raw answers in study-now."""
+    from .attempt_evidence import access, project
+    if not access(db, owner):
+        return
+    rows = project(db, owner, at_ms=now*1000+999, since=(now-7*DAY)*1000,
+                   kinds=("mastery", "probe", "experiment"))
+    facts["other_checks"] = [dict(kind=r["kind"], state=r["state"], correct=r["correct"])
+        for r in rows if (not course or course == r["course_id"]) and all(
+            not (scope or {}).get(k) or str(scope[k]) == r["source"].get(k)
+            for k in ("asset_id", "note_id", "recording_id"))]
 
 
 def weekly(facts, now, catalog):
@@ -185,6 +209,13 @@ def weekly(facts, now, catalog):
         lines.append(f"还有 {draft_count} 份未提交的草稿。")
     if cards:
         lines.append(f"复习过 {len(cards)} 组记忆卡，目前有 {sum(c['again'] for c in cards)} 张标了再看。")
+    other = facts.get("other_checks", [])
+    for kind, label in (("mastery", "专项作答"), ("probe", "换题核对"), ("experiment", "实践子技能")):
+        eligible = [r for r in other if r["kind"] == kind and r["state"] != "disputed"]
+        if eligible:
+            known = sum(r["state"] == "independent" and r["correct"] for r in eligible)
+            partial = sum(r["state"] == "partial" for r in eligible)
+            lines.append(f"{label}核对 {len(eligible)} 次，独立答对 {known} 次，部分正确 {partial} 次。")
     if not lines:
         return "近 7 天没有找到可核对的作答、草稿或记忆卡进度。看过课件或打开题目都不会自动记成练习。"
     scope = "近 7 天" + ("，只统计最近 160 次活动" if facts["limited"] else "")
@@ -208,6 +239,7 @@ def planning_context(db, run, course, now):
     if note := run["payload"].get("note_id"):
         scope["note_id"] = note
     facts = progress(db, owner, now, catalog, course=course, scope=scope)
-    if not (facts["history"] or facts["drafts"] or facts["cards"]):
+    enrich_week(db, owner, facts, now, course, scope)
+    if not (facts["history"] or facts["drafts"] or facts["cards"] or facts.get("other_checks")):
         return None
     return weekly(facts, now, catalog)

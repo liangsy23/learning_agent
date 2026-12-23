@@ -264,6 +264,7 @@ class Attempt(BaseModel):
 
 
 class Answer(Attempt):
+    assistance: Literal["none", "unknown", "hint", "solution", "guess"] | None = None
     choice: int = Field(ge=0, strict=True)
     submission_id: UUID | None = None
 
@@ -308,13 +309,17 @@ def submit(db, row, body):
     check_attempt(row, body)
     if row.answer is not None:
         if (row.answer["choice"] != body.choice or row.answer.get("reason", "") != body.reason
+                or (body.assistance and body.assistance != row.answer.get("assistance"))
                 or (body.submission_id and row.answer.get("submission_id") != str(body.submission_id))):
             raise HTTPException(409, "这道题已提交，已保留原答")
         return live(db, row)
     check_draft(row, body)
     stamp = time.time_ns() // 1000000
     receipt = {"choice": body.choice, "correct": body.choice == row.product["correct"]}
-    if row.product.get("version") or body.submission_id or body.reason:
+    if body.assistance:
+        receipt.update(assistance=body.assistance, assessment_version=1,
+                       assistance_timing="before" if body.assistance in ("hint", "solution") else "unknown")
+    if row.product.get("version") or body.submission_id or body.reason or body.assistance:
         receipt.update(version=body.version, submission_id=str(body.submission_id or uuid4()),
                        option_id=practice.CHOICES[body.choice], selected=row.product["options"][body.choice],
                        reason=body.reason, submitted_at=stamp)

@@ -18,6 +18,7 @@ from . import study, workspace
 from .reading_state import router as reading_router
 from .reading_state import tools as reminder_tools
 from .catalog import router as catalog_router
+from .evidence_api import router as evidence_router
 from .advice_api import router as advice_router
 from .followup_api import router as followup_router
 from .study_suggestions import router as study_suggestions_router
@@ -50,6 +51,7 @@ app = FastAPI(title="Learning Backend", version="0.7.0-dev.15")
 app.include_router(classroom_router)
 app.include_router(lesson_marks_router)
 app.include_router(lesson_routes_router)
+app.include_router(evidence_router)
 app.include_router(catalog_router)
 app.include_router(assistant_router)
 app.include_router(agent_router)

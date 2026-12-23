@@ -230,6 +230,15 @@ def record_grade(db, run, products, graded_at=None):
     owner = run["owner"]
     stamp = int(time.time()) if graded_at is None else graded_at
     independent = grade.get("independent") is True
+    hint = grade.get("hint_used") is True or question.get("hint_used") is True
+    solution = grade.get("solution_shown") is True or question.get("solution_shown") is True
+    assistance = ("solution" if solution else "hint" if hint else "none" if independent else
+                  "hint" if grade.get("independent") is False else "unknown")
+    independent = independent and not hint and not solution
+    grade_meta = dict(
+        assistance=assistance, version=question.get("version", 1),
+        timing="before" if hint or solution else "unknown",
+        reason=str(submitted.get("reason") or "")[:2000])
     lock_owner(db, owner)
     attempt = db.scalar(insert(attempts).values(
         run_id=run["id"], owner=owner, course_id=source["course_id"], source=source,
@@ -239,6 +248,8 @@ def record_grade(db, run, products, graded_at=None):
     ).on_conflict_do_nothing().returning(attempts.c.run_id))
     if not attempt:
         return
+    from .teaching_schema import native_detail
+    db.execute(native_detail.insert().values(run_id=attempt, owner=owner, data=grade_meta))
     practice = db.scalar(select(practices.c.recommendation_id).where(
         practices.c.conversation_id == run["conversation_id"]))
     if partial and not practice:

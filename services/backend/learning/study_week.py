@@ -40,7 +40,9 @@ def snapshot(db, owner, anchor, now):
         scope, cid = context(payload)
     tz = settings(db, owner).timezone
     catalog = course_map(db, owner, now, tz)
+    from .study_progress import enrich_week
     facts = progress(db, owner, now, catalog, course=cid, scope=scope)
+    enrich_week(db, owner, facts, now, cid, scope)
     rows = []
     latest = {x["group"]: x for x in facts["latest"]}
     for kind, entries in (("quiz", facts["history"]), ("draft", facts["drafts"]), ("cards", facts["cards"])):

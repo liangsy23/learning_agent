@@ -95,11 +95,12 @@ async def mirror_record(client, path, content):
 
 
 async def synchronize(owner, limit=5):
+    from .attempt_evidence import access
     if not enabled():
         return
     with sessions() as db:
         binding = db.get(Binding, owner)
-        if not binding:
+        if not binding or not access(db, owner):
             return
         origin = binding.qwenpaw
         records = [(row["id"], record_content(db, row)) for row in pending(db, owner, origin, limit)]
@@ -232,11 +233,12 @@ def verified_context(db, owner, result, conversation_id=None, query=""):
 
 
 async def recall(owner, query, conversation_id=None):
+    from .attempt_evidence import access
     if not enabled() or not refers_to_history(query):
         return None
     with sessions() as db:
         binding = db.get(Binding, owner)
-        if not binding:
+        if not binding or not access(db, owner):
             return None
         origin = binding.qwenpaw
         # Same-chat continuity already uses native history plus the canonical
@@ -249,4 +251,4 @@ async def recall(owner, query, conversation_id=None):
         identifiers = explicit_identifiers(query)
         result = await native_search(client, " ".join(identifiers) if identifiers else query, owner)
     with sessions() as db:
-        return verified_context(db, owner, result, conversation_id, query)
+        return verified_context(db, owner, result, conversation_id, query) if access(db, owner) else None

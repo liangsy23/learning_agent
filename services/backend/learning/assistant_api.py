@@ -293,25 +293,12 @@ async def get_memory(user: Principal, db: Db):
                     "quote": segs[row.segment]["text"][:80],
                 }
             )
-    act_rows = (
-        db.execute(
-            select(activities.c.product, activities.c.answer, activities.c.source)
-            .where(activities.c.owner == user.id, activities.c.kind == "quiz")
-            .order_by(activities.c.created.desc())
-            .limit(20)
-        )
-        .mappings()
-        .all()
-    )
-    weak_topics = []
-    for act in act_rows:
-        ans = act.answer
-        if isinstance(ans, dict) and ans.get("correct") is False:
-            q_text = (act.product or {}).get("question", "")
-            if q_text and q_text[:36] not in weak_topics:
-                weak_topics.append(q_text[:36])
-            if len(weak_topics) >= 5:
-                break
+    from .attempt_evidence import evidence_for, next_steps, personal_history
+    from .study_progress import restricted
+    import time
+    if not personal_history(db, user.id) or restricted(db, user.id, int(time.time())):
+        doubts = []
+    weak_topics = next_steps(evidence_for(db, user.id))
     parsed = parse_memory_markdown(raw_text)
     return {
         **parsed,
