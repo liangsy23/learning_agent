@@ -60,7 +60,8 @@ def check_teaching(db, owner, course_id):
 
 
 def lesson_asset(db, owner, lesson, key, *, lock=False):
-    q = select(Asset).where(Asset.id == str(key), Asset.owner == owner, ~Asset.internal_snapshot)
+    q = select(Asset).where(Asset.id == str(key), Asset.owner == owner,
+                            ~Asset.internal_snapshot).execution_options(populate_existing=True)
     asset = db.scalar(q.with_for_update() if lock else q)
     if (not asset or (asset.course_id != lesson.course_id and not
                      (asset.id == lesson.material_id and asset.course_id is None))

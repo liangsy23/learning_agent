@@ -173,8 +173,19 @@ def analyze(segments, asset, chapter):
 
 
 def work_once(recording_id=None):
+    from .assessment_scope import assessments
+    from .advice_schema import schedule
+    from .lesson_routes import scope, load_selection
     with sessions.begin() as db:
+        forbidden = select(assessments.c.id).where(
+            assessments.c.owner == recordings.c.owner,
+            assessments.c.ends_at.is_(None) | (assessments.c.ends_at > int(time.time())),
+            assessments.c.course_id.is_(None) | (assessments.c.course_id == lessons.c.course_id)
+        ).correlate(recordings, lessons).exists()
         candidates = select(recordings).where(
+            recordings.c.lesson_id == lessons.c.id,
+            recordings.c.owner == lessons.c.owner,
+            ~lessons.c.cancelled, ~forbidden,
             recordings.c.status.in_(["saved", "queued", "transcribed"]),
             recordings.c.received == recordings.c.size,
         )
@@ -208,10 +219,11 @@ def work_once(recording_id=None):
                 values = {"segments": segments, "status": "transcribed"}
             else:
                 lesson = (
-                    db.execute(select(lessons).where(lessons.c.id == row.lesson_id))
+                    db.execute(select(schedule).where(schedule.c.id == row.lesson_id, schedule.c.owner == row.owner))
                     .mappings()
                     .one()
                 )
+                scope(db, row.owner, lesson, row, load_selection(db, row.owner, lesson)["sources"])
                 asset = (
                     db.scalar(select(Asset).where(Asset.id == lesson.material_id,
                         Asset.owner == row.owner, ~Asset.internal_snapshot,

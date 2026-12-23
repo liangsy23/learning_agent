@@ -275,7 +275,7 @@ class Annotation(BaseModel):
     version: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
-def annotate(db, owner, body):
+def annotate(db, owner, body, *, commit=True):
     data = read_page(db, owner, body.asset_id, body.page)
     if data["annotation"] == body.content:
         return data
@@ -307,7 +307,8 @@ def annotate(db, owner, body):
         )
     else:
         upstream("DELETE", url + "/" + key)
-    db.commit()
+    if commit:
+        db.commit()
     data.update(
         annotation=body.content,
         annotation_version=hashlib.sha256(body.content.encode()).hexdigest(),

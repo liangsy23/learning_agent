@@ -44,7 +44,7 @@ SCOPE_PHRASES = ("考试范围", "期末范围", "复习范围", "考核范围",
 SCOPE = re.compile(r"(?:" + "|".join(SCOPE_PHRASES) + r")(?![虑察究])")
 OLD = re.compile(r"去年|往年|上学期|上次考试|上届|上一届|上个学期|历年")
 COPY_NAME = re.compile(r"副本|复制|重份|拷贝|\bcopy\b|[（(]\d+[）)]\s*\.[a-z0-9]+$", re.I)
-CURRENT = re.compile(r"这学期|本学期|本次|这次|本届|本期")
+CURRENT = re.compile(r"今年|这学期|本学期|本次|这次|本届|本期")
 EXCLUDE = re.compile(r"不考(?![虑察究])|不在(?:本次)?(?:考试|考核)?范围|不(?:出|会出)题|不涉及|不要求|除外|不用复习|不包括")
 TOC = re.compile(r"^(?:第.{1,10}[章节讲]\s*)?(?:目\s*录|提纲|课程安排|本章内容|学习目标|主要内容|大纲|参考文献|contents)", re.I)
 DEFINITION = re.compile(r"定义|称为|是指|表示|例如|例题|当且仅当|若|条件|即为|又叫|满足|原理|其中|可得")
@@ -166,6 +166,23 @@ def _entry(row, page, role):
                 state=row.state, role=role, pages=[dict(page=row.page, **page, **({"ocr": True} if row.ocr else {}))])
 
 
+def book_neighborhood(db, owner, course, asset_id, terms, *, anchors=(), radius=5):
+    """Spend a separate shortlist per book. Retrieve the actual adjacent pages,
+    not just other matches, so a continuation with no topic text can survive."""
+    numbers = set(anchors)
+    if terms:
+        for row in _rows(db, owner, course, asset_id, list(terms)[:16], 16):
+            numbers.add(row.page)
+    if not numbers:
+        return {}, []
+    selected = {i for n in numbers for i in range(max(n - radius, 1), n + radius + 1)}
+    rows = db.execute(select(pages.c.page, pages.c.body, pages.c.ocr)
+        .join(documents).join(Asset, Asset.id == pages.c.asset_id)
+        .where(Asset.owner == owner, Asset.course_id == course, ~Asset.internal_snapshot,
+               Asset.id == asset_id, pages.c.page.in_(selected), ready()).order_by(pages.c.page)).all()
+    return {r.page: r.body for r in rows}, [r.page for r in rows if r.ocr]
+
+
 def range_notice(text):
     """A short exam announcement may guide a choice, but cannot teach a topic."""
     clean = CJK_GAP.sub("", text)
@@ -186,6 +203,15 @@ def _scope(db, owner, cid, target, ref=None):
         if not found:
             continue
         span = excerpt(row.body, found[0])
+        # A current clause and last year's exclusions often share the same
+        # page. Keep exact raw offsets so the decision can reverify its digest.
+        if OLD.search(row.body) and (now := CURRENT.search(row.body)):
+            end = OLD.search(row.body, now.end())
+            sample = row.body[now.start():end.start() if end else None]
+            if not (current_hit := SCOPE.search(sample)):
+                continue
+            span = excerpt(sample, current_hit[0])
+            span["start"] += now.start()
         sample = CJK_GAP.sub("", span["excerpt"])
         if row.ocr and not re.search(r"考试|期末|期中|本次|考核|复习范围", sample + row.name):
             continue

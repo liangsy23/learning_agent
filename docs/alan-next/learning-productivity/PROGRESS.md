@@ -16,3 +16,9 @@
 - 0031 只新增点击、资料选择、要求版本和动作回执表。空库和 P0 合成数据所在的 0030 库均升级到新单头。保留课表原有主外键、marks_ms 和个人疑点。录音上传与新元数据同事务提交。原始点击不可被重传覆盖，校正按版本，独立页标记不声称有教师原话。
 - 转写保留绝对毫秒与全局段号，批次显式附带最近前文。要求分句判定、保留提问与历史的边界，未识别说话人不直接定为老师。课堂选页改为从整份索引按本批相关度选取片段，逐个 link_id 校验。没有更改聊天附件的预算。原页关联改变后不再从课堂发出旧引用。
 - 新测试最初暴露缺失的接口、跨批上下文和第二份链接。持续使用同一个测试库会让旧的排队录音干扰旧版 work_once() 断言；改为每次核库后用仓库 tests/run_isolated.py 创建新测试 schema 和文件根。services/backend 下 ALAN_ISOLATED_TEST_DB=1 PYTHONPATH=. python tests/run_isolated.py tests/test_classroom.py tests/test_evidence.py tests/test_lesson_marks.py tests/test_lesson_requirements.py tests/test_advice.py tests/test_workspace.py tests/test_study_pages.py tests/productivity_regressions.py::test_p1_cross_batch_revision 为 57 通过，退出 0。下一步接入跨书路线、确认冲突、练习和双端读写。
+
+## P1 · 跨书补读（第二部分）
+
+- 新增课次阅读配置、原声片段、通知与大纲、分场次要求版本和确认、按本书独立检索和补取相邻页。路线、原图、回原页、批注追加与单项出题逐次复核版本。例题与题号限定原文范围，区分纸印页、文件物理页、OCR 和缺口。原有带学检索避免混入同页往年范围。
+- 真实隔离 DeepTutor 的旧测试镜像首次返回缺少 PyMuPDF，临时容器按项目 Dockerfile 加装 PyMuPDF 2.2 后，实际在第 155 页保存、追加、重复提交、拒绝旧版本并读回。发题的并发测试只替换模型请求。扫描页由后端实际渲染为 PNG，考核启用后旧链接被拒。
+- services/backend，核库后运行 ALAN_ISOLATED_TEST_DB=1 PYTHONPATH=. python tests/run_isolated.py tests/test_classroom.py tests/test_evidence.py tests/test_lesson_marks.py tests/test_lesson_requirements.py tests/test_lesson_actions.py tests/test_lesson_routes.py tests/test_attachment_material.py tests/test_advice.py tests/test_study_pages.py tests/test_study_guide.py tests/test_workspace.py tests/test_productivity_baseline.py tests/productivity_regressions.py::test_p1_cross_batch_revision，设置 ALAN_TEST_READER 指向独立阅读器。142 通过，退出 0。下一步接入双端。
