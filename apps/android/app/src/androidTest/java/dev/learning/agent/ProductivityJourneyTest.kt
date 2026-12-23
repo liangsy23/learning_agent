@@ -2,6 +2,7 @@ package dev.learning.agent
 
 import android.os.Bundle
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -61,6 +62,85 @@ class ProductivityJourneyTest {
         screen.waitUntil(90_000) {
             screen.onAllNodes(hasContentDescription("课件第 1 页")).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    /** Read the generated conditions from the UI, never the server's private trial. */
+    @Test fun moveFaultReadPulsesAndTransfer() {
+        val ui = login()
+        ui.chat()
+        fun exists(matcher: SemanticsMatcher) = screen.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+        fun shown(label: String) = exists(hasText(label, substring = true))
+        fun tap(label: String) {
+            val match = hasText(label, substring = true) and hasClickAction() and isEnabled()
+            screen.waitUntil(60_000) { exists(match) }
+            screen.onAllNodes(match).onLast().performSemanticsAction(SemanticsActions.OnClick)
+        }
+        fun read(label: String): String {
+            ui.waitText(label)
+            val node = screen.onAllNodes(hasText(label, substring = true)).onLast().fetchSemanticsNode()
+            return node.config[SemanticsProperties.Text].joinToString(" ") { it.text }
+        }
+        fun adjust(label: String, value: Double) {
+            screen.onNodeWithContentDescription(label).performSemanticsAction(SemanticsActions.SetProgress) {
+                it(value.toFloat())
+            }
+            screen.waitForIdle()
+        }
+
+        ui.waitText("从回波能定位一处断点吗")
+        val resume = when {
+            shown("回看验证结果") -> "回看验证结果"
+            shown("继续验证") -> "继续验证"
+            else -> "试一次"
+        }
+        tap(resume)
+        screen.waitUntil(60_000) {
+            shown("先预测") || shown("模拟验证") || shown("换条件 · 自己判断") || shown("新条件判分")
+        }
+        if (shown("先预测")) {
+            check(!exists(hasContentDescription("发射与回波波形")))
+            tap("条件不足")
+            tap("记录预测并验证")
+            ui.waitText("模拟验证")
+        }
+        if (shown("模拟验证")) {
+            val wave = read("模拟波形 · 波速")
+            val speed = Regex("""波速 ([0-9.]+)""").find(wave)!!.groupValues[1].toDouble()
+            val position = if ("断点位于 120 m" in wave) 80 else 120
+            adjust("断点位置", position.toDouble())
+            tap("移动断点")
+            ui.waitText("断点位于 $position m")
+            tap("标发射")
+            adjust("时间光标", 2.0 * position / (100 * speed))
+            tap("标回波")
+            tap("重算距离")
+            ui.waitText("标记在峰顶附近")
+            tap("换一组条件独立判断")
+            ui.waitText("换条件 · 自己判断")
+        }
+        if (shown("换条件 · 自己判断")) {
+            check(!exists(hasContentDescription("发射与回波波形")))
+            val question = read("× 10⁸ m/s · 往返时差")
+            val (speed, delta) = Regex("""波速 ([0-9.]+) × 10⁸ m/s · 往返时差 ([0-9.]+)""")
+                .find(question)!!.destructured
+            val distance = speed.toDouble() * 50 * delta.toDouble()
+            val field = hasSetTextAction() and hasText("断点距离（米）")
+            screen.onNode(field).performTextReplacement(distance.toString())
+            val condition = read("为什么不能直接测距")
+            tap("还缺什么 ·")
+            tap(when {
+                "速度未知" in condition -> "缺少波速"
+                "单频" in condition -> "没有往返时间"
+                "多重回波" in condition -> "无法分辨回波"
+                else -> error("Unrecognized alternative")
+            })
+            tap("这次作答 ·")
+            tap("独立完成")
+            tap("提交新判断")
+        }
+        ui.waitText("新条件判分")
+        ui.waitText("由传播时差定位 · 正确")
+        ui.waitText("判断测距条件是否足够 · 正确")
     }
 
     private fun openReview(): CurrentUi {

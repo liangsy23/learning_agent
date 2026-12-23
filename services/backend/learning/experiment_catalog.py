@@ -3,7 +3,7 @@
 import math
 from secrets import choice
 
-from .learning_skills import describe, digest
+from .learning_skills import describe
 
 VERSION = 1
 CATALOG = {
@@ -197,9 +197,8 @@ def initial_controls(kind, seed):
     return dict(position=distance(**seed)["meters"])
 
 
-def result(prompt, response, correct, feedback, operation=None, *, values):
+def result(prompt, response, correct, feedback, operation=None):
     fields = describe(prompt, operation=operation)
-    fields["variant"] = digest([fields["family"], values])
     return dict(
         **fields, question=prompt, answer=response, correct=correct, feedback=feedback, version=VERSION
     )
@@ -226,14 +225,12 @@ def grade(kind, trial, answer):
                 labels[answer["direction"]],
                 direction == answer["direction"],
                 f"串联电抗相加，需要 {labels[direction]}，Xₛ = {-x:g} Ω。",
-                values=[r, x, 50],
             ),
             result(
                 load + "完全抵消虚部后是否匹配？",
                 "匹配" if answer["match"] else "不匹配",
                 answer["match"] == fitted,
                 f"剩下 {r:g} Ω，" + ("等于参考阻抗，匹配。" if fitted else "与 50 Ω 不同，仍不匹配。"),
-                values=[r, x, 50],
             ),
         ]
     expected = {"meters", "missing"} if "condition" in trial else {"meters"}
@@ -250,7 +247,6 @@ def grade(kind, trial, answer):
             f"{m:g} m" if m is not None else "条件不足",
             m is not None and math.isclose(m, d, rel_tol=1e-5, abs_tol=0.05),
             f"往返要算两程。{v:g} × {dt:g} × 10⁻⁶ ÷ 2 = {d:g} m。",
-            values=[v, dt],
         )
     ]
     if "condition" in trial:
@@ -265,7 +261,6 @@ def grade(kind, trial, answer):
                 answer["missing"] == value["missing"],
                 value["reason"] + "，条件不足。",
                 ("echo.conditions", "missing", "time_trace", [kind], "判断测距条件是否足够"),
-                values=[kind],
             )
         )
     return rows

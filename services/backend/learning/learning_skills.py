@@ -28,7 +28,8 @@ def plain(value):
 
 PREFIX = {"M": 6, "k": 3, "m": -3, "μ": -6, "n": -9, "p": -12}
 VALUE = r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)"
-QUANTITY = re.compile(rf"(?<![\d.])({VALUE})([kMmnμp]?)(Ω|Hz|[FVAWHs]|m|%|°)")
+QUANTITY = re.compile(rf"(?<![\d.])({VALUE}(?:[eE][+-]?\d{{1,3}})?)([kMmnμp]?)(Ω|Hz|[FVAWHs]|m/s|m|%|°|格)")
+LOAD = re.compile(r"(\d+(?:\.\d+)?)([+-])(?:j(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)j)Ω", re.I)
 
 
 def number(n, scale=0):
@@ -40,7 +41,9 @@ def number(n, scale=0):
 
 def quantities(prompt):
     """Sort physical quantities after converting equivalent SI prefixes."""
-    text = plain(prompt)
+    # Keep the exponent boundary before NFKC turns 10⁸ into the integer 108.
+    raw = re.sub(r"10([⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]{1,3})", r"10^\1", str(prompt or ""))
+    text = re.sub(r"(?<=\d)[×x*]10\^\{?([+-]?\d{1,3})\}?", r"e\1", plain(raw))
     text = re.sub(r"第\d+[题页]|[（(]\d+[)）]|[A-Za-z]_?\d+(?==)", "", text)
     return tuple(sorted({(number(n, PREFIX.get(prefix, 0)), unit)
                          for n, prefix, unit in QUANTITY.findall(text)}))
@@ -129,9 +132,9 @@ def identify(prompt, context=""):
 
 
 def variant_key(skill, family, prompt, *, point=None):
-    """Share a condition key between ordinary questions and blind entry checks."""
+    """Share a condition key across questions, blind checks and practicals."""
     text = re.sub(r"第\d+[题页]", "", plain(prompt))
-    values = quantities(text)
+    values = quantities(prompt)
     if skill in ("impedance.read", "admittance.read"):
         if point is None:
             r = re.search(rf"(?:电阻圆|电导圆|实部|[rRgG])[为是=:]*({VALUE})", text)
@@ -145,6 +148,12 @@ def variant_key(skill, family, prompt, *, point=None):
         else:
             coords = re.findall(VALUE, text)
             signature = sorted(number(n) for n in coords) if len(coords) >= 2 else ("unverified_point",)
+    elif skill in ("impedance.cancel", "impedance.match") and (load := LOAD.search(text)):
+        # R ± jX and R ± Xj describe the same load. Never lose the sign or
+        # mistake the load's resistance for the reference impedance.
+        ref = re.search(rf"(?:Z_?0|参考阻抗)[=:为是]*({VALUE})Ω", text, re.I)
+        signature = ("load", number(load[1]), number(load[2] + (load[3] or load[4])),
+                     number(ref[1]) if ref and skill == "impedance.match" else None)
     elif len(values) >= 2:
         signature = values
     else:

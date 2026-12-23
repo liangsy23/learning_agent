@@ -19,6 +19,7 @@ TESTS = {
     "lesson": "ProductivityJourneyTest#openDesktopMarkAndReturnToTextbook",
     "teaching": "ProductivityJourneyTest#verifyEarlierReasonAndReturnToNewCourse",
     "experiment": "ProductivityJourneyTest#verifyWebExperimentAndOpenSource",
+    "echo": "ProductivityJourneyTest#moveFaultReadPulsesAndTransfer",
 }
 
 
@@ -30,7 +31,12 @@ def main():
         "--install", action="store_true", help="Install separately built lab application and tests"
     )
     parser.add_argument("--avd", required=True)
+    parser.add_argument(
+        "--prepare-echo", action="store_true", help="Request a fresh echo card before the UI test"
+    )
     args = parser.parse_args()
+    if args.prepare_echo and args.checkpoint != "echo":
+        parser.error("--prepare-echo requires the echo checkpoint")
     require_lab()
     serial = os.environ.get("ANDROID_SERIAL", "")
     if not re.fullmatch("emulator-[0-9]+", serial) or not __debug__:
@@ -62,6 +68,12 @@ def main():
     if not existing:
         adb("reverse", "--no-rebind", "tcp:8010", "tcp:8010")
     assert " tcp:8010 tcp:8010" in adb("reverse", "--list")
+    if args.prepare_echo:
+        from productivity_boundary import demo_services, logged_in
+        from productivity_experiments import seed
+
+        with demo_services(args.data), logged_in(args.data, student) as api:
+            seed(api, student, "echo", "我想探索用脉冲时差判断同轴线的断点位置。")
     if args.checkpoint != "storage":
         # The debug app reads and removes this private file once. No password in argv or logs.
         with (args.data / "password").open("rb") as secret:
@@ -106,6 +118,17 @@ def main():
     print("\n".join(safe))
     if not re.search(r"^OK \([1-9]\d* tests?\)", result, re.MULTILINE):
         raise SystemExit("Android checkpoint failed. Inspect the selected test emulator.")
+    if args.checkpoint == "echo":
+        from productivity_boundary import logged_in
+        from productivity_experiments import resume
+
+        with logged_in(args.data, student) as api:
+            view = resume(api, "echo")
+            assert view["state"] == "done" and view["observation"]["on_peaks"]
+            assert not view["prediction"]["results"][0]["correct"]
+            assert view["changes"] >= 2 and len(view["evaluation"]) == 2
+            assert all(item["correct"] and item["assistance"] == "none" for item in view["evaluation"])
+        print("PASS first estimate preserved, both peaks and both new skills verified via API")
 
 
 if __name__ == "__main__":

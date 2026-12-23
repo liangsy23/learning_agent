@@ -5,6 +5,30 @@ import math
 import pytest
 
 from learning import experiment_catalog as catalog
+from learning.learning_skills import describe
+
+
+def test_a_lab_case_repeated_as_a_quiz_is_still_one_variant():
+    direction, matched = catalog.grade(
+        "impedance", {"r": 30, "x": -40}, {"direction": "positive", "match": False}
+    )
+    for row in (direction, matched):
+        assert row["variant"] == describe(row["question"])["variant"]
+    repeated = describe("负载 30 − j40 Ω，Z₀ = 50 Ω。完全抵消虚部后是否匹配？")
+    assert matched["variant"] == repeated["variant"] != direction["variant"]
+    assert repeated["variant"] != describe("负载 30 + j40 Ω，Z₀ = 50 Ω。是否匹配？")["variant"]
+    assert repeated["variant"] != describe("负载 35 − j40 Ω，Z₀ = 50 Ω。是否匹配？")["variant"]
+    assert repeated["variant"] != describe("负载 30 − j40 Ω，Z₀ = 75 Ω。是否匹配？")["variant"]
+
+
+def test_reordered_times_and_common_velocity_formats_match_the_echo_probe():
+    (echo,) = catalog.grade("echo", {"speed": 2e8, "delay_us": 0.8}, {"meters": 80})
+    assert echo["variant"] == describe(echo["question"])["variant"]
+    for speed in ("2×10⁸", "2e8", "200000000", "2 × 10^8"):
+        prompt = f"往返时差 800 ns，速度 {speed} m/s。反射点距离是多少？"
+        assert echo["variant"] == describe(prompt)["variant"]
+    assert echo["variant"] != describe("往返时差 0.8 μs，速度 1.6×10⁸ m/s。求断点距离。")["variant"]
+    assert echo["variant"] != describe("往返时差 680 ns，速度 2×10⁸ m/s。求断点距离。")["variant"]
 
 
 @pytest.mark.parametrize(

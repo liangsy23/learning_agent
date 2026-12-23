@@ -99,3 +99,10 @@ Android 28 TCG 模拟器通过 2 项仪器测试。第一次跨端测试未能�
 - 在项目根只解析 docker compose config --format json，不启动业务栈。检查首次发现独立变式阈值未传入 Backend。补入共享的 study-settings，实验模型仅传入 Agent Worker。以临时值复测默认与手动配置，分别为历史关闭、两种变式、模型关闭和历史开启、四种变式、模型开启，通过，退出 0。
 - 初次完整重跑 544 通过、2 警告，404.80 秒。apps/web 重新 npm ci，安装 259 个包，npm 提示 esbuild 安装脚本，构建成功。Android 完成 --rerun-tasks 强制重建，70 个任务实际执行，83 秒。测试环境没有触碰正式账号。
 - 新增 Chromium 虚拟麦克风实录测试，先在 PDF 工具栏找不到录音按钮，补上入口。第二轮提示条因关闭图标不能精确匹配，按提示条中的正文断言。apps/web 构建和四份脚本通过。services/backend 核库后，ALAN_PRODUCTIVITY_DEMO=1 PYTHONPATH=. python tests/productivity_capture.py --data <隔离样例目录>，1340 和 390 像素均通过，退出 0。在阅读第 13、14 页期间分别点击，服务器已写入后截断响应，重新加载网页，从 IndexedDB 恢复并上传。两份原始标记完全一致且仅各一份，文件回读 SHA-256 与原音一致。未送往外部模型。
+
+## P4 · 同一变式只计一次，手机独立做回波实验
+
+- 先写两条实验与普通题的交叉检查，原先二者的变式键不同，均失败。现在共用所求量和物理条件，识别负载的两种虚数写法、带符号电抗、参考阻抗、往返时间与速度的常见单位及指数形式。换序不重复计分，改符号、实部、必要参考阻抗、速度或时差时区分。定向复测 50 通过，2 警告，16.15 秒。
+- 在 services/backend 逐次核库，运行 `ALAN_ISOLATED_TEST_DB=1 PYTHONPATH=. python tests/run_isolated.py` 全量回归。`LEARNING_SHARED_MEMORY=true` 为 546 通过，2 警告，350.24 秒。默认关闭为 546 通过，2 警告，416.77 秒。均未跳过，退出 0。
+- 重建隔离 Android 应用与仪器包，使用独立 AVD 和已结束冷却的演示历史，运行 `tests/productivity_android.py --install --prepare-echo echo`。API 28 模拟器通过 `moveFaultReadPulsesAndTransfer`，237.076 秒，退出 0。测试先选错，读出实际波速，把断点移至另一距离，标发射与回波，再按屏幕上的新条件独立判分。通过 API 复核两次操作、标峰位置、首次错误未覆盖、两项换题独立正确。使用回环模型替身，其余步骤运行项目代码。
+- 下一步在全新的学生与阅读器上按手册复跑，核对升级、工作树与分支。
