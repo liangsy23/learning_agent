@@ -49,3 +49,8 @@ Android 28 TCG 模拟器通过 2 项仪器测试。第一次跨端测试未能�
 - 两端从「关于你」进入原答历史，支持纠正、收藏原页、撤回和关闭。练习卡记录帮助。普通对话与带学下方可看依据、打开旧答、读图复测和回原题。构建检查 apps/web 的 npm run build 及 node scripts/test-study-ui.mjs、test-lesson-path.mjs、test-evidence.mjs 均退出 0。apps/android 在 P1 相同离线构建下通过 4 项 JVM 测试并生成应用与仪器 APK。
 - 真正读回时，Android 首次把未附带文件名的新课 PDF 当成纯文本，补上授权后的文件名。API 28 模拟器重跑 ProductivityJourneyTest#verifyEarlierReasonAndReturnToNewCourse，OK (1 test)，退出 0。浏览器回放还发现上游旧页的 NUL 会导致 PostgreSQL 查询旧 JSON 失败。先复现失败，再改为只清理读取投影，新页缺文本时核对同一文件同一页索引。重启隔离服务后复测。services/backend 核库后 ALAN_ISOLATED_TEST_DB=1 PYTHONPATH=. python tests/run_isolated.py tests/test_personal_teaching.py tests/test_attempt_evidence.py tests/test_workspace.py tests/test_study_guide.py tests/test_study_pages.py tests/test_agent_recall.py tests/test_transfer_review.py 为 123 项通过，退出 0。
 - 同目录、共享记忆仅隔离测试开启，LEARNING_SHARED_MEMORY=true ALAN_PRODUCTIVITY_DEMO=1 PYTHONPATH=. python tests/productivity_teaching.py --data <隔离样例目录> --screenshots <临时目录>。三个账号走同一题，三组全部通过，退出 0。真实 HTTP、数据库、阅读服务、Worker 和 Chromium，使用回环 QwenPaw 协议替身验证原答进入模型与复核边界。独立组从变化处开始，能收藏并回旧页。390 像素受助组作答后丢响应，重试同一编号，错一步再复测回原题。空组没有借用其他人的答案。下一步实现自愿实践与服务端判分。
+
+## P3 · 可核对的实验目录（第一部分）
+
+- 两种模板均有适用动作、可改参数、固定条件、判据、反例、时长和版本。服务端计算复反射系数、驻波比、时间波形、光标估计与分技能反馈。看不清回波、缺波速或只有单频驻波比时不能报出定位结果。首次三阶段回归已改为 pytest 默认收集。按同一片段中的对象和动作检索，先查整页和当前题，再用经授权的相关经历消歧。模型可在限定选项中选任务描述和参数，默认关闭，服务不可用时规则可独立运行。
+- services/backend 核库后，最初因缺实验模块失败，完成目录后 22 项通过。新增选题测试发现「先出一道练习，再推荐探索」过早触发。收紧后用 python -m pytest -q tests/test_productivity_regressions.py tests/test_experiment*.py 复跑，40 项通过，退出 0。数值包括正负虚部、全反射、改变电阻、未知样例、缺测和多回波，参数与分数篡改不能通过目录校验。下一步接入异步候选、消息和真实作答。
