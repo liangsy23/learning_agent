@@ -14,7 +14,8 @@ from .learning_intent import PRACTICE, QUOTED, instruction
 from .learning_skills import describe, plain
 
 STOP = re.compile(
-    r"赶时间|来不及|急用|急着|先走|马上.{0,4}(?:要交|下课|上课)|没(?:有)?时间|只(?:有|剩)"
+    r"赶时间|来不及|急用|急着|先走|马上.{0,4}(?:要交|下课|上课)|没(?:有)?时间"
+    r"|只(?:有|剩)(?!\s*(?:单频|一组|一个|一次|一条)?(?:驻波比|VSWR|往返|时延|回波|信号|波速|端口))"
     r"|(?:只|就|仅)(?:想|需|要|给|说|看|告诉我|给我)*.{0,4}(?:结果|答案|数值|结论)"
     r"|(?:不要|别|不必|不想|不用|不需要|先不|无需|拒绝).{0,6}(?:推荐|实验|拓展|延伸|探索|打扰|实践|验证)"
     r"|还没|没[有做写听学弄]*[懂完]|不明白|不知[道]?怎么|卡住|考[试核]中|作答中|不(?:太)?会做|先解决"
@@ -84,7 +85,7 @@ def affinity(kind, clause):
         return 0
     has = lambda pattern: re.search(pattern, s, re.I) is not None
     if kind == "echo":
-        signal = has(r"回波|脉冲|信号|双程|往返|返回波|反射波|时差|时延|时域反射|TDR|echo|飞行时间")
+        signal = has(r"回波|脉冲|信号|双程|往返|返回波|反射波|时差|时延|时域反射|TDR|echo|飞行时间|单频驻波比|VSWR")
         position = has(r"位置|多远|测距|距离|路程|定位|哪里|长度|断点|故障点|断线|distance|locate")
         reverse = has(r"可测|采集|推[算断]|推回|推求|反推|估[计算]|判[断别]|发射|时差|飞行|时间|测距|定位")
         return 5 if signal and position and reverse else 0

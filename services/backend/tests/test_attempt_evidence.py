@@ -37,6 +37,30 @@ def test_variants_track_goals_conditions_and_representation():
     assert describe("由 R=8 Ω、U=2 V 求电流。")["target"] != describe("同电阻 8 Ω、电压 2 V 求功率。")["target"]
 
 
+def test_matching_words_outside_electronics_never_establish_impedance_skills():
+    from learning.learning_skills import describe
+
+    for prompt in ("怎么判断两段序列是否匹配？", "判断数据是否匹配。", "求劳动合同补偿金额。",
+                   "如何判断网络端口是否匹配？"):
+        assert not describe(prompt)["skill_id"].startswith("impedance.")
+    assert describe("如何判断阻抗是否匹配？")["skill_id"] == "impedance.match"
+    assert describe("怎样判断并联电纳补偿后能否匹配？")["skill_id"] != "impedance.match"
+    assert describe("怎么选择串联补偿方向？")["skill_id"] == "impedance.cancel"
+
+
+def test_incomplete_measurement_is_never_an_ordinary_two_way_distance_problem():
+    from learning.learning_skills import describe
+
+    complete = describe("往返时差 0.9 微秒，波速是 2e8 m/s，怎么求断点距离？")
+    assert complete["conditions"] == ["round_trip"]
+    for prompt in ("未给传播速度，怎么用往返时差测距？", "只有往返时差时如何判断断点位置？",
+                   "只有回波往返时差时如何判断断点位置？",
+                   "用回波时差求距离，波速不详。", "只有单频驻波比，怎么求断点距离？"):
+        operation = describe(prompt)
+        assert operation["family"] != complete["family"]
+        assert "missing_speed_or_time" in operation["conditions"]
+
+
 def test_equivalent_units_and_coordinate_order_cannot_create_a_second_variant():
     from learning.learning_skills import describe
 

@@ -80,7 +80,9 @@ def target(db, run, source):
         if info.get("asset_id") and info.get("asset_id") == source.get("asset_id"):
             material = str(info.get("text") or info.get("excerpt") or "")
     item = describe(question)
-    if item["skill_id"] == "unknown":
+    # "This problem" may borrow a target from the selected page. An explicit
+    # unsupported target must not be silently replaced by the page's skill.
+    if item["skill_id"] == "unknown" and item["target"] == "unknown":
         item = describe(material)
     if item["skill_id"] == "unknown" and re.search("阻抗匹配|读圆图|阻抗圆图", question):
         # A plain "matching problem" without an electrical context is ambiguous.

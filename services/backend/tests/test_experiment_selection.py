@@ -49,6 +49,17 @@ def test_combines_action_with_signal_and_actual_material():
     assert pick("还剩三分钟，想试试阻抗匹配。")["template"] == "impedance"
 
 
+def test_one_available_measurement_is_not_itself_a_deadline():
+    for request in ("我想验证只有单频驻波比时如何判断断点位置。",
+                    "我想验证只有回波往返时差时如何判断断点位置。"):
+        assert choice.trigger(request) == "ask"
+        assert pick(request)["template"] == "echo"
+        assert not choice.trigger("我只有十五分钟。" + request)
+        assert not choice.trigger("只剩半分钟。" + request)
+        assert not choice.trigger("先不要推荐实验。" + request)
+    assert not pick("我想探索只有单频驻波比的情况。")
+
+
 def test_history_is_a_tiebreaker_never_an_unrelated_topic():
     prior = [dict(skill_id="echo.distance", correct=True, state="independent", id="quiz:ok", fingerprint="a")]
     assert not pick("探索一下", task="由光学标尺计算细胞直径", prior=prior)

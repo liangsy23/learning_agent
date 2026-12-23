@@ -53,6 +53,16 @@ def test_same_current_material_three_histories(client, accounts, profile, expect
         assert decide(db, run) is None
 
 
+def test_incomplete_or_unrelated_steps_do_not_trigger_a_numeric_or_electrical_lesson(student):
+    from learning.personal_teaching import decide
+
+    current = turn(student, source=dict(course_id=student["other"], asset_id=student["files"]["other"], page=7))
+    with sessions() as db:
+        assert decide(db, {**current, "text":"这题从哪里开始？"})["operation"]["skill_id"] == "scale.length"
+        for question in ("带我判断两段序列是否匹配。", "未给传播速度，怎么做回波测距？"):
+            assert decide(db, {**current, "text":question}) is None
+
+
 def test_stale_new_mistake_duplicate_reflection_and_assessment(student, history_client):
     from learning.personal_teaching import decide
     from learning import study

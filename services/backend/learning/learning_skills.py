@@ -84,21 +84,33 @@ def identify(prompt, context=""):
         return "chart.derive", "circle_equation", "algebra", ["normalized"], "推导圆图关系"
     if chart and has(r"导纳|admittance"):
         return "admittance.read", "normalized_admittance", "chart", ["normalized"], "读导纳圆图"
-    if has(r"往返|时域反射|回波|来回|反射波|双程|TDR|单程|测距|飞行时间") and has(r"位置|路程|测距|距离|故障点|断点|电缆|断线|长度|反射点"):
+    unmeasured = has(
+        r"(?:未知|未给出?|没给出?|未提供|未测出?|不知|缺少?)(?:传播速度|波速)"
+        r"|(?:传播速度|波速)(?:未知|未给出?|不详|不明|没给出?|缺失)"
+        r"|(?:只|仅)(?:有|知道|给出?|测了)?(?:(?:单频)?(?:驻波比|VSWR)|(?:回波)?往返(?:时差|时间)|回波时延)"
+    )
+    if (has(r"往返|时域反射|回波|来回|反射波|双程|TDR|单程|测距|飞行时间") or unmeasured) and has(
+            r"位置|路程|测距|距离|故障点|断点|电缆|断线|长度|反射点"):
         one_way = has("单程") and not has("往返|回波|双程")
         conditions = ["one_way" if one_way else "round_trip"]
         if has("多个回波|多重|重叠|无法分辨"):
             conditions.append("ambiguous_echo")
-        if has("速度未知|不知波速|缺少波速|只有驻波比|仅有驻波比"):
+        if unmeasured or has("速度未知"):
             conditions.append("missing_speed_or_time")
         return "echo.distance", "distance", "time_trace", conditions, "由传播时差定位"
-    if has(r"判断.{0,7}匹配|能否匹配|是否.{0,3}匹配|一定匹配|达到匹配|完全匹配|匹配判据"):
+    # Both "match" and "compensation" also occur in unrelated subjects. An
+    # operation needs electrical evidence in the question before it can count.
+    electrical = has(r"阻抗|电抗|电纳|导纳|参考面|传输线|感抗|容抗|驻波比|反射系数|Ω|串联|并联|虚部")
+    port = has("端口") and not has(r"TCP|UDP|网络|端口号|IP地址|协议")
+    if (electrical or port) and has(r"判断.{0,7}匹配|能否匹配|是否.{0,3}匹配|一定匹配|达到匹配|完全匹配|匹配判据"):
+        if has("并联|电纳|导纳"):
+            return "admittance.match", "matched", "complex", ["parallel"], "判断导纳是否匹配"
         return "impedance.match", "matched", "complex", ["reference_plane"], "判断阻抗是否匹配"
     if has(r"驻波比|VSWR") and has(r"求.{0,8}驻波比|算.{0,8}驻波比|驻波比是|VSWR[=为?]"):
         return "wave.swr", "swr", "magnitude", ["passive"], "由反射幅度求驻波比"
     if has(r"(求|算|确定|推算).{0,6}(反射系数|Γ)"):
         return "wave.gamma", "reflection", "complex", ["reference_plane"], "求反射系数"
-    if has(r"串联|并联|补偿|虚部") and has(r"补偿|抵消|电抗|消掉|消除|匹配|调谐"):
+    if electrical and has(r"串联|并联|补偿|虚部") and has(r"补偿|抵消|电抗|消掉|消除|匹配|调谐"):
         if has("并联"):
             return "admittance.cancel", "susceptance", "complex", ["parallel"], "选择并联电纳"
         if not chart or not has("读|归一化"):

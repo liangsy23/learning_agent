@@ -106,3 +106,10 @@ Android 28 TCG 模拟器通过 2 项仪器测试。第一次跨端测试未能�
 - 在 services/backend 逐次核库，运行 `ALAN_ISOLATED_TEST_DB=1 PYTHONPATH=. python tests/run_isolated.py` 全量回归。`LEARNING_SHARED_MEMORY=true` 为 546 通过，2 警告，350.24 秒。默认关闭为 546 通过，2 警告，416.77 秒。均未跳过，退出 0。
 - 重建隔离 Android 应用与仪器包，使用独立 AVD 和已结束冷却的演示历史，运行 `tests/productivity_android.py --install --prepare-echo echo`。API 28 模拟器通过 `moveFaultReadPulsesAndTransfer`，237.076 秒，退出 0。测试先选错，读出实际波速，把断点移至另一距离，标发射与回波，再按屏幕上的新条件独立判分。通过 API 复核两次操作、标峰位置、首次错误未覆盖、两项换题独立正确。使用回环模型替身，其余步骤运行项目代码。
 - 下一步在全新的学生与阅读器上按手册复跑，核对升级、工作树与分支。
+
+## P4 · 从手册复跑与跨学科反例
+
+- 换三名全新合成学生，专用阅读器和替身端口的偏移改为 60。按 DEMO 第 4 节运行 `fixture --queued`、`journey lesson`、`teaching`、`journey before`、`experiments`，重启 8010，随后 `experiments --resume`、`journey after` 和 `capture`。课堂原页、三种历史、改口、两个参数实验、重启读回、两种视宽下丢回执重传均通过，退出 0。重新核库并用 `productivity_upgrade.py` 复测迁移成功。
+- 补测时发现序列匹配和劳动补偿会被判作阻抗问题，未知波速会与普通测距归成一类。另有「只有回波往返时差」误触发限时。首次四例三项失败，收紧其中一项的提问后单跑也复现。现在结合电学对象、串并联、动作与测量前提，已明确目标时不把它换成当前资料的其他技能。只知道一种测量值时仍需满足推断位置与学生主动探索等条件。
+- 在 `services/backend` 核库后，使用 `tests/run_isolated.py` 定向运行 `test_attempt_evidence.py`、`test_personal_teaching.py`、`test_experiment_selection.py` 的四个新用例，4 通过。加入回波别名反例后再现 1 失败、2 通过，修复后 3 通过。`LEARNING_SHARED_MEMORY=true` 完整回归 550 通过、2 警告、0 跳过，355.71 秒。重启后再次执行 `journey after`，存疑后由跳过改为核对，撤销后恢复，退出 0。
+- 下一步完成默认关闭的全量复跑，核对录音结尾的时间偏移与文档。
