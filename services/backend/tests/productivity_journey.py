@@ -70,9 +70,13 @@ def worker(api, s, mark):
                     assert pool.submit(class_worker.work_once, key).result()
                     assert read()["status"] == stage
     assert read()["segments"] == transcript()
-    assert [r["segment"] for r in read()["evidence"]] == [59, 61]
+    entries = read()["evidence"]
+    assert [r["segment"] for r in entries if r["material_id"] == s["files"]["slides"]] == [59, 61]
+    linked = {r["link_id"] for r in entries if r["segment"] == 59}
+    assert len(linked) == 3
     report = plan()
     assert report["mark"]["audio"]["segment"] == 59
+    assert {item["link_id"] for item in report["mark"]["audio"]["links"]} == linked
     assert [[v["page"] for v in x["links"]] for x in report["steps"]] == [
         [86, 87, 88],
         [12, 13, 14],

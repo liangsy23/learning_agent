@@ -211,15 +211,12 @@ def analyze(segments, asset, chapter):
 
 
 def work_once(recording_id=None):
-    from .assessment_scope import assessments
+    from .lesson_marks import teaching_held
     from .advice_schema import schedule
     from .lesson_routes import scope, load_selection
+    from .lesson_links import extend
     with sessions.begin() as db:
-        forbidden = select(assessments.c.id).where(
-            assessments.c.owner == recordings.c.owner,
-            assessments.c.ends_at.is_(None) | (assessments.c.ends_at > int(time.time())),
-            assessments.c.course_id.is_(None) | (assessments.c.course_id == lessons.c.course_id)
-        ).correlate(recordings, lessons).exists()
+        forbidden = teaching_held(recordings.c.owner, lessons.c.course_id)
         candidates = select(recordings).where(
             recordings.c.lesson_id == lessons.c.id,
             recordings.c.owner == lessons.c.owner,
@@ -261,7 +258,8 @@ def work_once(recording_id=None):
                     .mappings()
                     .one()
                 )
-                scope(db, row.owner, lesson, row, load_selection(db, row.owner, lesson)["sources"])
+                selection = load_selection(db, row.owner, lesson)
+                scope(db, row.owner, lesson, row, selection["sources"])
                 asset = (
                     db.scalar(select(Asset).where(Asset.id == lesson.material_id,
                         Asset.owner == row.owner, ~Asset.internal_snapshot,
@@ -272,6 +270,7 @@ def work_once(recording_id=None):
                 for item in evidence:
                     if asset and item.get("material_id") == asset.id:
                         item.update(course_at_capture=asset.course_id, lesson_at_capture=asset.lesson_id)
+                evidence = extend(db, row.owner, lesson, selection, row.segments, evidence)
                 values = {"evidence": evidence, "status": "ready"}
         except Exception as exc:  # noqa: BLE001 - isolate failures at the job boundary
             # Keep provider bodies and credentials out of logs and user-visible errors.

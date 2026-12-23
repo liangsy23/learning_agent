@@ -20,7 +20,7 @@ from .lesson_requirements import extract_requirements, settle
 from .lesson_schema import actions, marks, readings, requirements
 from .library_index import ready
 from .library_schema import documents, pages
-from .reading_path import ROLES, heading, plan_reading, slide_range, transitions
+from .reading_path import ROLES, assignment, heading, plan_reading, question_terms, slide_range, transitions
 from .study_retrieval import book_neighborhood
 
 router = APIRouter(prefix="/api/classroom")
@@ -97,7 +97,8 @@ def reading(lesson_id: UUID, user: Principal, db: Db):
 
 @router.put("/lessons/{lesson_id}/reading")
 def configure(lesson_id: UUID, body: Edit, user: Principal, db: Db):
-    lesson = taps.get_lesson(db, user.id, lesson_id, lock=True)
+    from .lesson_links import extend
+    lesson = taps.get_lesson(db, user.id, lesson_id, lock=True, teaching=True)
     sources = []
     for item in body.sources:
         asset = taps.lesson_asset(db, user.id, lesson, item.material_id)
@@ -116,8 +117,29 @@ def configure(lesson_id: UUID, body: Edit, user: Principal, db: Db):
         db.execute(insert(readings).values(lesson_id=lesson.id, owner=user.id, **values)
                    .on_conflict_do_update(index_elements=[readings.c.lesson_id], set_=values))
     result = load_selection(db, user.id, lesson)
+    # A student may add a book after processing. Refresh only derived links on
+    # explicit selection, preserving the original transcript and analysis items.
+    ready_recordings = select(recordings).where(recordings.c.owner == user.id,
+        recordings.c.lesson_id == lesson.id, recordings.c.status == "ready")
+    for recording in db.execute(ready_recordings).mappings():
+        if recording.segments and recording.evidence:
+            entries = extend(db, user.id, lesson, result, recording.segments, recording.evidence)
+            if entries != recording.evidence:
+                db.execute(recordings.update().where(recordings.c.id == recording.id,
+                    recordings.c.owner == user.id).values(evidence=entries))
     db.commit()
     return result
+
+
+@router.get("/recordings/{recording_id}/links/{link_id}")
+def open_recording_link(recording_id: UUID, link_id: UUID, user: Principal, db: Db):
+    from .lesson_links import links
+    row = owned(db, recordings, recording_id, user.id)
+    lesson = taps.get_lesson(db, user.id, row.lesson_id, teaching=True)
+    for entry in links(db, user.id, lesson, row.id, row.evidence):
+        if entry.get("link_id") == str(link_id):
+            return dict(asset_id=entry["material_id"], page=entry["page"], course_id=lesson.course_id)
+    raise HTTPException(404, "课堂引用已失效，请重新定位")
 
 
 def scope(db, owner, lesson, recording, docs, topic=None):
@@ -165,10 +187,10 @@ def neighborhoods(db, owner, lesson, mark, docs):
     topic = lesson.chapter.strip()
     slides = next((d for d in docs if d["role"] == "slides"), None)
 
-    def collect(doc, terms, radius):
+    def collect(doc, terms, radius, labels=()):
         anchors = [mark["page"]] if mark["material_id"] == doc["material_id"] else []
         doc["pages"], doc["ocr"] = book_neighborhood(db, owner, doc["course_at_capture"],
-            doc["material_id"], [t.casefold() for t in terms if len(t) > 1], anchors=anchors, radius=radius)
+            doc["material_id"], [t.casefold() for t in terms if len(t) > 1], anchors=anchors, radius=radius, labels=labels)
         for n in anchors:
             doc["pages"].setdefault(n, "")  # Visible image, possibly waiting for OCR.
 
@@ -186,12 +208,31 @@ def neighborhoods(db, owner, lesson, mark, docs):
         if doc["role"] == "primary":
             collect(doc, [before, after, *terms], 8)
         elif doc["role"] == "homework":
-            collect(doc, [*terms, "作业", "习题"], 2)
+            labels = question_terms(assignment(slides, group, mark))
+            collect(doc, [*terms, "作业", "习题"], 2, labels)
         elif doc["role"] == "supplement":
             collect(doc, terms, 10)
         elif doc["material_id"] == mark.get("material_id"):
             collect(doc, [], 1)
     return topic
+
+
+def recording_locations(db, owner, lesson, audio, segment, docs):
+    from .lesson_links import by_segment
+    from .reading_path import printed
+    selected = {doc["material_id"]: doc for doc in docs}
+    refs = []
+    for item in by_segment(db, owner, lesson, audio).get(segment, []):
+        if not item.get("link_id"):
+            continue
+        key, page = item["material_id"], item["page"]
+        doc = selected.get(key, {})
+        raw = doc.get("pages", {}).get(page, "")
+        refs.append(dict(link_id=item["link_id"], material_id=key, file_revision=key,
+                         name=doc.get("name") or db.get(Asset, key).name, page=page,
+                         printed_page=printed(doc, page, raw), excerpt=item.get("material_quote", "")[:530],
+                         ocr=page in doc.get("ocr", []), scan=False))
+    return refs
 
 
 def build(db, owner, key, session=None):
@@ -209,6 +250,8 @@ def build(db, owner, key, session=None):
     if audio and audio.lesson_id != lesson.id:
         raise HTTPException(404, "录音已移走")
     topic = neighborhoods(db, owner, lesson, mark, docs)
+    if audio and mark["audio"]:
+        mark["audio"]["links"] = recording_locations(db, owner, lesson, audio, mark["audio"]["segment"], docs)
     req_version, claims, confirmed = scope(db, owner, lesson, audio, docs, topic)
     sessions = list(dict.fromkeys(r["session"] for r in claims if r["status"] not in (
         "historic", "application", "conditional", "superseded")))
@@ -233,6 +276,9 @@ def route(key: UUID, body: Request, user: Principal, db: Db):
 
 
 def find_link(plan, key):
+    for item in (plan["mark"].get("audio") or {}).get("links", []):
+        if item["link_id"] == str(key):
+            return item
     for step in plan["steps"]:
         for item in step["links"]:
             if item["link_id"] == str(key):

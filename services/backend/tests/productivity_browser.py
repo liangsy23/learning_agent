@@ -78,6 +78,15 @@ def lesson(page, account, shot, *, after_mark=None):
     expect(panel.get_by_text("印页 143 · PDF 155", exact=True).first).to_be_visible()
     click(panel, "从前一句回听")
     assert 57 <= panel.locator(".lesson-sound audio").evaluate("e => {e.pause();return e.currentTime}") < 59.5
+    if after_mark:
+        refs = panel.locator(".lesson-audio-links")
+        refs.locator("summary").click()
+        expect(refs.get_by_role("button")).to_have_count(3)
+        shot("audio-links")
+        refs.get_by_role("button").filter(has_text="PDF 2").click()
+        check_page(page, 2)
+        click(page, "回到补读")
+        expect(panel.locator(".lesson-steps li")).to_have_count(5, timeout=30_000)
     shot("sound")
     panel.locator(".lesson-steps li").nth(2).scroll_into_view_if_needed()
     shot("steps")

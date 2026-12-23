@@ -78,3 +78,10 @@ Android 28 TCG 模拟器通过 2 项仪器测试。第一次跨端测试未能�
 
 - 在独立回环 QwenPaw（版本 2.3.1b2）装入本分支的学习插件，关闭通用宿主工具。模型列表不接受 deepseek-chat 配置，查供应商可用模型后以 deepseek-flash 配置成功。真实调用 study.run_model 取得通过校验的四项读图题。进一步运行 tests/productivity_runtime.py，真实 Backend 从补读页签发出题请求，原生技能和模型返回四项选择，未提前泄题，来源作业 PDF 2，重复提交只产生一份活动。加 --teaching 的同题跨学期提问完成正式 Worker 和复核，返回两条证据与跳过动作，无额外邀请。两次退出 0。仅测试独立的结构化出题和跨学期对话，不含通用主机命令、回调写入或生产部署。
 - 隔离 Android 测试包名 dev.learning.agent.productivity。重启后按 tests/productivity_android.py 的 experiment、lesson 两个检查点复测，149.459 秒与 155.080 秒，均 OK (1 test)。复测迁移结果相同。新增脱敏指标脚本的三项测试先失败再通过。合成资料、课堂检索、校验、旧扫描队列、教学选择和脱敏导出组合复测 44 通过，2 个警告，退出 0。下一步复查多资料引用和不确定条件，并补充最终交付文件。
+
+### P4 · 课堂原声与考核边界复核
+
+- 新增误判复现。原来把“参考电压”中的考算成考试，条件句在逗号或分段后丢失，置信度为 null 会报错。三项先失败，修改后要求测试 11 通过。口述题号与书写不同、印刷空格和多页重复习题导致找不到第 73 页，各自先见失败再改，题号优先从索引独立提取。本次另用未知课程的题号，不依赖固定页码。
+- 原先同句多页只验证了已存在的引用。新测试从课堂 Worker 取一条原声，第一次只返回 1 条，接入选定教材后有 2 条，发现第三份资料把术语分成了两行。保留原页空格，按每份资料中唯一可核对的文字关联。原始分析和转写保留，选书时仅重建派生引用。旧数据用相同资料版本复核，原声在第 59 段，实际可到 13、155 和 2 页。移除再加回教材后旧引用依旧失效。两端回听面板和网页课堂整理均按编号重验。
+- 在 services/backend 核库后，按隔离回归命令跑 tests/test_lesson_{routes,actions,marks,requirements}.py tests/test_study_pages.py tests/test_attachment_material.py tests/test_classroom.py tests/test_advice.py tests/test_productivity_regressions.py，85 通过，1 警告，退出 0。Web 构建和四份脚本通过。首次扩展浏览器检查误用 button 找课堂整理，改用 tab 复跑，390 和 1340 两种宽度下从课堂整理打开原页、回听三份资料、跨书与返回均成功。Android 重新构建及仪器 APK 通过，tests/productivity_android.py --install links 用 API 28 独立模拟器通过 openMatchingBookFromRecording，143.917 秒，退出 0。
+- 站内限时考试原来没有拦住课堂 Worker。新增测试先见任务被误领取，复用同一检查覆盖后台、交互和旧引用后，考试期间保留队列，结束后按原转写续跑。课堂、证据与实验组合 88 项通过，2 警告，退出 0。下一步核对跨端的等价题判定、周报与撤回。

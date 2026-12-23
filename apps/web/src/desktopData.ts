@@ -14,7 +14,7 @@ export type Note = {
   created_at?:number|null;
   source:StudySource;
 };
-export type Recording = {id:string;lesson_id:string;status:string;error:string|null;segments:{start_ms:number;end_ms:number;text:string}[]|null;evidence:{topic:string;segment:number;material_id?:string;chapter?:string}[]|null;question_segments?:number[];pending_marks_ms?:number[]};
+export type Recording = {id:string;lesson_id:string;status:string;error:string|null;segments:{start_ms:number;end_ms:number;text:string}[]|null;evidence:{topic:string;segment:number;material_id?:string;chapter?:string;link_id?:string;page?:number}[]|null;question_segments?:number[];pending_marks_ms?:number[]};
 export type StudyDraft = {choice:number|null;reason:string;skipped:boolean;revision:number};
 export type ReflectionKind = 'clear'|'guess'|'hint'|'disputed';
 export type Activity = {id:string;kind:string;source:StudySource;created?:number;product:Record<string,any>;answer:any;draft?:StudyDraft;

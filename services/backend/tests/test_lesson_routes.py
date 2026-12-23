@@ -36,10 +36,96 @@ def step(plan, role):
     return next(s for s in plan["steps"] if s["role"] == role)
 
 
+@pytest.mark.parametrize("asked,printed", [("二十三", "23"), ("10", "十"), ("０９", "9")])
+def test_spoken_problem_number_locates_a_page_without_topic_words(asked, printed):
+    from learning.reading_path import homework
+    text = "第1题 分析折射率。\n第" + printed + "题 用上面的数据求解。\n第2题 计算电压。"
+    work = {"pages": {73: text}}
+    found = homework(work, ["折射率"], "对应作业第" + asked + "题。")
+    assert found and found[1:3] == (printed, 73)
+    assert "分析折射率" not in found[3] and "计算电压" not in found[3]
+    assert homework(work, ["折射率"], "对应作业第三十七题。") is None
+
+
+def test_spoken_number_retrieved_independently_of_chapter_and_early_pages(client, lesson):
+    from productivity_fixture import pdf
+    raw = pdf(80, {**{p: "习题。电阻圆图。" for p in range(1, 23)}, 73: "第 23 题 用上面的数据求解。"})
+    upload = client.post("/api/files", params={"name": "习题与数据.pdf", "course_id": lesson["course"]}, content=raw)
+    key = upload.raise_for_status().json()["id"]
+    lesson["files"]["homework"] = key
+    from productivity_fixture import index_asset
+    index_asset(lesson["owner"], key)
+    path = prepare(client, lesson)
+    changes = transcript()
+    changes[59]["text"] += "对应作业第二十三题。"
+    revise(lesson, changes)
+    # A specific spoken assignment overrides an earlier page's generic example.
+    result = route(client, path)
+    assert step(result, "homework")["links"][0]["page"] == 73
+
+
 def revise(lesson, data):
     with sessions.begin() as db:
         db.execute(update(recordings).where(recordings.c.id == lesson["recording"],
                    recordings.c.owner == lesson["owner"]).values(segments=data))
+
+
+def test_real_worker_extends_one_quote_to_selected_books_and_revalidates_each_click(
+    client, lesson, accounts, monkeypatch
+):
+    from learning import class_worker
+
+    configure(client, lesson).raise_for_status()
+    rid = lesson["recording"]
+    files = lesson["files"]
+    with sessions.begin() as db:
+        db.execute(update(recordings).where(recordings.c.id == rid).values(status="transcribed"))
+
+    def model(_, payload):
+        if payload["start_segment"]:
+            return {"items": []}
+        return {"items": [
+            {"segment": 59, "topic": "读图", "quote": "从图上读出归一化阻抗",
+             "page": 13, "page_quote": "归一化阻抗"}
+        ]}
+
+    def entries():
+        return next(r for r in client.get("/api/classroom/recordings").json() if r["id"] == rid)["evidence"]
+
+    monkeypatch.setattr(class_worker, "analyze_batch", model)
+    assert class_worker.work_once(rid)
+    rows = entries()
+    assert len({r["link_id"] for r in rows}) == 3
+    tap = position(lesson, recording_id=rid, offset_ms=59500)
+    saved = client.put(base(lesson) + "/marks", json=tap).raise_for_status().json()
+    path = "/api/classroom/marks/" + saved["mark_id"]
+    plan = route(client, path)
+    assert {r["link_id"] for r in rows} == {l["link_id"] for l in plan["mark"]["audio"]["links"]}
+    assert next(l for l in plan["mark"]["audio"]["links"] if l["page"] == 155)["printed_page"] == 143
+    expected = {(files["slides"], 13), (files["supplement"], 155), (files["homework"], 2)}
+    assert {(r["material_id"], r["page"]) for r in rows} == expected
+    assert {r["quote"] for r in rows} == {"从图上读出归一化阻抗"}
+    for r in rows:
+        ref = "/api/classroom/recordings/" + rid + "/links/" + r["link_id"]
+        response = client.get(ref).raise_for_status().json()
+        assert (response["asset_id"], response["page"]) == (r["material_id"], r["page"])
+        clicked = act(client, path, plan, "open", link_id=r["link_id"]).raise_for_status().json()
+        assert (clicked["material_id"], clicked["page"]) == (r["material_id"], r["page"])
+        if r["page"] == 155:
+            selected = ref
+            stale = r["link_id"]
+    configure(client, lesson, ("primary", "slides", "homework"), revision=1).raise_for_status()
+    assert client.get(selected).status_code == 404
+    assert act(client, path, plan, "open", link_id=stale).status_code == 409
+    assert {r["page"] for r in entries()} == {13, 2}
+    # Recompute after selection, even if ASR/model are offline.
+    configure(client, lesson, revision=2).raise_for_status()
+    assert {r["page"] for r in entries()} == {13, 155, 2}
+    assert client.get(selected).status_code == 404
+    assert client.get(ref.replace(rid, str(uuid4()))).status_code == 404
+    fresh = "/api/classroom/recordings/" + rid + "/links/" + entries()[0]["link_id"]
+    client.post("/api/login", json=dict(name=accounts[0][1], password=accounts[1])).raise_for_status()
+    assert client.get(fresh).status_code == 404
 
 
 def test_full_order_and_only_changed_requirement_extends_the_example(client, lesson):

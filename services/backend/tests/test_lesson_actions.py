@@ -20,6 +20,33 @@ def bind(lesson, origin):
                        deeptutor=origin, tool_digest=sha256(uuid4().bytes).hexdigest()))
 
 
+def test_native_exam_holds_existing_links_and_does_not_consume_the_background_job(client, lesson, monkeypatch):
+    import time
+    from learning import class_worker
+    from learning.classroom_schema import recordings
+    from learning.exam_schema import exams
+    path = prepare(client, lesson)
+    plan = route(client, path)
+    now = int(time.time())
+    exam, rid = str(uuid4()), lesson["recording"]
+    with sessions.begin() as db:
+        db.execute(exams.insert().values(id=exam, owner=lesson["owner"], topic="独立作答",
+                   minutes=10, source={"course_id": lesson["course"]}, paper=[], answers=[],
+                   revision=1, started_at=now, ends_at=now + 600, state="active"))
+        db.execute(recordings.update().where(recordings.c.id == rid).values(status="transcribed"))
+    calls = []
+    monkeypatch.setattr(class_worker, "analyze", lambda *args: calls.append(1) or [])
+    assert not class_worker.work_once(rid)
+    assert not calls
+    assert client.post(path + "/route", json={}).status_code == 409
+    link = step(plan, "slides")["links"][0]
+    assert act(client, path, plan, "open", link_id=link["link_id"]).status_code == 409
+    with sessions.begin() as db:
+        db.execute(exams.update().where(exams.c.id == exam).values(ends_at=now - 1))
+    assert class_worker.work_once(rid) and calls == [1]
+    assert step(route(client, path), "slides")["links"][0] == link
+
+
 def test_practice_receipt_reuses_activity_and_refuses_changed_goal(client, lesson, monkeypatch):
     path = prepare(client, lesson)
     plan = route(client, path)

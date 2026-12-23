@@ -2,14 +2,17 @@
 import re
 from uuid import NAMESPACE_URL, uuid5
 
-from .lesson_requirements import ACTIONS, LABELS
+from .lesson_requirements import ACTIONS, LABELS, NEGATIVE, OLD, QUESTION, trusted_speaker
 from .study_retrieval import excerpt, topics
 
 ROLES = dict(primary="主教材", slides="课堂讲义", supplement="补充教材",
              homework="作业", resume="回到主教材", notice="课程通知", syllabus="教学大纲")
 PRINT = re.compile(r"^(?:印页|书页|页码)\s*[：:]?\s*(\d{1,5})\b")
 ALIAS = re.compile(r"(?:又称|亦称|也叫|简称|英文为|别名|也称|即)\s*([a-zA-Z0-9\u3400-\u9fff -]{2,28})")
-PROBLEM = re.compile(r"(?:第\s*([一二三四五六七八九十百\d]+)\s*题|(?:习题|题号|作业题?)\s*([0-9.]+))")
+NUMBER = r"[〇零一二两三四五六七八九十百\d]{1,6}"
+PROBLEM = re.compile(rf"(?:第\s*({NUMBER})\s*题|(?:习题|题号|作业题?)\s*(\d+(?:\.\d+)?))")
+ASSIGNED = re.compile(rf"(?:作业|练习|对应题).{{0,6}}?第?\s*({NUMBER})\s*题")
+DIGITS = "零一二三四五六七八九"
 EXAMPLE = re.compile(r"例题[一二三四五六七八九十\d]*|例\s*[一二三四五六七八九十\d]+|算例|示例")
 DERIVATION = re.compile(r"(?:推导|证明)(?:过程|部分|如下)?\s*[：:]|(?:下面|接下来)(?:推导|证明)")
 CONTINUES = re.compile(r"见下页|接下页|未完|下页续|续例|续上页|接上页|续解")
@@ -25,7 +28,8 @@ def heading(text):
 def terms_for(topic, source):
     terms = [topic.strip()] if topic.strip() else []
     if not terms:
-        terms = [heading(source)] or topics(source)
+        title = heading(source)
+        terms = [title] if len(title) > 1 else topics(source)
     aliases = [m.strip() for m in ALIAS.findall(source)]
     return list(dict.fromkeys(t.casefold() for t in [*terms, *aliases] if len(t) >= 2))[:10]
 
@@ -154,9 +158,57 @@ def find_example(doc, terms, needed, skip):
     return max(options, key=lambda x: x[0])
 
 
+def problem_labels(value):
+    """Match the page's own label while querying both spoken and printed forms."""
+    cleaned = value.replace("两", "二").replace("〇", "零")
+    if len(cleaned) <= 6 and cleaned.isdecimal():
+        n = int(cleaned)
+    elif re.fullmatch(r"(?:[一二三四五六七八九]百零?)?[一二三四五六七八九]?十?[一二三四五六七八九]?", cleaned):
+        hundreds, _, tail = cleaned.rpartition("百")
+        tens, unit, ones = tail.removeprefix("零").partition("十")
+        if not unit:
+            ones, tens = tens, ""
+        if len(ones) > 1:
+            return {value}
+        n = (100 * DIGITS.index(hundreds or "零") + 10 * DIGITS.index(tens or ("一" if unit else "零"))
+             + DIGITS.index(ones or "零"))
+    else:
+        return {value}
+    labels = {value, str(n)}
+    if 0 < n < 1000:
+        h, t, u = n//100, (n//10)%10, n%10
+        text = DIGITS[h] + "百" if h else ""
+        if t:
+            text += ("" if not h and t == 1 else DIGITS[t]) + "十"
+        elif h and u:
+            text += "零"
+        labels.add(text + (DIGITS[u] if u else ""))
+    return labels
+
+
+def assignment(slides, group, mark):
+    context = (mark.get("audio") or {}).get("context", [])
+    # Prefer the nearest explicit teacher assignment to a slide example.
+    ordered = sorted(context, key=lambda s: abs(s["segment"] - mark["audio"]["segment"]))
+    for s in ordered:
+        if not trusted_speaker(s):
+            continue
+        for line in s["text"].split("。"):
+            if ASSIGNED.search(line) and not any(p.search(line) for p in (OLD, QUESTION, NEGATIVE)):
+                return line
+    return " ".join(slides["pages"][n] for n in group) if group else ""
+
+
+def question_terms(body):
+    mention = ASSIGNED.search(body)
+    if not mention:
+        return []
+    return [f"第{n}题" for n in sorted(problem_labels(mention[1]))]
+
+
 def homework(doc, terms, body):
-    mention = re.search(r"(?:作业|练习|对应题).{0,6}?第?\s*([一二三四五六七八九十百\d]+)\s*题", body)
-    target = mention[1] if mention else None
+    mention = ASSIGNED.search(body)
+    targets = problem_labels(mention[1]) if mention else set()
     options = []
     for n, text in sorted(doc["pages"].items()):
         questions = list(PROBLEM.finditer(text))
@@ -164,9 +216,9 @@ def homework(doc, terms, body):
             label = match[1] or match[2]
             end = questions[i+1].start() if i+1 < len(questions) else len(text)
             block = text[match.start():end].strip()
-            if target and label != target:
+            if targets and targets.isdisjoint(problem_labels(label)):
                 continue
-            if contains(block, terms) or target == label:
+            if contains(block, terms) or targets:
                 options.append((int(contains(block, terms)), label, n, block, match.start()))
     return max(options, key=lambda x: x[0], default=None)
 
@@ -234,8 +286,7 @@ def plan_reading(topic, mark, docs, claims):
              "这份资料补足了当前主题的例题或解题步骤。", stop)
     else:
         gaps.append("补充教材没有找到可核对的相关内容。")
-    context = " ".join(slides["pages"][n] for n in group) if group else ""
-    context += " ".join(s["text"] for s in (mark.get("audio") or {}).get("context", []))
+    context = assignment(slides, group, mark)
     work = first("homework")
     task = homework(work, terms, context) if work else None
     if task:

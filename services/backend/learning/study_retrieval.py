@@ -166,10 +166,19 @@ def _entry(row, page, role):
                 state=row.state, role=role, pages=[dict(page=row.page, **page, **({"ocr": True} if row.ocr else {}))])
 
 
-def book_neighborhood(db, owner, course, asset_id, terms, *, anchors=(), radius=5):
+def book_neighborhood(db, owner, course, asset_id, terms, *, anchors=(), radius=5, labels=()):
     """Spend a separate shortlist per book. Retrieve the actual adjacent pages,
     not just other matches, so a continuation with no topic text can survive."""
     numbers = set(anchors)
+    if labels:
+        # Page extraction may leave a gap between 第 and a digit. Reserve
+        # exact exercise identifiers before the general top-16 topic budget.
+        compact = func.replace(pages.c.folded, " ", "")
+        labels = [func.strpos(compact, label) > 0 for label in labels]
+        numbers.update(db.scalars(select(pages.c.page)
+            .join(documents).join(Asset, Asset.id == pages.c.asset_id)
+            .where(Asset.owner == owner, Asset.course_id == course, ~Asset.internal_snapshot,
+                   Asset.id == asset_id, ready(), or_(*labels)).order_by(pages.c.page).limit(16)))
     if terms:
         for row in _rows(db, owner, course, asset_id, list(terms)[:16], 16):
             numbers.add(row.page)

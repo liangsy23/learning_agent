@@ -7,11 +7,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from .advice_schema import schedule
-from .assessment_scope import active_rule
+from .assessment_scope import assessments
+from .exam_schema import exams
 from .auth import Db, Principal
 from .classroom_schema import recordings
 from .db import Asset
@@ -53,9 +54,22 @@ def get_lesson(db, owner, key, *, lock=False, teaching=False):
     return lesson
 
 
+def teaching_held(owner, course_id):
+    """Use one restriction for old links, interactive teaching and queued jobs."""
+    now = int(time.time())
+    external = select(assessments.c.id).where(
+        assessments.c.owner == owner,
+        or_(assessments.c.ends_at.is_(None), assessments.c.ends_at > now),
+        or_(course_id is None, assessments.c.course_id.is_(None), assessments.c.course_id == course_id),
+    ).correlate_except(assessments).exists()
+    exam = select(exams.c.id).where(
+        exams.c.owner == owner, exams.c.state == "active", exams.c.ends_at > now,
+    ).correlate_except(exams).exists()
+    return or_(external, exam)
+
+
 def check_teaching(db, owner, course_id):
-    rule = active_rule(db, owner)
-    if rule and (not course_id or not rule.course_id or rule.course_id == course_id):
+    if db.scalar(select(teaching_held(owner, course_id))):
         raise HTTPException(409, "请先独立完成本场考核，交卷后再回看。")
 
 
@@ -143,7 +157,8 @@ def window(segments, offset_ms):
         return None  # Do not silently attribute a long silence to a different topic.
     center = segments[i]
     context = [dict(segment=n, start_ms=s["start_ms"], end_ms=s["end_ms"],
-                    text=s["text"][:1500], speaker=s.get("speaker", "unknown"))
+                    text=s["text"][:1500], speaker=s.get("speaker", "unknown"),
+                    **({"speaker_confidence": s["speaker_confidence"]} if "speaker_confidence" in s else {}))
                for n in range(max(i - 2, 0), min(i + 3, len(segments)))
                if (s := segments[n])["end_ms"] >= center["start_ms"] - 15000
                and s["start_ms"] <= center["end_ms"] + 15000]

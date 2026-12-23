@@ -63,7 +63,7 @@ class ProductivityJourneyTest {
         }
     }
 
-    @Test fun openDesktopMarkAndReturnToTextbook() {
+    private fun openReview(): CurrentUi {
         val ui = login()
         ui.click("学习")
         ui.icon("课堂录音")
@@ -75,6 +75,23 @@ class ProductivityJourneyTest {
         }
         ui.waitText("回听原声 · 0:59")
         ui.waitText("归一化阻抗")
+        return ui
+    }
+
+    @Test fun openMatchingBookFromRecording() {
+        val ui = openReview()
+        ui.click("这段原声涉及的资料（3）")
+        ui.waitText("本周作业.pdf")
+        ui.click("电磁场应用.pdf · 印页 143 · PDF 155")
+        screen.waitUntil(90_000) {
+            screen.onAllNodes(hasContentDescription("课件第 155 页")).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.click("回到补读")
+        ui.waitText("回听原声 · 0:59")
+    }
+
+    @Test fun openDesktopMarkAndReturnToTextbook() {
+        val ui = openReview()
         ui.waitText("返回 印页 89 · PDF 89")
         ui.click("印页 143 · PDF 155")
         screen.waitUntil(90_000) { screen.onAllNodes(hasContentDescription("课件第 155 页")).fetchSemanticsNodes().isNotEmpty() }

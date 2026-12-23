@@ -8,7 +8,7 @@ import './LessonReview.css'
 
 type Mark = Tap & {
   revision:number; unavailable?:boolean
-  audio?:{segment:number; start_ms:number; context:{segment:number; text:string; start_ms:number}[]}
+  audio?:{segment:number; start_ms:number; links?:Link[]; context:{segment:number; text:string; start_ms:number}[]}
 }
 type Link = {link_id:string; material_id:string; name:string; page:number; printed_page:number|null; excerpt:string; scan:boolean; ocr:boolean}
 type Requirement = {claim_id:string; quote:string; session:string; source:string; status:string;
@@ -208,6 +208,14 @@ function LessonBody({request, initial, lesson, assets, open, practice}:Props & {
           <button onClick={()=>play(plan.mark.audio!.start_ms)}>从前一句回听</button>
           {plan.mark.audio.context.map(s=><button key={s.segment} className="lesson-utterance"
             aria-current={s.segment===plan.mark.audio!.segment} onClick={()=>play(s.start_ms)}>{clock(s.start_ms)}　{s.text}</button>)}
+          {!!plan.mark.audio.links?.length&&<details className="lesson-audio-links">
+            <summary>这段原声涉及的资料（{plan.mark.audio.links.length}）</summary>
+            <div className="lesson-actions">{plan.mark.audio.links.map(link=>
+              <button key={link.link_id} disabled={busy}
+                onClick={()=>void run(async()=>open(entry,await action('open',{link_id:link.link_id})))}>
+                {link.name} · {pageLabel(link)}
+              </button>)}</div>
+          </details>}
         </> : <p>标记附近还没有可核对的转写。</p>}
       </div>}
       <div className="lesson-actions">

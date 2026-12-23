@@ -20,6 +20,10 @@
 .lesson-review .lesson-input label {white-space: nowrap; flex: none}
 .lesson-review .lesson-input input {width: 84px}
 .lesson-review .lesson-actions select {flex: 1; min-width: 140px}
+@media (max-width: 560px) {
+  .lesson-review .lesson-actions select[aria-label="切换疑点"] {flex-basis: 100%}
+  .lesson-review .lesson-audio-links button {max-width: 100%; text-align: left; overflow-wrap: anywhere}
+}
 .lesson-review .lesson-claims p {padding: 8px 0}
 .lesson-review .lesson-claims span, .lesson-review audio {display: block; width: 100%}
 .lesson-review .lesson-sound audio {margin: 8px 0; height: 40px}

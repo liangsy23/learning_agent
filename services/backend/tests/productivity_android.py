@@ -15,6 +15,7 @@ ORIGIN = "http://127.0.0.1:8010"
 NAMESPACE = "dev.learning.agent."
 TESTS = {
     "storage": "LessonMarkDeviceTest",
+    "links": "ProductivityJourneyTest#openMatchingBookFromRecording",
     "lesson": "ProductivityJourneyTest#openDesktopMarkAndReturnToTextbook",
     "teaching": "ProductivityJourneyTest#verifyEarlierReasonAndReturnToNewCourse",
     "experiment": "ProductivityJourneyTest#verifyWebExperimentAndOpenSource",

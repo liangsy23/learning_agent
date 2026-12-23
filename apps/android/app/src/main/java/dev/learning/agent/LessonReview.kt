@@ -360,6 +360,16 @@ private fun LessonPlan(plan: JSONObject, busy: Boolean, explanation: String,
                         else MaterialTheme.colorScheme.onSurface)
             }
         }
+        val refs = audio?.optJSONArray("links")?.objects().orEmpty()
+        if (refs.isNotEmpty()) {
+            var showRefs by remember { mutableStateOf(false) }
+            TextButton(onClick = { showRefs = !showRefs }) { Text("这段原声涉及的资料（" + refs.size + "）") }
+            if (showRefs) refs.forEach { link ->
+                OutlinedButton(enabled = !busy, onClick = {
+                    request("open", JSONObject().put("link_id", link.getString("link_id")), open)
+                }) { Text(link.getString("name") + " · " + link.pageTitle()) }
+            }
+        }
     }
     Text((plan.optionalText("topic") ?: "这一页") + " · 补读路线", style = MaterialTheme.typography.titleMedium)
     TextButton(enabled = !busy, onClick = explain) { Text("讲讲这一页") }
