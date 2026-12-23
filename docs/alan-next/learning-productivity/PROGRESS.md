@@ -66,3 +66,15 @@ Android 28 TCG 模拟器通过 2 项仪器测试。第一次跨端测试未能�
 - 两端对话保留原题和常用操作，邀请展示依据、保留或拒绝。复平面、补偿前后读数、波形点选、两种换题判分和跟进回访都从服务端读取。网页初测发现全局 svg 样式把波形高度压到 23 像素，修正并加入真实画布尺寸检查。干扰后的重试沿用客户端编号，回读只有一次预测和一次交卷。
 - apps/web 下 npm run build 及 node scripts/test-study-ui.mjs、test-lesson-path.mjs、test-evidence.mjs、test-experiments.mjs 均退出 0。services/backend 核库后，LEARNING_SHARED_MEMORY=true ALAN_PRODUCTIVITY_DEMO=1 PYTHONPATH=. python tests/productivity_experiments.py --data <隔离样例目录> --screenshots <临时目录> --resume。在同一实验恢复途中补测并再次读回，1340 像素下阻抗补偿、390 像素下移动断点和 CSV 空白乱序检查均通过，使用 QwenPaw 协议替身，服务端实际判分。后续用新账号从未生成邀请开始重放。
 - Android 新增单测在实现前缺类型。apps/android 按 P1 离线命令重新构建应用和仪器 APK，6 项 JVM 测试通过。API 28 模拟器通过 ProductivityJourneyTest#verifyWebExperimentAndOpenSource，77.334 秒，OK (1 test)，退出 0。在 Android 读回网页完成的两项阻抗判分，查看推荐依据，回到新课原题第 1 页。下一步进行 P4 的整链、升级和效果采集验证。
+
+## P4 · 数据升级和教学回放（第一部分）
+
+- 从完整基点用 git archive 取旧版后端、迁移与共享资源，在本任务库的临时 schema 内用旧 FastAPI 写合成样本。services/backend 核库后，ALAN_ISOLATED_TEST_DB=1 ALAN_PRODUCTIVITY_DEMO=1 PYTHONPATH=. python tests/productivity_upgrade.py。0030 → 0034 → 再次升级 → 0030 → 0034，退出 0。逐表检查旧行内容和文件摘要，43 张表、336 行与 8 个文件无变化。新增 10 张表。回退只在新表尚无写入的临时 schema 执行。另一轮从空 schema 装到 0034。
+- 首次完整隔离回归于 229 通过后遇到 3 个旧扫描测试失败。原因是合成教材的扫描页仍在测试队列。新增仅回收本夹具、本账号和确切文件 ID 的 OCR 测试清理。按 P3 的核库方式运行 ALAN_ISOLATED_TEST_DB=1 PYTHONPATH=. python tests/run_isolated.py tests/test_lesson_marks.py tests/test_attempt_evidence.py tests/test_personal_teaching.py tests/test_library_scan.py 为 23 通过。去掉路径跑完整 tests，共 524 通过，2 个警告，304.83 秒，退出 0。
+- 本地合成语音的两次 eSpeak 测试丢失术语。改用本地 MeloTTS 后真实火山、DeepSeek 和 Worker 均成功，但有同音错词。第三次在实际转写中关联了第 11、41、15 页，单独复核无误的合成原文时却漏了 41。另加遗漏逐字句、学生发言和标题反转的回归，先有 2 项失败，修正后 11 项通过。新增确定性补取只接受候选页中唯一出现的完整原句，不以命中推断考试要求。重启后再次调用真实服务，原音转写只命中第 11 页，已知准确文字独立复核命中 11、41。两路分开报告。
+- 同一批新账号在独立回环阅读器和替代模型协议下，经过浏览器标记、后台转写及分析、第五十九段回听、双次原页批注、读图练习与补充说明。新上传的更正通知让例题范围延至第 158 页，添加推导练习，原答不变。不同历史的三组相同提问与两组从零生成的真实判分流程均通过。应用重启后，网页和 Android API 28 新包名均读回网页完成的实验。实际下一轮教学从诊断变为跳过，标记实验结果存疑后又诊断，撤销后重新跳过。具体命令、合成时间调整和服务边界在 DEMO.md 与 TEST_REPORT.md。下一步检查原生出题服务、扩展异常输入和三组试用采集。
+
+### P4 · 原生模型与重启检查
+
+- 在独立回环 QwenPaw（版本 2.3.1b2）装入本分支的学习插件，关闭通用宿主工具。模型列表不接受 deepseek-chat 配置，查供应商可用模型后以 deepseek-flash 配置成功。真实调用 study.run_model 取得通过校验的四项读图题。进一步运行 tests/productivity_runtime.py，真实 Backend 从补读页签发出题请求，原生技能和模型返回四项选择，未提前泄题，来源作业 PDF 2，重复提交只产生一份活动。加 --teaching 的同题跨学期提问完成正式 Worker 和复核，返回两条证据与跳过动作，无额外邀请。两次退出 0。仅测试独立的结构化出题和跨学期对话，不含通用主机命令、回调写入或生产部署。
+- 隔离 Android 测试包名 dev.learning.agent.productivity。重启后按 tests/productivity_android.py 的 experiment、lesson 两个检查点复测，149.459 秒与 155.080 秒，均 OK (1 test)。复测迁移结果相同。新增脱敏指标脚本的三项测试先失败再通过。合成资料、课堂检索、校验、旧扫描队列、教学选择和脱敏导出组合复测 44 通过，2 个警告，退出 0。下一步复查多资料引用和不确定条件，并补充最终交付文件。

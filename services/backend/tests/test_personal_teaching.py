@@ -11,7 +11,7 @@ from learning import agent_store as store, agent_worker
 from learning.agent_schema import conversations, events, runs
 from learning.db import Binding, Asset, sessions
 from learning.workspace_schema import activities
-from productivity_fixture import build_course, seed_student
+from productivity_fixture import sample_student
 from test_attempt_evidence import student, history_client  # noqa: F401
 
 
@@ -27,12 +27,12 @@ def turn(s, **extra):
 
 @pytest.mark.parametrize("profile,expected,count", [
     ("independent", "skip", 2), ("helped", "probe", 1), ("empty", "probe", 0)])
-def test_same_current_material_three_histories(client, accounts, profile, expected, count, monkeypatch):
+def test_same_current_material_three_histories(client, accounts, profile, expected, count, monkeypatch, request):
     from learning.personal_teaching import decide
     from learning.followup_evidence import course_review
     from learning.study_execution import guidance
     monkeypatch.setenv("LEARNING_SHARED_MEMORY", "true")
-    s = seed_student(client, accounts[0][0], accounts[1], profile, build_course())
+    s = sample_student(client, accounts, profile, request)
     run = turn(s)
     with sessions() as db:
         plan = decide(db, run)

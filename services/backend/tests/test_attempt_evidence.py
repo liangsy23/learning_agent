@@ -8,14 +8,14 @@ from sqlalchemy import select, update
 from learning import study
 from learning.db import Asset, sessions
 from learning.workspace_schema import activities
-from productivity_fixture import build_course, seed_student
+from productivity_fixture import sample_student
 from test_mastery_followups import card, fixture, grade  # noqa: F401
 
 
 @pytest.fixture
-def student(client, accounts, monkeypatch):
+def student(client, accounts, monkeypatch, request):
     monkeypatch.setenv("LEARNING_SHARED_MEMORY", "true")
-    return seed_student(client, accounts[0][0], accounts[1], "independent", build_course())
+    return sample_student(client, accounts, "independent", request)
 
 
 def test_variants_track_goals_conditions_and_representation():

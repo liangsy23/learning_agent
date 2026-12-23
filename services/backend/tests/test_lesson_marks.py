@@ -4,13 +4,12 @@ from uuid import uuid4
 
 import pytest
 
-from productivity_fixture import build_course, seed_student
+from productivity_fixture import sample_student
 
 
 @pytest.fixture
-def lesson(client, accounts):
-    names, password = accounts
-    return seed_student(client, names[0], password, "empty", build_course())
+def lesson(client, accounts, request):
+    return sample_student(client, accounts, "empty", request)
 
 
 def position(lesson, **fields):

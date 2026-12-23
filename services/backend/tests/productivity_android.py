@@ -1,0 +1,111 @@
+"""Replay a selected Android checkpoint on an explicitly selected ephemeral emulator."""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import httpx
+from productivity_fixture import require_lab
+
+APP = "dev.learning.agent.productivity"
+ORIGIN = "http://127.0.0.1:8010"
+NAMESPACE = "dev.learning.agent."
+TESTS = {
+    "storage": "LessonMarkDeviceTest",
+    "lesson": "ProductivityJourneyTest#openDesktopMarkAndReturnToTextbook",
+    "teaching": "ProductivityJourneyTest#verifyEarlierReasonAndReturnToNewCourse",
+    "experiment": "ProductivityJourneyTest#verifyWebExperimentAndOpenSource",
+}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("checkpoint", choices=TESTS)
+    parser.add_argument("--data", type=Path, required=True)
+    parser.add_argument(
+        "--install", action="store_true", help="Install separately built lab application and tests"
+    )
+    parser.add_argument("--avd", required=True)
+    args = parser.parse_args()
+    require_lab()
+    serial = os.environ.get("ANDROID_SERIAL", "")
+    if not re.fullmatch("emulator-[0-9]+", serial) or not __debug__:
+        raise SystemExit("Select a disposable ANDROID_SERIAL=emulator-… and keep assertions enabled")
+
+    def adb(*cmd, stdin=None):
+        return subprocess.run(
+            ["adb", "-s", serial, *cmd], stdin=stdin, check=True, capture_output=True, timeout=390
+        ).stdout.decode(errors="replace")
+
+    assert adb("emu", "avd", "name").splitlines()[0].strip() == args.avd
+    assert adb("shell", "getprop", "sys.boot_completed").strip() == "1"
+    assert httpx.get(ORIGIN + "/health/ready", trust_env=False).raise_for_status().json()["status"] == "ready"
+    if args.install:
+        root = Path(__file__).resolve().parents[3] / "apps/android/app/build/outputs/apk"
+        for apk, name in [
+            (root / "debug/app-debug.apk", APP),
+            (root / "androidTest/debug/app-debug-androidTest.apk", APP + ".test"),
+        ]:
+            sdk = Path(os.environ["ANDROID_HOME"])
+            aapt = sorted((sdk / "build-tools").glob("*/aapt"))[-1]
+            info = subprocess.check_output([aapt, "dump", "badging", apk], text=True)
+            assert info.startswith("package: name='" + name + "'"), "Build with -PalanApplicationId=" + APP
+            assert "Success" in adb("install", "-r", "-t", str(apk))
+    student = json.loads((args.data / "students.json").read_text())["independent"]
+    name = student["name"]
+    assert re.fullmatch(r"demo-independent-[a-f0-9]{8}", name)
+    existing = [line for line in adb("reverse", "--list").splitlines() if " tcp:8010 " in line]
+    if not existing:
+        adb("reverse", "--no-rebind", "tcp:8010", "tcp:8010")
+    assert " tcp:8010 tcp:8010" in adb("reverse", "--list")
+    if args.checkpoint != "storage":
+        # The debug app reads and removes this private file once. No password in argv or logs.
+        with (args.data / "password").open("rb") as secret:
+            adb(
+                "shell",
+                "-T",
+                f"run-as {APP} sh -c 'mkdir -p cache && umask 077 && cat > cache/demo-session-once'",
+                stdin=secret,
+            )
+    test = NAMESPACE + TESTS[args.checkpoint]
+    result = adb(
+        "shell",
+        "am",
+        "instrument",
+        "-w",
+        "-r",
+        "-e",
+        "class",
+        test,
+        "-e",
+        "origin",
+        ORIGIN,
+        "-e",
+        "account",
+        name,
+        APP + ".test/androidx.test.runner.AndroidJUnitRunner",
+    )
+    safe = [
+        line
+        for line in result.splitlines()
+        if line.startswith(
+            (
+                "Time:",
+                "OK (",
+                "FAILURES",
+                "Tests run:",
+                "INSTRUMENTATION_CODE:",
+                "INSTRUMENTATION_STATUS: test=",
+            )
+        )
+    ]
+    print("\n".join(safe))
+    if not re.search(r"^OK \([1-9]\d* tests?\)", result, re.MULTILINE):
+        raise SystemExit("Android checkpoint failed. Inspect the selected test emulator.")
+
+
+if __name__ == "__main__":
+    main()

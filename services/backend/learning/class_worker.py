@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 from pathlib import Path
 
@@ -14,7 +15,7 @@ from .classroom import apply_millisecond_marks
 from .classroom_schema import lessons, personal_evidence, recordings
 from .db import Asset, sessions
 from .speech import transcribe
-from .lesson_requirements import supports_claim
+from .lesson_requirements import NEGATIVE, QUESTION, actions, supports_claim
 
 root = Path(os.environ["FILE_ROOT"])
 log = logging.getLogger(__name__)
@@ -129,6 +130,33 @@ def analyze_batch(client, prompt):
             time.sleep(attempt)
 
 
+def speaker_allowed(segment):
+    return str(segment.get("speaker", "")).lower() not in ("student", "学生", "learner")
+
+
+def safe_topic(topic, item):
+    """A free-form title cannot introduce policy that passed only a quote check."""
+    decisions = list(actions(topic))
+    if not decisions:
+        return not re.search(r"必考|不考|不要求|需要掌握|必须掌握", topic)
+    return decisions == [(item.get("action"), item.get("required"))]
+
+
+def literal_candidates(selected, batch):
+    """Recover omitted full sentences. Never infer policy or pick an ambiguous page."""
+    for i, segment in enumerate(batch):
+        if not speaker_allowed(segment):
+            continue
+        for sentence in re.split(r"[。；！!;\n]", segment["text"])[:8]:
+            quote = sentence.strip()
+            if (not 8 <= len(quote) <= 160 or len(re.findall(r"[^\W_]", quote)) < 8
+                    or QUESTION.search(quote) or NEGATIVE.search(quote) or list(actions(quote))):
+                continue
+            hits = [n for n, body in selected.items() if quote in body]
+            if len(hits) == 1:
+                yield dict(segment=i, topic=quote, page=hits[0], quote=quote, page_quote=quote)
+
+
 def analyze(segments, asset, chapter):
     pages = material_pages(asset)
     # Context never changes the local transcript indexes returned by the provider.
@@ -143,7 +171,10 @@ def analyze(segments, asset, chapter):
             answer = analyze_batch(client, {"transcript": [s["text"] for s in batch],
                 "start_segment": start, "context": context, "pages": selected,
                 "chapter_hint": chapter})
-            for item in answer["items"]:
+            linked_pages = set()
+            candidates = [(item, False) for item in answer["items"]]
+            candidates.extend((item, True) for item in literal_candidates(selected, batch))
+            for item, literal in candidates:
                 if not isinstance(item, dict):
                     continue
                 i, quote, topic = item.get("segment"), item.get("quote"), item.get("topic")
@@ -151,12 +182,18 @@ def analyze(segments, asset, chapter):
                         or not isinstance(quote, str) or not quote.strip() or quote not in batch[i]["text"]
                         or not isinstance(topic, str) or not topic.strip() or len(topic) > 160):
                     continue
+                if not speaker_allowed(batch[i]) or not safe_topic(topic, item):
+                    continue
                 if ("required" in item or "action" in item) and not supports_claim(
                         segments, {**item, "segment": start + i}, chapter):
                     continue
                 page = str(item.get("page", ""))
                 linked = (page in selected and isinstance(item.get("page_quote"), str)
                           and item["page_quote"].strip() and item["page_quote"] in selected[page])
+                if literal and (i, page) in linked_pages:
+                    continue
+                if linked:
+                    linked_pages.add((i, page))
                 evidence.append(
                     {
                         "topic": item["topic"],
@@ -167,6 +204,7 @@ def analyze(segments, asset, chapter):
                         "page": (int(page) if page.isdigit() else 1) if linked else None,
                         "chapter": "课件 · " + page if linked else "",
                         "material_quote": item["page_quote"] if linked else "",
+                        **({"match": "verbatim"} if literal else {}),
                     }
                 )
     return evidence

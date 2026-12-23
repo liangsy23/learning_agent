@@ -96,3 +96,39 @@ def test_late_page_and_reversed_model_claim(monkeypatch):
     monkeypatch.setattr(class_worker, "analyze_batch", respond)
     result = class_worker.analyze(rows("今年期末不要求证明。"), SimpleNamespace(id="key"), "校准参考面")
     assert [(e["topic"], e["page"]) for e in result] == [("校准参考面", 41)]
+
+
+def test_verbatim_second_sentence_is_preserved_when_model_omits_its_page(monkeypatch):
+    from types import SimpleNamespace
+    from learning import class_worker
+
+    first = "先固定参考面和参考阻抗"
+    second = "实验之前，请校准参考面"
+    duplicate = "按照图中的提示进行操作"
+    third = "请确认探头是否已经连接"
+    text = "。".join([first,second,duplicate]) + "。"
+    data = rows(text, third + "。")
+    data[1]["speaker"] = "student"
+    monkeypatch.setattr(class_worker, "material_pages", lambda asset: {
+        "11":first, "24":duplicate, "32":duplicate, "67":second, "88":third})
+    monkeypatch.setattr(class_worker, "analyze_batch", lambda *args: {"items":[
+        {"segment":0,"topic":"参考平面","quote":first,"page":11,"page_quote":first}
+    ]})
+    result = class_worker.analyze(data, SimpleNamespace(id="asset"), "反射")
+    assert [r["page"] for r in result] == [11,67]
+    assert result[1]["quote"] == result[1]["material_quote"] == second
+    assert result[1]["segment"] == 0 and result[1]["match"] == "verbatim"
+    assert result[1]["material_id"] == result[1]["file_revision"] == "asset"
+
+
+def test_topic_cannot_smuggle_an_inverted_requirement_or_attribute_student_speech(monkeypatch):
+    from learning import class_worker
+
+    data = rows("本学期不要求推导圆图。","我们一定要推导圆图。")
+    data[1]["speaker"] = "student"
+    monkeypatch.setattr(class_worker,"analyze_batch",lambda *args:{"items":[
+        {"segment":0,"topic":"本学期要求推导圆图","quote":"不要求推导圆图"},
+        {"segment":1,"topic":"圆图推导","quote":"推导圆图"},
+        {"segment":0,"topic":"圆图","quote":"不要求推导圆图"},
+    ]})
+    assert [r["topic"] for r in class_worker.analyze(data, None, "圆图")] == ["圆图"]
