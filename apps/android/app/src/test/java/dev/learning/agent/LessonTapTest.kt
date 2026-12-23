@@ -8,6 +8,15 @@ class LessonTapTest {
     private val recording = UUID.randomUUID().toString()
     private val asset = UUID.randomUUID().toString()
 
+    @Test fun markClockCountsOnlyCommittedMonoSamples() {
+        assertEquals(0L, recordedOffsetMs(44))
+        assertEquals(0L, recordedOffsetMs(44 + 31))
+        assertEquals(1L, recordedOffsetMs(44 + 32))
+        // The last tap arrived 5283 ms after startup, but the WAV ended at 5248 ms.
+        assertEquals(5248L, recordedOffsetMs(44 + 5248L * 32))
+        assertEquals(59999L, recordedOffsetMs(44 + 60000L * 32 - 1))
+    }
+
     @Test fun rapidPageChangesDoNotCoalesceAndRetriesAreStable() {
         val first = LessonTap.at(recording, 59999L, asset, 12)
         val second = LessonTap.at(recording, 59999L, asset, 13)

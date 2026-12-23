@@ -4,6 +4,9 @@ import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
+// Recorder writes a 44-byte WAV header and mono, 16-bit PCM at 16 kHz.
+internal fun recordedOffsetMs(wavBytes: Long): Long = (wavBytes - 44L).coerceAtLeast(0L) / 32L
+
 /** Persist the page visible at the tap, never the page visible at upload time. */
 internal data class LessonTap(
     val id: String,

@@ -1,5 +1,6 @@
 """Opt-in live providers. Always synthesize a fresh recording, never accept a file or account."""
 
+import argparse
 import os
 import secrets
 import subprocess
@@ -23,7 +24,7 @@ def class_files():
     return sources
 
 
-def synthesize():
+def synthesize(pauses=False):
     import numpy as np
     import sherpa_onnx as sh
 
@@ -34,9 +35,22 @@ def synthesize():
     config = sh.OfflineTtsConfig(model=sh.OfflineTtsModelConfig(vits=vits, num_threads=2))
     if not config.validate():
         raise RuntimeError("Use an isolated Melo Mandarin TTS installation")
-    sound = sh.OfflineTts(config).generate(TEXT, sid=0, speed=0.93)
-    samples = np.asarray(sound.samples, dtype=np.float32)
-    assert len(samples) and np.isfinite(samples).all() and np.abs(samples).max() > 0
+    voice = sh.OfflineTts(config)
+    # Keep the words identical. Compare the continuous reading with separately
+    # synthesized sentences to isolate recognition and segmentation errors.
+    parts = [s + "。" for s in TEXT.split("。") if s] if pauses else [TEXT]
+    assert "".join(parts) == TEXT
+    chunks = []
+    rate = 0
+    for part in parts:
+        sound = voice.generate(part, sid=0, speed=0.93)
+        if chunks:
+            assert sound.sample_rate == rate
+            chunks.append(np.zeros(round(rate * 0.65), dtype=np.float32))
+        rate = sound.sample_rate
+        chunks.append(np.asarray(sound.samples, dtype=np.float32))
+    samples = np.concatenate(chunks)
+    assert rate > 0 and len(samples) and np.isfinite(samples).all() and np.abs(samples).max() > 0
     mono = subprocess.check_output(
         [
             "ffmpeg",
@@ -45,7 +59,7 @@ def synthesize():
             "-f",
             "f32le",
             "-ar",
-            str(sound.sample_rate),
+            str(rate),
             "-ac",
             "1",
             "-i",
@@ -66,6 +80,11 @@ def synthesize():
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--pauses", action="store_true", help="Read each sentence separately, with 650 ms between sentences"
+    )
+    args = parser.parse_args()
     from learning.auth import hasher
     from learning.class_worker import work_once
     from learning.db import User, sessions
@@ -75,7 +94,7 @@ def main():
         raise RuntimeError("Explicit opt-in required for the two real providers")
     if not all(os.getenv(k) for k in ("SPEECH_API_KEY", "CLASS_MODEL_KEY", "SPEECH_RESOURCE_ID")):
         raise RuntimeError("Configure speech and classroom model credentials in the lab")
-    audio, duration = synthesize()
+    audio, duration = synthesize(pauses=args.pauses)
     name, password = "demo-speech-" + uuid4().hex[:8], secrets.token_urlsafe(24)
     with sessions.begin() as db:
         db.add(User(name=name, password_hash=hasher.hash(password)))
@@ -124,6 +143,7 @@ def main():
         links = [e for e in evidence if e.get("link_id")]
         assert all(e.get("material_id") == asset and e.get("file_revision") == asset for e in links)
         print("Verified quotations:", len(evidence), "Verified slide pages:", [e["page"] for e in links])
+        print("ASR run located slide 41:", any(e["page"] == 41 for e in links))
         path = "/api/classroom/marks/" + mark + "/route"
         journey = api.post(path, json={}).raise_for_status().json()
         assert journey["mark"]["audio"] and journey["mark"]["page"] == 11

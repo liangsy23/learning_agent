@@ -7,6 +7,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.security.MessageDigest
+import org.json.JSONObject
 import org.junit.Rule
 import org.junit.Test
 
@@ -31,6 +33,58 @@ class ProductivityJourneyTest {
         val match = hasText(label, substring = true) and hasClickAction()
         screen.waitUntil(90_000) { screen.onAllNodes(match).fetchSemanticsNodes().isNotEmpty() }
         screen.onAllNodes(match).onLast().performSemanticsAction(SemanticsActions.OnClick)
+    }
+
+    @Test fun recordTwoPagesAndAttach() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val ctx = inst.targetContext
+        val args = InstrumentationRegistry.getArguments()
+        require(ctx.packageName == "dev.learning.agent.productivity")
+        require(android.os.Build.HARDWARE in setOf("ranchu", "goldfish"))
+        require(args.getString("microphone") == "emulator-only")
+        val lesson = requireNotNull(args.getString("lesson"))
+        val asset = requireNotNull(args.getString("slides"))
+        login()
+        val classes = Classes(ctx)
+        val sync = ClassSync(classes)
+        sync.sync()
+        check(classes.activeLesson() == null && !classes.automaticRecording)
+        check(Recorder.captureState.value.phase == CapturePhase.IDLE)
+        ctx.startForegroundService(Recorder.startIntent(ctx))
+        val id: String
+        try {
+            screen.waitUntil(45_000) {
+                val state = Recorder.captureState.value
+                state.phase == CapturePhase.RECORDING &&
+                    android.os.SystemClock.elapsedRealtime() - (state.startedAt ?: Long.MAX_VALUE) >= 1_000
+            }
+            id = requireNotNull(Recorder.captureState.value.recordingId)
+            check(!Recorder.markDoubt(ctx, "another-recording", asset, 12))
+            check(Recorder.markDoubt(ctx, id, asset, 13))
+            check(Recorder.markDoubt(ctx, id, asset, 14))
+            check(Recorder.captureState.value.markCount == 2)
+        } finally {
+            ctx.startService(Recorder.stopIntent(ctx))
+        }
+        screen.waitUntil(45_000) { Recorder.captureState.value.phase == CapturePhase.IDLE }
+        check(!Recorder.markDoubt(ctx, id, asset, 15))
+        val pending = classes.recordingItems().single { it.id == id }
+        check(pending.state == RecordingUploadState.UNASSIGNED && pending.lessonId == null)
+        val taps = pending.pageMarks
+        check(taps.map { it.page } == listOf(13, 14) && taps[0].id != taps[1].id)
+        val store = RecordingStore(classes.directory(classes.identity))
+        val audio = store.audio().single { store.row(it)?.id == id }
+        check(taps[0].offsetMs in 1..taps[1].offsetMs && taps[1].offsetMs <= recordedOffsetMs(audio.length()))
+        val sha = MessageDigest.getInstance("SHA-256").digest(audio.readBytes())
+            .joinToString("") { "%02x".format(it) }
+        check(classes.associateRecording(id, lesson))
+        sync.sync()
+        sync.sync()
+        val uploaded = classes.recordingItems().single { it.id == id }
+        check(uploaded.state == RecordingUploadState.UPLOADED && uploaded.lessonId == lesson)
+        check(taps == uploaded.pageMarks && !audio.exists())
+        val receipt = JSONObject().put("recording", id).put("sha256", sha).put("marks", taps.payload())
+        File(ctx.cacheDir, "demo-capture-receipt.json").writeText(receipt.toString())
     }
 
     @Test fun verifyEarlierReasonAndReturnToNewCourse() {
