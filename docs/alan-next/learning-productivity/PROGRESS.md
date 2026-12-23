@@ -120,3 +120,10 @@ Android 28 TCG 模拟器通过 2 项仪器测试。第一次跨端测试未能�
 - `apps/android` 重建调试和仪器包、运行 JVM，14 秒，退出 0，7 项单测通过。`services/backend` 核库后，`ALAN_SIMULATED_MIC=1` 下执行 `tests/productivity_android.py --install capture`，设备 81.475 秒，整个脚本退出 0。WAV 4608 毫秒，标记 3456、3712 毫秒，两页编号各出现一次，音频摘要相同。复查测试包麦克风授权已恢复关闭。此处未调用语音供应商。
 - 另加 `tests/productivity_live.py --pauses` 作为合成语音对照，按 DEMO 第 7 节单独授权。保持原文相同，逐句合成，句间留 650 毫秒。火山识别真实返回一段 120–10502 毫秒，仍有专业词误识别。DeepSeek 用这段转写定位课件第 11、41 页，准确原文对照也定位到两页，退出 0。此前连读样本漏第 41 页的记录保留。不能据一次对照判定分句解决了识别问题。
 - 下一步合并测试记录和演示步骤，检查分支、敏感内容及发布权限。
+
+## P4 · 最终验收与交付
+
+- `services/backend` 再核库执行 `ALAN_ISOLATED_TEST_DB=1 PYTHONPATH=. python tests/run_isolated.py`。默认关闭共享记忆，550 通过、2 警告、0 跳过，用时 281.79 秒，退出 0。与开启配置为同一批用例。`alembic heads` 与 `alembic current` 均为单头 0034。Web、Android、迁移、上游和评估明细见 [测试报告](TEST_REPORT.md)。
+- 补齐 [接入说明](README.md)、[演示手册](DEMO.md) 和测试报告。核对仓库内文档链接和 Bash 示例语法。对本次改动的 Python 文件执行 `ruff check --select E9,F63,F7,F82,B023`，通过。检查新增内容和提交历史，未发现本次使用的密钥、登录文件、录音、构建产物或其他项目改动。
+- 测试结束后关闭专用后端、Vite、AVD、私有 ADB 和本次 Gradle 守护进程。按本次唯一标签、名称与 ID 核对后清理剩余 13 个临时容器，复查本任务容器为零，测试端口均已关闭。没有改动其他服务。
+- 发布前核对 GitHub 目标仓库及远端引用，任务分支尚未占用，来源仍为指定基点。最终以 `git diff --check`、`git diff --cached --check`、基点到 HEAD 的差异与逐条父链检查为准。只发布任务分支，不改源分支或主分支。下一步由团队在授权环境复测实体手机、真实课堂和三组试用，重点核对术语误识别、教师身份与误打扰。
