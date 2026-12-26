@@ -1,5 +1,6 @@
 """Independent, private checks for one guided learning activity."""
 import json
+import re
 from functools import lru_cache
 from typing import Literal
 from uuid import uuid4
@@ -9,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
 
 from . import practice
 from .runtime_json import generate
-from .study_skills import concept_key, schemas, verify_product
+from .study_skills import concept_key, lesson_sentences, schemas, verify_product
 
 
 class Solution(BaseModel):
@@ -73,6 +74,7 @@ def unsupported_hints(product):
     for i, step in enumerate(product["steps"]):
         hint = step["hint"].strip()
         if (not hint.endswith(("?", "？")) or len(hint) > 96 or
+                re.search(r"^(?:根据定义.{1,35}(?:等于|是|为).{1,35}(?:除以|[\d/=＝])|将.{1,25}除以|代入.{1,25}[=＝]|先(?:计算|求出|代入))", hint) or
                 any(c in hint[:-1] for c in "。！？；;?!") or
                 practice.normalized(step["result"]).rstrip("。.") in practice.normalized(hint)):
             yield i
@@ -114,9 +116,10 @@ def inspect(origin, owner, kind, ref, candidate, *, example=None, relation=None)
     linked = kind == "graph" and candidate.get("version") == 2
     if kind == "quiz":
         schema = Solution
-        data.update(题目=candidate["question"], 选项=candidate["options"])
+        data.update(题目=candidate["question"], 选项=[{"下标": i, "内容": option} for i, option in enumerate(candidate["options"])])
         task = ("独立解这道单选题。仅在题意完整、原文能支持、只有一个选项正确且题干没有自带答案时，"
                 "unique 为 true，index 填正确选项从零开始的下标。否则 unique 为 false，index 为 null。"
+                "例句或备选表达不能证明真实图表有某种趋势。把示例当事实、依赖缺失图表时 unique 必须为 false。"
                 "explanation 给学生写两三句简明解析，给出关键公式或判断条件，指出一个易错点。")
         if relation:
             schema = RelationSolution
@@ -165,6 +168,21 @@ def inspect(origin, owner, kind, ref, candidate, *, example=None, relation=None)
                 "删除不必要的断言和重复行，改后适合手机阅读。凡依赖额外假设的数值必须写明假设或删掉。"
                 "图谱的 evidence 必须逐字来自原文。"
                 "没有足够依据且无法改正才返回 verdict=insufficient，replacement=null。")
+    grounded = False
+    if kind == "layers" and ref:
+        from . import local_model
+        if local_model.enabled(origin):
+            sentences = set(lesson_sentences(ref))
+            grounded = all(line in sentences for line in candidate["principle"].split("\n\n"))
+            if grounded:
+                data["原文"] = candidate["principle"]
+                task += "principle 为课件原句，不修改。按原句检查另外三项，迁移应用只提一个小问题，不能把答案一起写出。"
+    if kind == "layers":
+        task += ("逐项检查。类比对象、单位或变化率混淆时必须改正。原理不得增加材料没有的公式或常量假设。"
+                 "自己试答 transfer，若条件不全或需要额外知识，改成只需原文定义就能判断类别、方向或差别的小问题。"
+                 "有上述任意情况必须 revise，保留一句话 summary。")
+    if kind == "socratic":
+        task += "只问一个具体的小问题。若有多个问句、连续要求或直接给出答案，只保留一个推理起点，隐去结论。"
     if kind == "worked":
         task += ("独立重做这道例题，按题意检验每一步的条件、推理、数值、符号和单位。"
                  "如有学生给出的具体题目，不得更换数据或擅自补全条件。自拟例题需要清楚标注。"
@@ -244,6 +262,8 @@ def inspect(origin, owner, kind, ref, candidate, *, example=None, relation=None)
     if linked:
         return present(kind, candidate, (i for i, item in enumerate(check.checks)
                                          if item.scope != "对应" or item.verdict != "通过"))
+    if grounded and check.verdict == "revise" and check.replacement is not None:
+        check.replacement.principle = candidate["principle"]
     if check.verdict == "pass" and check.replacement is None:
         return present(kind, candidate)
     if check.verdict == "revise" and check.replacement is not None:

@@ -44,7 +44,7 @@ export function LearningHome({user,courses,lessons,notes,assets,recent,terms,ter
   <div className="lh-top">
    <button className="lh-state" onClick={calendar} style={{background:art.color}} title="查看课表">
     <svg width="54" height="54" viewBox="0 0 64 64" aria-hidden="true" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-     {art.layers.map((layer,i)=><path key={i} d={layer.d} stroke={layer.stroke||'none'} fill={('fill' in layer&&layer.fill)||'none'}/>)}
+     {art.layers.map((layer,i)=><path key={i} d={layer.d} stroke={layer.stroke||'none'} fill={('fill' in layer&&typeof layer.fill==='string'&&layer.fill)||'none'}/>)}
     </svg>
     <span><strong>{unavailable?'课表暂时不可用':label}</strong><small>{unavailable?'请检查网络后重试':detail}</small></span>
     <span><time>{clock(now)}</time><small>{weekday(now)}</small></span>

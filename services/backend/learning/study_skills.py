@@ -1,4 +1,5 @@
 """Source-based learning skills shared by chat, readers and the workspace."""
+import random
 import re
 import unicodedata
 from fractions import Fraction
@@ -32,6 +33,26 @@ class Quiz(BaseModel):
     def choices(self):
         practice.validate_quiz(self.model_dump())
         return self
+
+
+class ReadingQuiz(BaseModel):
+    phrase: str = Field(min_length=4, max_length=100)
+    meaning: Text
+    opposite: Text
+    alternative: Text
+    explanation: Text
+
+    def from_material(self, material):
+        phrase = quote_from(material, self.phrase.strip())
+        if not phrase or "〔不清〕" in phrase or len(phrase) > 120:
+            raise HTTPException(422, "这次出题未能在识别文字中核对原句，请换一段清楚的文字。")
+        options = [self.meaning, self.opposite, self.alternative]
+        if any(len(item) > 32 or re.search("不符合|错误选项|干扰项|正确含义", item) for item in options):
+            raise ValueError("Option contains a hint")
+        random.shuffle(options)
+        return practice.validate_quiz(dict(question=f"原文中的“{phrase}”在这里表示什么意思？",
+                                          options=options, correct=options.index(self.meaning),
+                                          explanation=self.explanation))
 
 
 class RelationQuiz(Quiz):
@@ -71,14 +92,38 @@ class Discussion(BaseModel):
     question: Text
 
 
-class Followup(Discussion):
+class Followup(BaseModel):
     feedback: Text
+    question: Text
 
 
 class Layers(BaseModel):
     intuition: Text
     principle: Text
     transfer: Text
+    summary: str = Field(default="", max_length=180, description="一句话概括本知识点，保留适用条件。")
+
+
+def lesson_sentences(material):
+    # Keep complete sentences, including conditions that may follow a semicolon.
+    rows = [" ".join(s.split()) for s in re.split(r"(?<=[。！？])|\n\s*\n", material)
+            if 6 <= len(s.strip()) <= 240 and s.strip().endswith("。")]
+    # A lone caption should not displace a page of formulas or bullet points.
+    return rows if sum(map(len, rows)) * 2 >= len(material) else []
+
+
+class ReadingLayers(BaseModel):
+    lines: list[int] = Field(min_length=1, max_length=3)
+    intuition: Text
+    summary: Text
+    question: Text
+
+    def from_material(self, sentences):
+        if any(i < 1 or i > len(sentences) for i in self.lines):
+            raise ValueError("Invalid lesson reference")
+        principle = "\n\n".join(sentences[i-1] for i in sorted(set(self.lines)))
+        return Layers(principle=principle, intuition=self.intuition, summary=self.summary,
+                      transfer=self.question).model_dump()
 
 
 class Edge(BaseModel):
@@ -158,6 +203,44 @@ class Graph(BaseModel):
         self.edges = edges
         self.focus = labels.get(concept_key(self.focus), self.focus)
         return self
+
+
+class SourceLink(BaseModel):
+    line: int = Field(ge=1)
+    verb: Label
+
+
+class SourceMap(BaseModel):
+    statements: list[SourceLink] = Field(min_length=1, max_length=7)
+
+
+# A glossary exported from a PDF can separate a term and definition with a
+# translation and page reference. Display the terms, keep the uncut evidence.
+GLOSSARY = re.compile(
+    r"^(?P<term>(?=[^\n]{0,31}[\u3400-\u9fff])[\w ·（）()/–-]{2,32})\n(?:[A-Za-z][^\n。]{0,60}\n){0,3}"
+    r"(?:[\d.]+[，, ]*)?(?:书页|页码|第)\s*\d[\d \-–—、]*页?\n"
+    r"(?P<definition>(?:给定|描述|表示|指|是|用于|包括|定义为|满足|定义在|等于|要求|由|反映|刻画|把|将)"
+    r"[^。；\n]{2,60}(?:\n[^。；\n]{1,22})?)[。；]", re.MULTILINE)
+
+
+def source_lines(reference):
+    rows = []
+    for row in GLOSSARY.finditer(reference):
+        definition = re.split(r"[，,](?:典型形式|例如)", row["definition"])[0]
+        rows.append((row["term"] + definition.replace("\n", ""), row[0][:-1]))
+    if len(rows) >= 3:
+        return rows
+    return [(s.strip(), s.strip()) for s in re.split(r"[。！？；\n]+", reference) if s.strip()]
+
+
+EXTRACT_LINKS = (
+    "从编号原句选三至五条陈述，材料不足可少选。每句只返回编号 line 和一个原文中间的谓词 verb。"
+    "谓词左右必须都有实质内容，且左边是主语、右边是宾语或结论。优先复用共同的简短主语。"
+    "保留谓词中的条件和否定，不能改写，不能把宾语写进 verb。忽略标题、目录和孤立公式。"
+    "如‘气温为负时，水面结冰’选‘为负时，’，如‘速度在几何上表示斜率’选‘在几何上表示’。选‘就是’时不要截成‘是’。"
+    '举例，若原句是 {"1":"水在标准大气压下沸腾于100℃","2":"水是液体"}，'
+    '返回 {"statements":[{"line":1,"verb":"在标准大气压下沸腾于"},{"line":2,"verb":"是"}]}。'
+)
 
 
 class MapBranch(BaseModel):
@@ -246,13 +329,13 @@ class Review(BaseModel):
 
 # Each goal supplements the corresponding installed QwenPaw SKILL.md.
 schemas = {
-    "quiz": (Quiz, "生成一题单选练习，正确索引从零开始，提供解释。"),
+    "quiz": (Quiz, "生成一题单选练习。correct 填下标，第一项为 0，第二项为 1，第三项为 2，第四项为 3。解析写明正确答案的内容。"),
     "worked": (WorkedExample, "一道题一个完整推理过程。问题只问一件事。提示只用一个短问句提醒看哪个条件，"
                "不写判断规则、计算结果或下一步怎么操作。不要在问题或提示中透露本步答案。"
                "每步给简洁的结果和理由。最后用一两句话给出一个独立检验，不展开长篇复述。"
                "只提供主题时标明自拟例题。"),
     "socratic": (Discussion, "用一个苏格拉底式问题启发学生自己推理，先等待回答。"),
-    "layers": (Layers, "分直观例子、概念原理、迁移应用三层解释同一知识点。"),
+    "layers": (Layers, "用直观例子、专业原理和一句话总结(summary)解释同一知识点，另给出迁移应用(transfer)。"),
     "graph": (Graph, "给出 2 到 7 条关系，优先组成链或分支，材料很少时可以只有一条。"
               "用同一批短节点构成一条推理主线并展开分支。重要考点先写，例外、反例和条件连回它。"
               "按 start relation end 逐条念通并核查方向，主语和宾语不能对调。"
@@ -279,7 +362,7 @@ def quote_from(text, quote):
     def compact(s):
         # Full-width punctuation is common in Chinese notes. Compatibility
         # folding of superscripts or units, however, could change the formula.
-        return [(unicodedata.normalize("NFKC", ch) if "！" <= ch <= "～" else ch, i)
+        return [(unicodedata.normalize("NFKC" if "！" <= ch <= "～" else "NFC", ch), i)
                 for i, ch in enumerate(s) if not ch.isspace()]
     needle = "".join(c for c, _ in compact(quote))
     if len(needle) < 3:
@@ -292,6 +375,8 @@ def quote_from(text, quote):
 
 
 def verify_product(kind, product, reference, *, general=False):
+    if kind == "layers" and not (product.get("summary") or "").strip():
+        raise HTTPException(502, "分层讲解缺少一句话总结，请重新生成。")
     if kind == "quiz":
         return practice.validate_quiz(product)
     if kind == "worked":
@@ -299,8 +384,37 @@ def verify_product(kind, product, reference, *, general=False):
         return {**checked, "basis": "general" if general else "source"}
     if kind != "graph":
         return product
+    extracted = "statements" in product
+    if extracted:
+        sentences = source_lines(reference)
+        edges = []
+        for item in SourceMap.model_validate(product).statements:
+            if item.line > len(sentences):
+                continue
+            original, evidence = sentences[item.line - 1]
+            verb = item.verb.strip()
+            # A model may append a paraphrased conclusion after a condition.
+            # Use only the verbatim split point. Both nodes still come from the source.
+            if match := re.match(r"^(.+?时[，,])", verb):
+                verb = match[1]
+            if not verb or len(verb) > 16 or original.count(verb) != 1:
+                continue
+            left, right = (part.strip() for part in original.split(verb))
+            if verb == "是" and left.endswith(("就", "不", "也", "正", "才")):
+                left, verb = left[:-1], left[-1] + verb
+            if not left or not right or max(len(left), len(right)) > 80:
+                continue
+            edges.append(Edge(start=left, relation=verb, end=right, evidence=evidence))
+        if not edges:
+            raise HTTPException(422, "没有找到能完整还原原句的关系，请选择包含具体陈述的课件页。")
+        total = len(product["statements"])
+        try:
+            product = Graph(edges=edges).model_dump()
+        except ValueError as exc:
+            raise HTTPException(422, "原文没有可以区分的概念关系，请选择另一段。") from exc
     draft = "branches" in product
-    total = len(product["branches" if draft else "edges"])
+    if not extracted:
+        total = len(product["branches" if draft else "edges"])
     if draft:
         product = MapDraft.model_validate(product).graph().model_dump()
     edges = []
@@ -317,11 +431,14 @@ def verify_product(kind, product, reference, *, general=False):
     if focus not in {s for e in edges for s in (e["start"], e["end"])}:
         focus = edges[0]["start"]
     return {"edges": edges, "focus": focus, "omitted": total - len(edges),
-            "basis": "general" if general else "source", "version": 2 if draft else 1}
+            "basis": "general" if general else "source", "version": 2 if draft or extracted else 1}
 
 
 def finalize_skill(url, owner, kind, product, material):
-    """Check directly requested graphs and worked examples as well as guided ones."""
+    """Apply the same checks in the reader, study tools and chat."""
+    from . import local_model
+    if kind not in ("graph", "worked") and not (kind in ("quiz", "layers", "socratic") and local_model.enabled(url)):
+        return product
     from .learning_intent import enabled
     from .study_review import inspect, present
     import httpx
@@ -330,8 +447,12 @@ def finalize_skill(url, owner, kind, product, material):
             return present(kind, product)
         return inspect(url, owner, kind, material, product)
     except (ValueError, KeyError, TypeError, httpx.HTTPError) as exc:
+        if kind == "quiz":
+            raise HTTPException(422, "这道题没能核实唯一答案，请重新出题。") from exc
         if kind == "worked":
             raise HTTPException(422, "例题里的推理还没核对好。可以保留原题重试，或补充题目条件。") from exc
+        if kind in ("layers", "socratic"):
+            raise HTTPException(422, "这次讲解或问题没能通过核对，请重试或换一段资料。") from exc
         raise HTTPException(422, "这次图里的关系还没核对好。可以保留原材料重试，或只选一段来画。") from exc
 
 
@@ -462,7 +583,7 @@ def generate_for_chat(run):
                  "结合图形核对文字，若看不到图像，不要编造图中信息。")
     product = run_model(url, run["owner"], kind, goal, schema, data, **media)
     checked = verify_product(kind, product, data["material"], general=data["general"])
-    if kind in ("graph", "worked") and not run.get("study_origin"):
+    if not run.get("study_origin"):
         checked = finalize_skill(url, run["owner"], kind, checked, data["material"])
     return checked
 
@@ -483,7 +604,7 @@ def public_text(kind, p):
     if kind == "socratic":
         return p["question"]
     if kind == "layers":
-        return "\n\n".join(p[k] for k in ("intuition", "principle", "transfer"))
+        return "\n\n".join(p[k] for k in ("intuition", "principle", "summary", "transfer") if p.get(k))
     if kind == "contrast":
         return "\n\n".join([f"**{r['aspect']}**\n\n{p['left']} · {r['left']}\n\n{p['right']} · {r['right']}"
                             for r in p["differences"]] + [p["takeaway"]])

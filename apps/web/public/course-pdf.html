@@ -23,6 +23,36 @@ nav a,nav button{color:#38404a;background:transparent;border:0;padding:5px;curso
 input{width:4ch;text-align:center;color:inherit;border:1px solid #dfe2e7;border-radius:4px}
 #status{position:absolute;top:50px;left:16px;right:16px;width:fit-content;background:white;padding:10px 14px;border-radius:8px}
 #status button{font:inherit;border:0;background:#e9f0ff;color:#194bb1;cursor:pointer;padding:7px 12px;border-radius:6px}
+nav,nav button,nav input,dialog,dialog button,dialog textarea{font-family:"Microsoft YaHei UI",system-ui,sans-serif}
+nav button:hover,nav button:focus-visible{background:#edf3ff;color:#204fb7;border-radius:5px}
+.saved-highlights{position:absolute;inset:0;pointer-events:none;z-index:3;mix-blend-mode:multiply}
+.saved-highlights span{position:absolute;background:#ffdf5680;border-radius:2px}
+#highlights{width:min(420px,80vw);max-height:72vh;padding:20px;border:none;border-radius:15px;color:#17253a;box-shadow:0 12px 45px #26354d22}
+#highlights::backdrop{background:#12223d40}
+#highlights button{cursor:pointer;background:#eef3fc;color:#224a90;border:0;border-radius:6px;padding:7px 10px}
+#highlights header{display:flex;justify-content:space-between;align-items:center}
+#highlights ol{padding:0;list-style:none}
+#highlights li{display:grid;grid-template-columns:1fr auto;gap:8px;margin:12px 0;align-items:start}
+#highlights li button:first-child{text-align:left;overflow-wrap:anywhere}
+#highlights p,#highlights blockquote{grid-column:1/-1;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.6;margin:8px 0}
+#highlights blockquote{background:#fff7cf;padding:10px}
+#highlights textarea{display:block;box-sizing:border-box;width:100%;padding:8px;margin:8px 0;border-radius:6px;border:1px solid #c9d3e0}
+@media(max-width:520px) {
+  nav { gap:2px; padding:4px 7px; font-size:12px }
+  nav a,nav button { font-size:12px; padding:7px 5px }
+  nav form { gap:1px }
+  nav #phrase { width:88px }
+  nav label { white-space:nowrap }
+}
+#ink-tools[hidden]{display:none}
+#ink-tools{padding:6px 10px;gap:6px;box-shadow:0 3px 10px #15304906;z-index:4}
+#ink-tools button,#ink{font-size:13px;padding:6px 10px;border-radius:7px}
+#ink,#ink-tools [aria-pressed=true]{background:#e8f0ff;color:#174fb5}
+#ink-ask{background:#2460cf;color:white}
+#ink-ask:disabled,#undo:disabled{opacity:.45;cursor:default}
+#ink-tip{font-size:12px;color:#526985;margin-right:auto}
+.ink-layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6}
+.drawing .ink-layer{cursor:crosshair;pointer-events:auto;touch-action:none}
 </style>
 <nav aria-label="阅读选项">
   <button id="outline-button" aria-controls="outline" aria-expanded="false" hidden>目录</button>
@@ -32,11 +62,30 @@ input{width:4ch;text-align:center;color:inherit;border:1px solid #dfe2e7;border-
     <button aria-label="下一个匹配">↓</button>
     <output id="find-status" aria-live="polite"></output>
   </form>
+  <button id="ink" hidden aria-expanded="false">手写与圈选</button>
+  <button id="add-highlight">高亮选区</button><button id="list-highlights">高亮记录</button>
   <label>第 <input id="page" type="number" min="1" aria-label="跳到页码"> / <span id="total">…</span> 页</label>
   <button id="smaller" aria-label="缩小">−</button><button id="larger" aria-label="放大">＋</button>
   <button id="fit">适合宽度</button>
-  <a id="original" target="_blank" rel="noopener" hidden>打开原件</a>
+  <a id="original" download hidden>下载原件</a>
 </nav>
+<nav id="ink-tools" hidden aria-label="推导工具">
+  <button data-tool="pen">手写</button><button data-tool="arrow">箭头</button>
+  <button data-tool="erase">橡皮</button><button id="undo">撤销</button>
+  <button data-tool="lasso">圈选</button><button data-tool="rect">框选</button>
+  <button id="ink-ask" disabled>问这里 ↗</button><output id="ink-tip" aria-live="polite"></output>
+  <button id="ink-close">收起</button>
+</nav>
+<dialog id="highlights" aria-label="选区高亮">
+  <header><strong>选区高亮</strong><button aria-label="关闭">×</button></header>
+  <p role="status"></p>
+  <form hidden>
+    <blockquote></blockquote>
+    <label>附注（选填）<textarea rows="3" maxlength="2000"></textarea></label>
+    <button type="submit">保存高亮</button>
+  </form>
+  <ol hidden></ol>
+</dialog>
 <div id="reader">
   <aside id="outline" aria-label="课件目录" hidden></aside>
   <div id="viewerContainer" tabindex="0"><div class="pdfViewer"></div></div>

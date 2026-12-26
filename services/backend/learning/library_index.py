@@ -11,6 +11,7 @@ from xml.etree import ElementTree
 from zipfile import ZipFile
 
 import httpx
+from fastapi import HTTPException
 from pypdf import PdfReader
 from sqlalchemy import and_, bindparam, delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -76,11 +77,15 @@ def extract(path, suffix, preview=None, scans=None):
     elif suffix in {".docx", ".pptx"}:
         with ZipFile(path) as archive:
             entries = ["word/document.xml"] if suffix == ".docx" else _slide_order(archive)
-            for name in entries:
+            for number, name in enumerate(entries, 1):
                 try:
                     root = _office_xml(archive, name)
-                    yield "\n".join("".join(c.text or "" for c in p.iter() if c.tag.endswith("}t"))
-                                    for p in root.iter() if p.tag.endswith("}p"))
+                    text = "\n".join("".join(c.text or "" for c in p.iter() if c.tag.endswith("}t"))
+                                     for p in root.iter() if p.tag.endswith("}p"))
+                    if (scans is not None and suffix == ".pptx" and number <= 6000 and len(text.strip()) < 150
+                            and any(node.tag.endswith("}pic") for node in root.iter())):
+                        scans.append(number)
+                    yield text
                 except (ElementTree.ParseError, KeyError, ValueError):
                     yield None
     else:
@@ -93,12 +98,18 @@ def extract(path, suffix, preview=None, scans=None):
                     text = page.extract_text() or ""
                 except Exception:
                     text = None
-                if scans is not None and number <= 6000 and not (text or "").strip():
-                    try:
-                        if page.images:
+                if scans is not None and number <= 6000:
+                    # Converted slides may share thousands of resource entries. Do not
+                    # traverse every embedded image to decide whether to render one page.
+                    if suffix == ".ppt":
+                        if len((text or "").strip()) < 150 and page.get("/Resources") and page["/Resources"].get("/XObject"):
                             scans.append(number)
-                    except Exception:
-                        text = None
+                    elif not (text or "").strip():
+                        try:
+                            if page.images:
+                                scans.append(number)
+                        except Exception:
+                            text = None
                 yield text
 
 
@@ -203,7 +214,8 @@ def _collect(asset, origin, scans=None, *, render=False):
     records = []
     remaining = MAX_CHARS
     partial = False
-    stream = extract(path, suffix, preview, scans) if suffix == ".pdf" else extract(path, suffix, preview)
+    scan_slides = suffix in (".ppt", ".pptx") and os.getenv("ALAN_SLIDE_OCR") == "1"
+    stream = extract(path, suffix, preview, scans if suffix == ".pdf" or scan_slides else None)
     for number, content in enumerate(stream, 1):
         if number > 6000 or remaining <= 0:
             partial = True
@@ -231,7 +243,17 @@ def _collect(asset, origin, scans=None, *, render=False):
         records.append({"asset_id": asset.id, "page": number, "body": body,
                         "folded": folded, "pairs": page_pairs(folded)})
     state = "empty" if not records else "partial" if partial else "ready"
-    return records, state, preview if preview and len(preview) <= 48 * 1024 * 1024 else None
+    if scan_slides and scans and not preview and origin:
+        from .workspace import convert_slide
+        try:
+            preview = convert_slide(origin, asset)
+        except (OSError, httpx.HTTPError, HTTPException):
+            log.warning("Optional slide OCR preview unavailable")
+    if preview and len(preview) > 48 * 1024 * 1024:
+        preview = None
+    if scan_slides and scans and not preview:
+        scans.clear()
+    return records, state, preview
 
 
 def process(asset, lease, origin, attempt, *, render=False):

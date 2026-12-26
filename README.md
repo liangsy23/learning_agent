@@ -1,5 +1,7 @@
 # 阿蓝 · Learning Agent
 
+**[成员 C · 学习工作空间的本地启动与验证](docs/c-workspace.md)**　课件手写与伴读、分级求助、独立复测、个人校订、学习接续和成果笔记。
+
 **[下载 Android 0.7.0 正式包](https://github.com/liangsy23/learning_agent/releases/tag/huangzhenghao-android-v0.7.0)**　对应 v6 的提交 `08e9ae0`，支持 Android 8.0 及以上。下方 v7 源码仍在开发，未打入这个安装包。
 
 **研究与参赛资料**　[大学生需求调研](docs/alan-next/大学生需求调研-v1/README.md) · [产品介绍 v8](docs/alan-next/阿蓝产品介绍-v8.md) · [参赛叙事 v8](docs/alan-next/阿蓝参赛叙事-v8.md) · [对抗评审](docs/alan-next/双文档对抗评审-v8/README.md)。v8 是文档版本，包含产品设想。已交付的功能和验证范围见[项目日志](preject_log.md)。

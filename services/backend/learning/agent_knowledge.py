@@ -320,4 +320,13 @@ async def retrieve(row, query):
     async with httpx.AsyncClient(base_url=row["origin"], trust_env=False, timeout=120) as client:
         response = await client.post("/internal/alan/rag", headers={"Authorization": "Bearer " + key}, json={"query": query, "knowledge": row["native_id"] or row["native_name"]})
         response.raise_for_status()
-        return response.json()
+        data = response.json()
+        if not isinstance(data, dict):
+            raise ValueError("Invalid retrieval response")
+        # PostgreSQL can store an escaped NUL in json but cannot query its fields.
+        for field in ("answer", "content"):
+            if data.get(field) is not None:
+                if not isinstance(data[field], str):
+                    raise ValueError("Invalid retrieved text")
+                data[field] = data[field].replace("\x00", " ")
+        return data

@@ -411,6 +411,10 @@ internal fun PracticeCard(client: Client, activity: JSONObject, open: (JSONObjec
                     val reason = answer.optString("reason")
                     if (reason.isNotEmpty()) Text(reason, color = Color(0xFF56647A))
                     LearningText(p.getString("explanation"))
+                    val coaching = p.optJSONObject("coaching")?.let {
+                        "思路分析\n\n" + it.getString("feedback") + "\n\n自检 · " + it.getString("next_step")
+                    }
+                    if (coaching != null) LearningText(coaching)
                     ReflectionOptions(state)
                     state.previous?.let { previous ->
                         SelectionContainer {
@@ -425,6 +429,7 @@ internal fun PracticeCard(client: Client, activity: JSONObject, open: (JSONObjec
                         appendLine("\n$review")
                         if (reason.isNotEmpty()) appendLine("\n我的思路\n\n$reason")
                         append("\n"+p.getString("explanation"))
+                        if (coaching != null) append("\n\n"+coaching)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (!source.optBoolean("unavailable") && !source.optBoolean("changed"))

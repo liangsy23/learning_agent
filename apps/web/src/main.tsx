@@ -17,7 +17,7 @@ import { useState, useEffect, useMemo, useRef, type FormEvent, type MouseEvent }
 import { createRoot } from "react-dom/client";
 import "./style.css";
 
-type User = { id: string; name: string };
+type User = { id: string; name: string; local_model?: string };
 export type Asset = { id: string; name: string; size: number };
 type Screen = "chat" | "courses" | "workspace" | "advice";
 

@@ -24,14 +24,17 @@ from .study_tools import access, inventory, router
 Skill = Literal["quiz", "contrast", "socratic", "layers", "graph", "flashcards", "review", "worked"]
 
 
-class Choose(BaseModel):
+class Decision(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    session: RuntimeSession
     skill: Skill
     evidence: str = Field(min_length=1, max_length=48)
     focus: str = Field(min_length=2, max_length=140)
     why: str = Field("", max_length=160)
     scope_evidence: str = Field("", max_length=48)
+
+
+class Choose(Decision):
+    session: RuntimeSession
 
 
 def current_request(db, owner, key):
@@ -190,8 +193,12 @@ def read_page(db, owner, ref):
 @router.post("/step")
 def decide(body: Choose, request: Request, db: Db):
     owner, run, now = access(body, request, db)
+    return choose_step(db, owner, run.id if run else None, now, body)
+
+
+def choose_step(db, owner, key, now, body: Decision):
     info = dict(subject=owner)
-    payload = current_request(db, owner, run.id) if run else None
+    payload = current_request(db, owner, key) if key else None
     if not payload or restricted(db, owner, now):
         return dict(**info, status="not_requested", message="本轮不创建新活动。按普通对话回答。")
     if payload.get("guide_step"):
@@ -230,7 +237,7 @@ def decide(body: Choose, request: Request, db: Db):
         if (support and support["course_id"] == chosen["course_id"] and support != chosen and
                 (notice := read_page(db, owner, support)) and SCOPE.search(notice["quote"])):
             step["support"] = support
-    db.execute(update(runs).where(runs.c.id == run.id, runs.c.owner == owner)
+    db.execute(update(runs).where(runs.c.id == key, runs.c.owner == owner)
                .values(payload={**payload, "guide_step": step}))
     db.commit()
     return dict(**info, status="chosen", skill=body.skill, label=labels[body.skill],

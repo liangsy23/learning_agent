@@ -540,6 +540,15 @@ internal fun CalmReader(
             title = { Text("第 $markedPage 页批注") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    annotationMeta?.optJSONArray("highlights")?.let { marks ->
+                        if (marks.length() > 0) Column(Modifier.heightIn(max = 144.dp).verticalScroll(rememberScrollState())) {
+                            repeat(marks.length()) { i ->
+                                val mark = marks.getJSONObject(i)
+                                Text(mark.optString("quote"), Modifier.background(Color(0xFFFFF2BD)), fontSize = 14.sp)
+                                if (mark.optString("note").isNotBlank()) Text(mark.getString("note"), fontSize = 13.sp)
+                            }
+                        }
+                    }
                     OutlinedTextField(draft, { if (it.length <= 8000) annotation = it }, enabled = !busy,
                         label = { Text("批注") }, minLines = 3)
                     if (busy) Text("正在同步批注，首次保存大文件可能需要一点时间。", fontSize = 13.sp)

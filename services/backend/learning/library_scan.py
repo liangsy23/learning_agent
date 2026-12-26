@@ -106,10 +106,10 @@ def confident_text(tsv):
     return text[:16000]
 
 
-def recognize(path, number):
+def recognize(path, number, pdf=None):
     # Never send private scans to a model, a new account, or an OCR service.
-    frame = subprocess.run([sys.executable, "-m", "learning.scan_render", str(path), str(number)],
-        timeout=RENDER_TIMEOUT, check=True, capture_output=True)
+    frame = subprocess.run([sys.executable, "-m", "learning.scan_render", "-" if pdf else str(path), str(number)],
+        input=pdf, timeout=RENDER_TIMEOUT, check=True, capture_output=True)
     if not frame.stdout.startswith(b"P5\n"):
         raise ValueError("render failed")
     result = subprocess.run(["tesseract", "stdin", "stdout", "-l", "chi_sim+eng", "--psm", "3", "tsv"],
@@ -136,17 +136,25 @@ def finish(job, body="", *, inventory=None, error=False):
             change.update(pending=inventory or [], skipped=int(error))
         else:
             if body:
-                used = db.scalar(select(func.sum(func.char_length(pages.c.body))).where(
-                    pages.c.asset_id == aid)) or 0
+                old = db.scalar(select(pages.c.body).where(pages.c.asset_id == aid, pages.c.page == pending[0]))
+                if old:
+                    # Keep digital headings, and do not flag them as OCR when no new text was found.
+                    if len(body) <= len(old) + 10:
+                        body = ""
+                    elif old not in body:
+                        body = old + " " + body
+                used = (db.scalar(select(func.sum(func.char_length(pages.c.body))).where(
+                    pages.c.asset_id == aid)) or 0) - len(old or "")
                 body = body[:max(0, MAX_CHARS-used)]
                 if used+len(body) >= MAX_CHARS:
                     change["skipped"] = q.skipped + len(pending)-1
                     pending = pending[:1]
             if body:
                 folded = CJK_GAP.sub("", body).casefold()
-                written = db.scalar(insert(pages).values(asset_id=aid, page=pending[0], body=body,
-                    folded=folded, pairs=page_pairs(folded), ocr=True)
-                    .on_conflict_do_nothing().returning(pages.c.page))
+                fields = dict(body=body, folded=folded, pairs=page_pairs(folded), ocr=True)
+                written = db.scalar(insert(pages).values(asset_id=aid, page=pending[0], **fields)
+                    .on_conflict_do_update(index_elements=[pages.c.asset_id, pages.c.page], set_=fields,
+                                           where=~pages.c.ocr).returning(pages.c.page))
                 if written is not None:
                     change["recognized"] = q.recognized + 1
                     # Preserve uncertainty, even when every page produced text.
@@ -168,7 +176,9 @@ def run_one():
         if pending is None:
             inventory = missing(path, job["asset_id"])
         else:
-            body = recognize(path, pending[0])
+            with sessions() as db:
+                preview = db.scalar(select(documents.c.preview).where(documents.c.asset_id == job["asset_id"]))
+            body = recognize(path, pending[0], preview)
     except Exception as error:
         log.warning("scan unavailable type=%s attempt=%s", type(error).__name__, job["attempts"])
         finish(job, error=True)

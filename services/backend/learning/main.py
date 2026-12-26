@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import and_, select
 from sqlalchemy.exc import IntegrityError
 
-from . import study, workspace
+from . import local_model, study, study_journal, visual_study, workspace
 from .reading_state import router as reading_router
 from .reading_state import tools as reminder_tools
 from .catalog import router as catalog_router
@@ -68,6 +68,8 @@ app.include_router(voice_router)
 app.include_router(tools_router)
 app.include_router(study_tools_router)
 app.include_router(workspace.router)
+app.include_router(visual_study.router)
+app.include_router(study_journal.router)
 app.include_router(reading_router)
 app.include_router(reminder_tools)
 app.include_router(workspace.tools)
@@ -123,6 +125,15 @@ class Login(BaseModel):
     remember_session: bool = False
 
 
+def user_info(user, db):
+    result = {"id": user.id, "name": user.name}
+    if os.environ.get("ALAN_LOCAL_MODEL_KEY"):
+        bound = db.get(Binding, user.id)
+        if bound and local_model.enabled(bound.qwenpaw):
+            result["local_model"] = local_model.MODEL
+    return result
+
+
 @app.post("/api/login")
 def login(body: Login, response: Response, db: Db, mobile: bool = False):
     user = db.scalar(select(User).where(User.name == body.name))
@@ -155,7 +166,7 @@ def login(body: Login, response: Response, db: Db, mobile: bool = False):
         max_age=604800,
         path="/api",
     )
-    return {"id": user.id, "name": user.name}
+    return user_info(user, db)
 
 
 @app.post("/api/logout", status_code=204)
@@ -170,8 +181,8 @@ def logout(request: Request, user: Principal, db: Db):
 
 
 @app.get("/api/me")
-def me(user: Principal):
-    return {"id": user.id, "name": user.name}
+def me(user: Principal, db: Db):
+    return user_info(user, db)
 
 
 def file_metadata(owner):

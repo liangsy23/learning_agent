@@ -15,6 +15,7 @@ router = APIRouter(prefix="/api/workspace")
 tools = APIRouter(prefix="/internal/runtime")
 class ReadingSource(Source):
     model_config = ConfigDict(extra="ignore")
+    start_ms: int | None = Field(default=None, ge=0)
     note_id: str | None = Field(default=None, pattern=r"^[0-9a-f-]{36}$")
     name: str = Field(default="", max_length=240)
     course: str = Field(default="", max_length=120)

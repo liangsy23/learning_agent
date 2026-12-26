@@ -2,16 +2,22 @@ import {TimedExam} from './TimedExam';
 import {useEffect,useRef,useState} from 'react';
 import {type Api,jsonBody} from './CalmApp';
 import type {CourseAsset} from './CourseFiles';
-import {type Activity,type Course,activityMarkdown,apiSource,toolNames} from './desktopData';
+import {OutcomeDraft} from './OutcomeDraft';
+import {Connections} from './StudyConnections';
+import {type Note,type Activity,type Course,activityMarkdown,apiSource,toolNames} from './desktopData';
 import type {StudySource} from './StudyWorkspace';
 import {StudySheet} from './StudySheet';
 
-export function DesktopTools({request,assets,courses,courseId,activities,initialId,onCourse,onSaved,onOpen,onAsk}:{request:Api;assets:CourseAsset[];courses:Course[];courseId:string;activities:Activity[];initialId?:string;onCourse:(id:string)=>void;onSaved:()=>void;onOpen:(s:StudySource)=>void;onAsk?:(s:StudySource,text:string,study?:Record<string,unknown>)=>void}){
- const [asset,setAsset]=useState(''),[page,setPage]=useState(1),[kind,setKind]=useState('layers');
- const [active,setActive]=useState<Activity|null>(null),[busy,setBusy]=useState(false);
+export function DesktopTools({notes,localModel,request,assets,courses,courseId,activities,initialId,initialSource,onCourse,onSaved,onOpen,onAsk}: {notes:Note[];localModel?:string;request:Api;assets:CourseAsset[];courses:Course[];courseId:string;activities:Activity[];initialId?:string;initialSource?:StudySource|null;onCourse:(id:string)=>void;onSaved:()=>void;onOpen:(s:StudySource)=>void;onAsk?:(s:StudySource,text:string,study?:Record<string,unknown>)=>void}){
+ const [asset,setAsset]=useState(''),[page,setPage]=useState(1);
+ const [kind,setKind]=useState(()=>{
+   const selected=new URLSearchParams(location.search).get('kind');
+   return selected&&(Object.hasOwn(toolNames,selected)||selected==='exam')?selected:initialSource?.asset_id?'quiz':'layers';
+ });
+ const [active,setActive]=useState<Activity|null>(null),[busy,setBusy]=useState(!!initialId);
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
  const [manualAsset,setManualAsset]=useState(false);
- const openedActivity=useRef(''), resultPanel=useRef<HTMLDivElement>(null);
+ const resultPanel=useRef<HTMLDivElement>(null);
  const prepared=useRef<{key:string;id:string}|null>(null);
  const filesFor=(target:string)=>assets.filter(a=>(!courseId||a.course_id===courseId)&&
    (/\.(pdf|pptx?|txt|md)$/i.test(a.name)||(target==='lab'&&/\.csv$/i.test(a.name))));
@@ -20,7 +26,7 @@ export function DesktopTools({request,assets,courses,courseId,activities,initial
  const selectedAsset=kind==='exam'&&!manualAsset?'':current?.id||'';
  const csv=!!current&&/\.csv$/i.test(current.name);
  const descriptions:Record<string,string>={
-   layers:'从直观理解到迁移应用',worked:'每步有提示、推理和检验',socratic:'一步步推理与讨论',quiz:'先作答，再看解释',graph:'看原句，沿关系练习',
+   layers:'直观例子、专业解释和一句话总结',worked:'每步有提示、推理和检验',socratic:'一步步推理与讨论',quiz:'先作答，再看解释',graph:'看原句，沿关系练习',
    contrast:'从相同条件看区别',flashcards:'先回忆，再翻看答案',review:'提炼考点，逐项自检',lab:'核对记录、单位和缺项',
  };
  const actions:Record<string,string>={
@@ -32,7 +38,8 @@ export function DesktopTools({request,assets,courses,courseId,activities,initial
    const choices=filesFor(id);
    const preferred=id==='lab'&&!manualAsset&&choices.find(a=>/\.csv$/i.test(a.name));
    const next=preferred||choices.find(a=>a.id===asset)||choices[0];
-   if(next?.id!==asset){setPage(1);setAsset(next?.id||'');setManualAsset(false);}
+   // The activity can arrive before the library. Keep its page until the file list is available.
+   if(next&&next.id!==asset){setPage(1);setAsset(next.id);setManualAsset(false);}
    setKind(id);clear();
  }
  function reopen(a:Activity){
@@ -40,26 +47,48 @@ export function DesktopTools({request,assets,courses,courseId,activities,initial
    setAsset(a.source.asset_id||a.source.attachment_id||'');
    setPage(a.source.page||1);setError('');setNotice('');
  }
- useEffect(()=>{setManualAsset(false);setAsset(available[0]?.id||'');setPage(1);clear();},[courseId]);
- useEffect(()=>{if(!manualAsset&&!active&&!current&&available[0])setAsset(available[0].id);},[assets]);
+ const readerAsset=!courseId||initialSource?.course_id===courseId?initialSource?.asset_id:undefined;
  useEffect(()=>{
-   if(initialId===openedActivity.current)return;
-   const a=activities.find(a=>a.id===initialId);
-   if(a){openedActivity.current=initialId||'';reopen(a);}
- },[initialId,activities]);
- useEffect(()=>{if(active)resultPanel.current?.scrollIntoView({block:'start'});},[active?.id]);
+   setManualAsset(!!readerAsset);setAsset(readerAsset||available[0]?.id||'');
+   setPage(readerAsset?initialSource?.page||1:1);clear();
+ },[courseId,readerAsset,initialSource?.page]);
+ useEffect(()=>{if(!readerAsset&&!manualAsset&&!active&&!current&&available[0])setAsset(available[0].id);},[assets]);
+ useEffect(()=>{
+   if(!initialId){setBusy(false);return}
+   const c=new AbortController();
+   setBusy(true);
+   void request('workspace/activities/'+encodeURIComponent(initialId),{signal:c.signal})
+     .then(a=>{if(!c.signal.aborted)reopen(a)})
+     .catch(e=>{if(!c.signal.aborted)setError(e.message)})
+     .finally(()=>{if(!c.signal.aborted)setBusy(false)});
+   return ()=>c.abort();
+ },[initialId,request]);
+ useEffect(()=>{
+   if(busy)return;
+   const params=new URLSearchParams();
+   if(active){
+     resultPanel.current?.scrollIntoView({block:'start'});
+     params.set('activity',active.id);
+     if(active.source.course_id)params.set('course',active.source.course_id);
+   }else{
+     params.set('kind',kind);
+     if(asset){params.set('asset',asset);params.set('page',String(page))}
+     if(courseId)params.set('course',courseId);
+   }
+   history.replaceState(null,'','/tools?'+params);
+ },[active?.id,busy,asset,page,courseId,kind]);
  async function run(f:()=>Promise<void>){
    if(busy)return;
    setBusy(true);setError('');setNotice('');
    try{await f();}catch(e){setError((e as Error).message);}finally{setBusy(false);}
  }
- async function generate(){
+ async function generate(recall=false){
    if(!current)return;
    await run(async()=>{
      const source={asset_id:asset,page:csv?1:page,course_id:courseId||undefined};
-     const key=JSON.stringify({kind,source});
+     const key=JSON.stringify({kind,source,recall});
      if(prepared.current?.key!==key)prepared.current={key,id:crypto.randomUUID()};
-     const a=await request('workspace/activities',jsonBody({id:prepared.current.id,kind,source}));
+     const a=await request('workspace/activities',jsonBody({id:prepared.current.id,kind,source,recall}));
      prepared.current=null;setActive(a);onSaved();
    });
  }
@@ -67,16 +96,23 @@ export function DesktopTools({request,assets,courses,courseId,activities,initial
    if(!active)return;
    await run(async()=>{
      const name=active.source.course||active.source.name||active.source.attachment_name||'学习记录';
+     const content=text||activityMarkdown(active);
+     const key=JSON.stringify({activity:active.id,edge_index,content});
+     if(prepared.current?.key!==key)prepared.current={key,id:crypto.randomUUID()};
      const n=await request('workspace/notes',jsonBody({
-       id:crypto.randomUUID(),title:((toolNames[active.kind]||'学习成果')+' · '+name).slice(0,200),
-       content:text||activityMarkdown(active),edge_index,source:apiSource(active.source),activity_id:active.id,
+       id:prepared.current.id,title:((toolNames[active.kind]||'学习成果')+' · '+name).slice(0,200),
+       content,edge_index,source:apiSource(active.source),activity_id:active.id,
      }));
+     prepared.current=null;
+     if(n.content!==content)throw Error('已保存的内容有变动，请在资料库核对。');
      onSaved();setNotice('已存入资料库');onOpen({...n.source,note_id:n.id});
    });
  }
  return <section className="desktop-page">
    <div className="desktop-page-heading">
-     <div><h1>学习工具</h1><p>也可以在对话里直接说“考我这页”或“把这章整理成复习提纲”。</p></div>
+     <div><h1>学习工具</h1><p>{localModel
+       ? <span title={localModel}>本机 Qwen3 4B · 只读取文字内容。生成后可回到原页核对。</span>
+       : '也可以在对话里直接说“考我这页”或“把这章整理成复习提纲”。'}</p></div>
      <select disabled={busy} aria-label="学习工具课程" value={courseId} onChange={e=>onCourse(e.target.value)}>
        <option value="">全部课程</option>{courses.map(c=><option key={c.id} value={c.id}>{c.name} · {c.term}</option>)}
      </select>
@@ -105,16 +141,22 @@ export function DesktopTools({request,assets,courses,courseId,activities,initial
        !active?<><h2>{toolNames[kind]}</h2>
          <p className="desktop-muted">{csv?'按原始行号检查数值、缺测和采样时间，不改动原文件。':
            kind==='lab'?'选择 CSV 数据表，或选取带有实验记录的课件页。':available.length?'选择资料与页码后开始。':'先上传或选择课程资料。'}</p>
-         <button className="desktop-primary" disabled={busy||!current} onClick={()=>void generate()}>{busy?'正在处理…':actions[kind]}</button>
+         <div className="desktop-result-actions">
+           <button className="desktop-primary" disabled={busy||!current} onClick={()=>void generate()}>{busy?'正在处理…':actions[kind]}</button>
+           {kind==='quiz'&&<button className="desktop-outline" disabled={busy||!current} onClick={()=>void generate(true)}>原文自测</button>}
+         </div>
+         {kind==='quiz'&&<p className="desktop-muted">开始练习会用 AI 出题。原文自测只考本页语句顺序，不调用模型。</p>}
        </>:<>
          <h2>{toolNames[active.kind]}</h2>
+         {active.kind==='lab'&&active.product.table&&!active.source.unavailable&&<OutcomeDraft key={active.id} activity={active} notes={notes} assets={assets} open={onOpen} refresh={onSaved}/>}
          <StudySheet key={active.id} item={active} open={onOpen} disabled={busy}
            changed={value=>{setActive(value);if(value.answer)onSaved();}}
            save={active.kind==='graph'?(text,s)=>void save(text,s.edge_index):undefined}
            ask={onAsk?(text,hint)=>onAsk(active.source,text,hint):undefined}/>
+         {active.kind==='graph'&&<Connections current={active} activities={activities} courses={courses} open={onOpen}/>}
          <div className="desktop-result-actions">
            <button className="desktop-outline" disabled={busy||active.source.unavailable} onClick={()=>void save()}>保存到资料库</button>
-           {current&&<button disabled={busy} onClick={()=>void generate()}>重新生成</button>}
+           {current&&<button disabled={busy} onClick={()=>void generate(active.source.basis==='recall')}>重新生成</button>}
          </div>
        </>}
      </div>

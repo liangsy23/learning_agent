@@ -5,6 +5,8 @@ generator. Only a validated terminal summary may become a study activity.
 """
 import json
 import re
+from collections import Counter
+from secrets import SystemRandom
 import unicodedata
 from uuid import NAMESPACE_URL, uuid5
 
@@ -45,6 +47,38 @@ def normalized(value):
     return re.sub(r"\s+", "", unicodedata.normalize("NFKC", value)).casefold()
 
 
+def recall_from_page(text):
+    """A literal recall exercise. It never infers a concept or a student's mastery."""
+    parts = [s.strip() for s in re.split(r"[\r\n。！？；，]+|(?<=[a-zA-Z])[.!?] +", text)]
+    parts = [s for s in parts if s]
+    frequencies = Counter(normalized(s) for s in parts)
+    choices = {}
+    for s in parts:
+        # Skip running heads and page numbers without making their neighbours adjacent.
+        if re.search(r"(?:^page\s*\d+|第\s*\d+\s*[页讲章]|^.{1,24}\s[·/]\s.{1,24})$", s, re.I):
+            continue
+        if 4 <= len(s) <= 100 and not DISCLOSURE.search(s) and re.search(r"[一-龥]{2}|[a-zA-Z]{3}", s):
+            choices.setdefault(normalized(s), s)
+    candidates = []
+    for lead, following in zip(parts, parts[1:]):
+        if normalized(lead) not in choices or normalized(following) not in choices:
+            continue
+        if frequencies[normalized(lead)] == 1 and normalized(lead) != normalized(following):
+            candidates.append((lead, following))
+            if len(candidates) == 40:
+                break
+    if len(choices) < 4 or not candidates:
+        raise ValueError("not enough unambiguous phrases")
+    rng = SystemRandom()
+    lead, correct = rng.choice(candidates)
+    distractors = [s for key, s in choices.items() if key not in {normalized(lead), normalized(correct)}]
+    options = [correct, *rng.sample(distractors, 2)]
+    rng.shuffle(options)
+    return {"question": f"原文自测 · 本页中，“{lead}”后面紧接着的是哪一段？",
+            "options": options, "correct": options.index(correct),
+            "explanation": f"原文先写“{lead}”，接着写“{correct}”。另两段也出现在本页，但位置不同。请回到原页核对两段之间的联系。"}
+
+
 def validate_quiz(product):
     question = content(product.get("question"))
     options = product.get("options")
@@ -58,9 +92,20 @@ def validate_quiz(product):
         raise ValueError("duplicate_options")
     if any(DISCLOSURE.search(s) for s in [question, *options]):
         raise ValueError("reveals_key")
+    explanation = content(product.get("explanation"), 8000)
+    # Reject explicit answer/key contradictions before a generated question is saved.
+    number = r"[-+]?\d+(?:\.\d+)?"
+    for key in re.findall(r"(?:正确答案|正确选项|故选|应选)\s*[是为:：]?\s*([ABCD])(?=[。．，、,.；\s）)]|$)", explanation):
+        if key != CHOICES[correct]:
+            raise ValueError("inconsistent_key")
+    if all(re.fullmatch(number, option) for option in options):
+        from decimal import Decimal
+        values = re.findall(r"正确答案\s*[是为:：]\s*(" + number + r")(?=[。，；\n]|$)", explanation)
+        if any(Decimal(n) != Decimal(options[correct]) for n in values):
+            raise ValueError("inconsistent_key")
     return {"version": 1, "question": question, "options": options,
             "option_ids": list(CHOICES[:len(options)]), "correct": correct,
-            "explanation": content(product.get("explanation"), 8000)}
+            "explanation": explanation}
 
 
 def parse_pair(pair):

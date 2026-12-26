@@ -2,7 +2,7 @@ import json
 
 import httpx
 
-from . import study_calls
+from . import local_model, study_calls
 from .reply_style import clean_scroll_headline
 
 
@@ -15,6 +15,14 @@ def structured_reply(text):
 
 
 def generate(url, owner, session, prompt, schema, trigger, *, session_thinking=None, images=()):
+    if local_model.enabled(url):
+        if images:
+            raise ValueError("Local text model cannot read images")
+        with study_calls.session(url, owner, session) as stopped:
+            result = local_model.complete(prompt, schema)
+            if stopped is not None and stopped.is_set():
+                raise study_calls.Interrupted
+            return result
     with httpx.Client(
         base_url=url, headers={"X-Agent-Id": "default"}, trust_env=False, timeout=75
     ) as client:

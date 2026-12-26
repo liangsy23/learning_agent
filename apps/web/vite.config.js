@@ -13,6 +13,7 @@ export default defineConfig({
     },
   },
   server: {
-    proxy: { "/api": process.env.BACKEND_ORIGIN || "http://127.0.0.1:8010" },
+    fs: { allow: [".", "../../shared"] },
+    proxy: { "/api": process.env.BACKEND_ORIGIN || process.env.ALAN_BACKEND || "http://127.0.0.1:8010" },
   },
 });

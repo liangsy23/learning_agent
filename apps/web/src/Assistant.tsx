@@ -1,3 +1,4 @@
+import {HelpSelect,advice,type Level} from './StudyControls';
 import {createPortal} from 'react-dom';
 import {StudySearch,type SearchScope} from './StudySearch';
 import {suggestion} from './studyUI';
@@ -133,6 +134,7 @@ export function Assistant(props: Props) {
   const {active,compact,onMenu,onRecord,activeContext,onClearContext,externalPrompt,onSaveAnswer,onWorkspaceMutated}=props;
   const client=useAgentConversation(active||!!props.searchScope);
   const [anchored,setAnchored]=useState<ActiveContext|null>(null);
+  const [help,setHelp]=useState('');
   const [draft,setDraft]=useState(''),[mode,setMode]=useState('chat');
   const [draftFiles,setDraftFiles]=useState<DraftFile[]>([]);
   const filePicker=useRef<HTMLInputElement>(null),camera=useRef<HTMLInputElement>(null);
@@ -294,12 +296,13 @@ export function Assistant(props: Props) {
   async function sendText(raw:string,override?:TurnOptions){
     const files=waiting||override?[]:attachments.flatMap(item=>item.saved?[item.saved]:[]);
     const text=raw.trim()||(files.length?'请帮我看一下这些附件。':'');
+    const prompt=help&&!waiting&&!override&&mode==='chat'?'【帮助·'+help+'】'+advice[help as Level]+'。\n'+text:text;
     if(!text||!loaded||disabled||busy||(!override&&attachmentsPending))return;
     stick.current=true;manualScroll.current=false;setAway(false);setDraft('');setHistorical(null);setFocused('');
     if(matchMedia('(max-width:760px)').matches)field.current?.blur();
     try{
       if(waiting&&!override)await client.command('reply',text);
-      else if(!await client.send(text,{...options(),...override,...(files.length?{attachment_ids:files.map(file=>file.id)}:{})},files)){
+      else if(!await client.send(prompt,{...options(),...override,...(files.length?{attachment_ids:files.map(file=>file.id)}:{})},files)){
         setDraft(raw);
         return;
       }
@@ -510,6 +513,7 @@ export function Assistant(props: Props) {
            ['做记忆卡','请根据这里做几张记忆卡。']] as const).map(([label,request])=>
           <button type="button" key={label} onClick={()=>void sendText(request+(passage?'\n选段：'+passage:''))}>{label}</button>)}
       </div>}
+      {!waiting&&mode==='chat'&&<HelpSelect auto value={help} change={setHelp} disabled={busy}/>}
       {client.error&&<p role="alert" className="chat-status-line">{client.error} <button type="button" className="plain" disabled={client.submitting} onClick={()=>void client.retry().catch(fail)}>{client.retryable?'核对并重试':'重新加载'}</button></p>}
       {client.connecting&&<p role="status" className="chat-status-line">正在重新连接，任务记录会保留。</p>}
       <form className="composer-card" onSubmit={(e:FormEvent)=>{e.preventDefault();void sendText(draft);}}>

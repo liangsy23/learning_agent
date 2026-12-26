@@ -296,7 +296,7 @@ def prepare_source(run, ref):
     return payload
 
 
-async def execute(key, lease):
+async def execute(key, lease, *, local_turn=None):
     adapter, reader = None, None
     run, ref = store.load_execution(key, lease)
     answer, pending_answer, pending_seq, flushed = run["answer"], None, None, 0
@@ -470,7 +470,7 @@ async def execute(key, lease):
                     log.warning("automatic lookup unavailable run=%s", key)
                 return None
 
-            if run["engine"] == "deeptutor" and not skill:
+            if run["engine"] == "deeptutor" and not skill and not local_turn:
                 context = []
                 run["payload"]["knowledge_bases"] = [row["native_id"] or row["native_name"] for row in rows
                                                       if row["origin"] == ref["origin"]]
@@ -497,7 +497,7 @@ async def execute(key, lease):
                     collections = [dict(r) for r in selected_collections(db, run["owner"], run["payload"]["knowledge_ids"])]
                 if run["engine"] == "deeptutor" and any(r["origin"] != ref["origin"] for r in collections):
                     raise NativeRejected("这段原程序会话连接的服务与所选学习资料不同，请在当前服务的新对话中使用")
-                if run["engine"] == "qwenpaw" or skill:
+                if run["engine"] == "qwenpaw" or skill or local_turn:
                     context = []
                     for row in collections:
                         result = await retrieve(row, run["text"])
@@ -506,7 +506,7 @@ async def execute(key, lease):
                         context.append({"title": row["title"], "content": (result.get("content") or result.get("answer") or "")[:16000]})
                     run["payload"]["knowledge_context"] = context
                     store.persist(key, lease, payload=run["payload"])
-        if not recover and not (private_quiz or skill):
+        if not local_turn and not recover and not (private_quiz or skill):
             from .agent_schedules import collect_schedule_results
             try:
                 scheduled = await collect_schedule_results(run["owner"], run["conversation_id"])
@@ -554,6 +554,9 @@ async def execute(key, lease):
             if not private_quiz:
                 store.finish(key, lease, "completed")
                 return
+        if local_turn:
+            await local_turn(run, lease, interrupted, generate_step)
+            return
         if recover and run["engine"] == "qwenpaw":
             detail = await adapter.detail()
             recovered = recover_qwenpaw(run, detail)

@@ -14,7 +14,7 @@ export type Note = {
   created_at?:number|null;
   source:StudySource;
 };
-export type Recording = {id:string;lesson_id:string;status:string;error:string|null;segments:{start_ms:number;end_ms:number;text:string}[]|null;evidence:{topic:string;segment:number;material_id?:string;chapter?:string}[]|null;question_segments?:number[];pending_marks_ms?:number[]};
+export type Recording = {id:string;lesson_id:string;status:string;error:string|null;segments:{start_ms:number;end_ms:number;text:string}[]|null;evidence:{topic:string;segment:number;material_id?:string;chapter?:string;page?:number}[]|null;question_segments?:number[];pending_marks_ms?:number[]};
 export type StudyDraft = {choice:number|null;reason:string;skipped:boolean;revision:number};
 export type ReflectionKind = 'clear'|'guess'|'hint'|'disputed';
 export type Activity = {id:string;kind:string;source:StudySource;created?:number;product:Record<string,any>;answer:any;draft?:StudyDraft;
@@ -23,6 +23,10 @@ export type Activity = {id:string;kind:string;source:StudySource;created?:number
   edge_links?:{index:number;title:string;node:string}[][];
   edge_progress?:{labels:Record<string,string>;suggested?:number}};
 export const toolNames:Record<string,string>={layers:'分层讲解',worked:'例题拆解',socratic:'启发式提问',quiz:'单选练习',graph:'知识图谱',contrast:'易混点辨析',flashcards:'记忆卡',lab:'实验核对',review:'复习提纲'};
+export function noteLabels(n:Note){
+  return [n.source.folder,...(n.source.tags||[]).map(tag=>'#'+tag)].filter(Boolean).join(' · ');
+}
+
 export function apiSource(s:StudySource){return {course_id:s.course_id,asset_id:s.asset_id,recording_id:s.recording_id,segment:s.segment,page:s.page};}
 export function localDate(d:Date){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
 export function monday(d:Date){const v=new Date(d);v.setHours(0,0,0,0);v.setDate(v.getDate()-(v.getDay()+6)%7);return v;}
@@ -59,10 +63,10 @@ export function activityMarkdown(a:Activity,index?:number){
   const p=a.product;
   let lines:string[]=[];
   switch(a.kind){
-    case 'layers':lines=['## 直观理解',p.intuition,'## 概念原理',p.principle,'## 迁移应用',p.transfer];break;
+    case 'layers':lines=['## 直观理解',p.intuition,'## 概念原理',p.principle,p.summary&&'## 一句话总结',p.summary,'## 迁移应用',p.transfer];break;
     case 'quiz':lines=[p.question,...p.options.map((v:string,i:number)=>String.fromCharCode(65+i)+'. '+v),
       a.answer?'我选了 '+String.fromCharCode(65+a.answer.choice):'尚未作答',a.answer?.reason,
-      p.explanation&&'正确选项为 '+String.fromCharCode(65+p.correct),p.explanation];break;
+      p.explanation&&'正确选项为 '+String.fromCharCode(65+p.correct),p.explanation,p.coaching?.feedback,p.coaching&&'自检 · '+p.coaching.next_step];break;
     case 'graph':lines=p.edges.flatMap((e:any,i:number)=>index===undefined||index===i?
       ['## '+e.start+' → '+e.relation+' → '+e.end,e.why,e.evidence&&'> '+e.evidence.replace(/\n/g,'\n> ')]:[]);break;
     case 'contrast':lines=[...p.differences.flatMap((r:any)=>['## '+r.aspect,p.left+' · '+r.left,p.right+' · '+r.right]),p.takeaway];break;
@@ -75,7 +79,9 @@ export function activityMarkdown(a:Activity,index?:number){
     case 'socratic':lines=[p.question,...(a.answer||[]).flatMap((t:any)=>['我的回答',t.text,t.feedback,t.question])];break;
   }
   const source=a.source.name||a.source.note_title||a.source.attachment_name;
-  return ['# '+(toolNames[a.kind]||'学习成果'),...lines,source&&source+(a.source.page?' · 第 '+a.source.page+' 页':'')].filter(Boolean).join('\n\n');
+  const label=source&&source+(a.source.page?' · 第 '+a.source.page+' 页':'');
+  const ref=label&&a.source.asset_id?'['+label.replace(/[\\[\]\r\n]/g,' ')+'](/workspace?asset='+encodeURIComponent(a.source.asset_id)+'&page='+(a.source.page||1)+')':label;
+  return ['# '+(toolNames[a.kind]||'学习成果'),...lines,ref].filter(Boolean).join('\n\n');
 }
 
 const IMAGE_EXT = /\.(png|jpe?g|webp|gif|bmp)$/i;
