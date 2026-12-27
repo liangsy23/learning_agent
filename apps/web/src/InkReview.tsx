@@ -2,6 +2,7 @@ import {useEffect, useLayoutEffect, useRef, useState, type PointerEvent} from 'r
 import {createPortal} from 'react-dom';
 import {jsonBody, type Api} from './CalmApp';
 import {InkEquation,InkExamples,InkExplanation,InkSteps,type InkStep} from './InkMath';
+import {InkSolve} from './InkSolve';
 import './InkReview.css';
 
 type Props = {
@@ -14,7 +15,7 @@ type Issue = {
   line:number; kind:string;
   title:string; hint:string; explanation:string; steps?:InkStep[];
 };
-type Review = {
+export type Review = {
   model:string; source:'vision'|'manual'; rows:{text:string;box:Box|null;tex?:string}[];
   topic?:string; steps?:InkStep[];
   issues:Issue[]; status:'issues'|'consistent'|'uncertain'; message:string;
@@ -46,11 +47,11 @@ function bounds([x,y,w,h]:Box){
   return {left:x*100+'%',top:y*100+'%',width:w*100+'%',height:h*100+'%'};
 }
 function InkMarker({line,number,box,selected,focus}:{
-  line:number;number:number;box:Box;selected:boolean;focus:(line:number)=>void;
+  line:number;number:number|"?";box:Box;selected:boolean;focus:(line:number)=>void;
 }){
   // Position relative to the image, never the surrounding paper or the export canvas.
-  return <button type="button" className="ir-circle" style={bounds(box)}
-    aria-label={'第 '+line+' 行错处'} aria-pressed={selected} onClick={()=>focus(line)}>
+  return <button type="button" className={number==="?"?"ir-circle ir-suggestion":"ir-circle"} style={bounds(box)}
+    aria-label={number==='?'?'模型建议复核第 '+line+' 行':'第 '+line+' 行错处'} aria-pressed={selected} onClick={()=>focus(line)}>
     <svg className="ir-loop" viewBox="0 0 200 80" preserveAspectRatio="none" aria-hidden="true">
       <path vectorEffect="non-scaling-stroke"
         d="M112 4C63 -3 1 11 2 41C3 69 56 81 113 77C164 75 200 60 198 37C196 14 155 1 93 3"/>
@@ -141,9 +142,13 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
   const [error,fail]=useState('');
   const [confirmed,confirmIssue]=useState(false);
   const [checking,setChecking]=useState(false);
+  const [solving,setSolving]=useState(false);
+  const [suggestion,suggest]=useState<number|null>(null);
+  const [localReview,setLocalReview]=useState<Review>();
   const [selected,select]=useState(()=>draft.result?.issues[0]?.line||1);
   const active=useRef<AbortController|null>(null);
-  const {result,transcript,ink,locations,practice}=draft;
+  const {transcript,ink,locations,practice}=draft;
+  const result=draft.result||localReview;
   const issues=result?.status==='issues'?result.issues:[];
   const lines=[...new Set(issues.map(i=>i.line))].filter(n=>result?.rows[n-1]);
   const row=result?.rows[selected-1];
@@ -281,6 +286,7 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
   }
 
   function editTranscript(value:string){
+    setSolving(false);setLocalReview(undefined);
     if(mode==='locate')changeMode('read');
     update({transcript:value,result:undefined});
     confirmIssue(false);fail('');
@@ -294,6 +300,7 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
       }
     }
     const controller=new AbortController();
+    setSolving(false);
     active.current=controller;setBusy(source);fail('');
     try{
       const value:Review=await request('workspace/ink-review',{
@@ -303,6 +310,7 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
       if(controller.signal.aborted)return;
       const text=value.rows.map(r=>r.text).join('\n');
       update({result:value,transcript:text||transcript});
+      setLocalReview(undefined);
       setChecking(false);
       select(value.issues[0]?.line||1);confirmIssue(false);changeMode('read');
       if(value.status==='issues')requestAnimationFrame(()=>sheet.current?.scrollIntoView({block:'start'}));
@@ -339,12 +347,19 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
     requestAnimationFrame(()=>explanation.current?.scrollIntoView({block:'nearest'}));
   }
   const canFold=!!result&&result.status!=='uncertain';
+  function showCheck(review:Review){
+    // A text-only preview cannot replace a visual review, its boxes or the saved draft.
+    if(current.current.result||review.status==='uncertain'||localReview)return;
+    setLocalReview(review);select(review.issues[0]?.line||1);setChecking(false);
+  }
   function dismiss(){
     if((localError||historyError)&&kept.current&&!window.confirm('有未保存在本机的修改，仍要关闭吗？'))return;
     close();
   }
+  const suggestedBox=solving&&suggestion&&suggestion>=2&&result?.status==='uncertain'&&result.source==='vision'
+    ?boxFor(suggestion):null;
   const title=textOnly?'公式验算':'手写批改';
-  return <dialog className={'ink-review'+(annotated||standalone?' ir-lesson':'')+(textOnly?' ir-formula':'')} ref={dialog} aria-label={title}
+  return <dialog className={'ink-review'+(annotated||standalone||solving?' ir-lesson':'')+(textOnly?' ir-formula':'')} ref={dialog} aria-label={title}
     onCancel={e=>{e.preventDefault();dismiss()}} onKeyDown={e=>e.stopPropagation()}>
     <div className="ir-header">
       <h2>{title}</h2>{page&&<span>第 {page} 页</span>}
@@ -390,6 +405,8 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
                 return box&&<InkMarker key={n} line={n} number={i+1} box={box}
                   selected={selected===n} focus={focusIssue}/>;
               })}
+              {mode==='read'&&suggestedBox&&suggestion&&<InkMarker line={suggestion} number="?" box={suggestedBox}
+                selected={false} focus={()=>dialog.current?.querySelector('.is-answer')?.scrollIntoView({block:'start'})}/>}
               {rect&&<span className="ir-drag" style={bounds(rect)}/>}
             </div>
           </div>
@@ -398,6 +415,7 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
           {mode==='write'?'用手指或笔在原稿上订正，再点「手写订正」结束。':
            mode==='locate'?<>请在原图拖框标出第 {selected} 行错处。<button onClick={()=>changeMode('read')}>取消定位</button></>:
            mode==='original'?'原稿对比中，订正笔迹和批改标记已隐藏。':
+           suggestedBox?'点虚线问号看模型建议，此处未经独立验算。':
            lines.some(n=>boxFor(n))?'点红圈看讲解，绿色订正只保留在本机。':
            '绿色订正笔迹只保留在本机，下载时会与原稿合并。'}
         </div>
@@ -432,15 +450,17 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
           <label className="ir-input">逐行转录
             <textarea aria-label="逐行转录" value={transcript} maxLength={4096} rows={4}
               spellCheck={false} autoCorrect="off" autoCapitalize="off"
-              disabled={!!busy} placeholder={textOnly?'求导：x^2*sin(x)\n输入你的导数':'每行写一步，例如\n2x + 3 = 7\n2x = 7 - 3'}
+              disabled={!!busy} placeholder={textOnly?'输入任意学科的题目，可换行补充你的作答。':'填写或核对题目和作答，每行写一步。'}
               onChange={e=>editTranscript(e.target.value)}/>
           </label>
-          <div className="ir-action">
-            <small>{textOnly?'只提交文字，验算时不调用识图模型。':'只提交转录和课件位置，由学习后端按规则核对。'}</small>
-            <button onClick={()=>void review('manual')} disabled={!!busy||!transcript.trim()}>
-              {busy==='manual'?'复核中…':'按行复核'}
-            </button>
-          </div>
+          <small>数学可按行复核。各科都能先查教材，确认后再生成讲解。两者均不发图。</small>
+        </div>
+        <div className="ir-check-actions">
+          {(!canFold||checking)&&<button onClick={()=>void review('manual')} disabled={!!busy||!transcript.trim()}>
+            {busy==='manual'?'复核中…':'按行复核'}
+          </button>}
+          <button className="ir-primary" aria-expanded={solving} disabled={!transcript.trim()||!!busy}
+            onClick={()=>setSolving(!solving)}>{solving?'收起解题':'按教材解题'}</button>
         </div>
         {error&&<p role="alert">{error}</p>}
         {result&&<div className={'ir-report ir-'+result.status}>
@@ -479,6 +499,7 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
             </div>
           </>}
         </div>}
+        {solving&&<InkSolve transcript={transcript} asset={asset} page={page} request={request} onCheck={showCheck} onSuggest={suggest}/>}
       </div>
     </div>
   </dialog>;

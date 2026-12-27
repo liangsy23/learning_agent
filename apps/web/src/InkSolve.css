@@ -1,0 +1,43 @@
+.ink-review .ir-check-actions {
+  display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:10px 0;
+}
+.ink-review .ir-check-actions button { flex:1 1 auto; min-height:40px }
+.ink-review .ink-solve {
+  border-top:1px solid var(--ir-line); padding:16px 0 4px; margin-top:14px;
+  overflow-wrap:anywhere; scroll-margin:15px; min-width:0;
+}
+.ink-solve .is-summary { margin:4px 0 12px; font-size:13px; color:var(--ir-gray) }
+.ink-solve label { display:flex; align-items:center; gap:10px; white-space:nowrap }
+.ink-solve label+label { margin-top:8px }
+.ink-solve :is(input,select) {
+  min-width:0; flex:1; width:100%; height:40px; padding:6px 9px;
+  background:white; border:1px solid #c8d4e4; border-radius:8px; font-size:16px;
+}
+.ink-solve :is(input,select):focus-visible { outline:2px solid var(--ir-blue); outline-offset:1px }
+.ink-solve form { display:flex; align-items:center; gap:8px; margin:10px 0 }
+.ink-solve small { display:block; margin-top:4px }
+.ink-solve .is-sources { list-style:none; padding:0; margin:6px 0 10px }
+.ink-solve .is-sources li { padding:9px 0; border-bottom:1px solid #e7ecf4 }
+.ink-solve a { color:#184eb3; text-underline-offset:3px; font-weight:580; overflow-wrap:anywhere }
+.ink-solve blockquote {
+  white-space:pre-wrap; margin:7px 0 0; padding:0 0 0 11px; border-left:2px solid #bdd0ec;
+  font-size:14px; color:#405571;
+}
+.ink-solve .is-progress p { white-space:pre-wrap; color:#405571; margin:3px 0 }
+.ink-solve .is-missing { color:#835014; margin:8px 0 }
+.ink-solve .is-consent { padding:12px; background:#eff5ff; border-radius:10px; margin:12px 0 0 }
+.ink-solve .is-consent p { margin:4px 0; color:#395579; font-size:13px }
+.ink-solve .is-consent button { width:100%; min-height:41px; margin-top:6px }
+.ink-solve .is-answer { margin-top:18px; min-width:0; scroll-margin:16px }
+.ink-solve .is-answer>strong { font-size:17px }
+.ink-solve .is-answer .is-focus { white-space:pre-wrap; color:#374c70; padding:8px 0 }
+.ink-solve .is-answer .is-focus.ink-written { display:block; white-space:normal }
+.ink-solve .is-focus.ink-written>span:first-child { display:block; color:#214d98; font-weight:700 }
+.ink-solve .is-answer .ink-steps { margin-top:16px }
+.ink-solve .ink-key .math-display:has(+ :is(.is-refs,small)) {
+  color:#194eac; font-weight:700; font-size:clamp(16px,5vw,21px);
+}
+.ink-solve .is-refs { display:flex; flex-wrap:wrap; gap:5px 10px; margin-top:7px; font-size:13px }
+.ink-solve .is-refs>* { min-width:0; max-width:100% }
+.ink-review .ir-suggestion .ir-loop { stroke-dasharray:5 4 }
+.ink-review .ir-suggestion .ir-number { color:var(--ir-red); font-weight:750 }

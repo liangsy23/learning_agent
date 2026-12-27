@@ -1,8 +1,8 @@
-import {useState} from 'react';
+import {useState,type ReactNode} from 'react';
 import {MathFormula} from './RichContent';
 import './InkMath.css';
 
-export type InkStep = {heading?:string; label:string; working?:string; formula:string; emphasis?:boolean};
+export type InkStep = {heading?:string; label:string; working?:string; formula?:string; emphasis?:boolean};
 
 const examples={
   高数:[
@@ -38,7 +38,7 @@ export function InkExamples({busy,transcript,fill}:{
   const detected=inkTopic(transcript);
   return <div className="ir-guide">
     <div className="ir-action">
-      <small>{detected?'首行题型 · '+detected:'首行写题型和题目，下一行写答案。'}</small>
+      <small>{detected?'首行题型 · '+detected:'数学题可在首行注明题型。'}</small>
       <button type="button" aria-expanded={open} aria-controls="ir-samples" onClick={()=>toggle(!open)}>大学数学示例</button>
     </div>
     <div id="ir-samples" hidden={!open}>
@@ -72,14 +72,15 @@ export function InkEquation({text,tex}:{text:string;tex?:string}){
   return <MathFormula tex={fallback} display/>;
 }
 
-export function InkSteps({steps}:{steps:InkStep[]}){
+export function InkSteps({steps,references}:{steps:InkStep[];references?:(index:number)=>ReactNode}){
   return <ol className="ink-steps" aria-label="解题步骤">
     {steps.map(({heading,label,working,formula,emphasis},index)=>
       <li className={emphasis?'ink-key':undefined} key={index}>
         <strong>{heading||label}</strong>
         {heading&&<span className="ink-reason">{label}</span>}
         {working&&<MathFormula tex={working} display/>}
-        <MathFormula tex={emphasis?'\\boldsymbol{'+formula+'}':formula} display/>
+        {formula&&<MathFormula tex={emphasis?'\\boldsymbol{'+formula+'}':formula} display/>}
+        {references?.(index)}
       </li>
     )}
   </ol>;
