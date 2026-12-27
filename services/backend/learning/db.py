@@ -2,7 +2,7 @@ import os
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import DateTime, ForeignKey, String, create_engine, false
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, create_engine, false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 
@@ -44,6 +44,24 @@ class Asset(Base):
             "lessons.id", name="fk_assets_lesson", ondelete="SET NULL", use_alter=True
         )
     )
+
+
+class InkPractice(Base):
+    """One current exercise per confirmed review. Never store a photo or transcript."""
+
+    __tablename__ = "ink_practice"
+    __table_args__ = (Index("ix_ink_practice_owner_due", "owner", "due_at", "id"),)
+    owner: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    asset: Mapped[str | None] = mapped_column(ForeignKey("assets.id", ondelete="CASCADE"))
+    page: Mapped[int | None]
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    kinds: Mapped[list[str]] = mapped_column(JSON)
+    current_kind: Mapped[str] = mapped_column(String(32))
+    revision: Mapped[int]
+    passed: Mapped[int]
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_attempt: Mapped[dict | None] = mapped_column(JSON)
 
 
 class Binding(Base):

@@ -9,6 +9,9 @@ import {type CourseAsset} from './CourseFiles';
 import {type StudySource} from './StudyWorkspace';
 import {CourseGuide,LessonGuide} from './StudyConnections';
 import {Corrections} from './StudyControls';
+import {InkPractice} from './InkPractice';
+import {InkReview,inkDraftKey} from './InkReview';
+import {keepOriginal,type InkOriginal} from './inkArchive';
 import {RemoteStudy} from './RemoteStudy';
 import {VisualStudy,latest,snapshotKey,type Snapshot} from './VisualStudy';
 import {DesktopReader} from './DesktopReader';
@@ -114,6 +117,8 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
   const [railCollapsed,setRailCollapsed]=useState(false);
   const [openCompanion,setOpenCompanion]=useState(false);
 
+  const [inkOriginal,setInkOriginal]=useState<InkOriginal>();
+  const [inkVersion,setInkVersion]=useState(0);
   const [snapshot,setSnapshot]=useState<Snapshot|null>(null);
   const [resume,setResume]=useState(()=>latest(user.id));
   const [week,setWeek]=useState(()=>monday(new Date())),[assistant,setAssistant]=useState(false),[context,setContext]=useState<ActiveContext|null>(null),[prompt,setPrompt]=useState<any>(null),[sync,setSync]=useState(0);
@@ -799,6 +804,8 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
 
       <div className={'desktop-body'+(view==='chat'?' desktop-body-chat':'')+(assistant&&view!=='chat'?' desktop-with-assistant':'')}>
         <div className={'desktop-surface'+(view==='work'?' desktop-surface-reader':'')} hidden={view==='chat'}>
+          {(view==='tasks'||(view==='schedule'&&!manage))&&<InkPractice
+            user={user.id} request={request} edit={setInkOriginal} revision={inkVersion}/>}
           {['schedule','tasks'].includes(view)&&<RemoteStudy user={user.id} assets={data.assets} resume={s=>{
             open({asset_id:s.asset,name:data.assets.find(a=>a.id===s.asset)?.name,page:s.page});setSnapshot(s);setResume(s);setAssistant(true)
           }}/>}
@@ -866,6 +873,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
         </div>
         <aside className={'desktop-assistant'+(showingCrop?' with-ink':'')} hidden={view!=='chat'&&!assistant} aria-label="学习助手对话">
           {showingCrop&&<VisualStudy key={showingCrop.id} user={user.id} snapshot={showingCrop} request={request}
+            review={()=>setInkOriginal({image:showingCrop.image,asset:showingCrop.asset,page:showingCrop.page})}
             close={()=>{setSnapshot(null);setAssistant(false)}}
             update={next=>{
               setSnapshot(old=>old?.id===showingCrop.id?next:old);
@@ -883,6 +891,14 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
       {nav('chat','对话','chat')}{nav('schedule','学习','book')}{nav('tasks','跟进','check')}
     </nav>
     <DesktopDialog title="导入课表" open={modal?.type==='import'} close={()=>{if(!busy)setModal(null)}}><SchoolImport onDetected={()=>setModal({type:'import'})} request={request} onImported={()=>{void refresh();setModal(null);setNotice('课表已导入')}}/><details className="desktop-import-csv"><summary>从 CSV 文件导入</summary><a href="/timetable-template.csv" download>下载 CSV 模板</a><form onSubmit={e=>{const f=formData(e),file=f.get('csv');if(!(file instanceof File)||!file.size)return;void mutate(async()=>{const r=await request('classroom/schedule/import',{method:'POST',headers:{'Content-Type':'text/csv; charset=utf-8'},body:file});setNotice(`已导入 ${r.created} 个课次`)},'课表已导入')}}><label>课表文件<input type="file" name="csv" accept=".csv" required/></label><button className="desktop-primary" disabled={busy}>导入课表</button></form></details></DesktopDialog>
+    {inkOriginal&&<InkReview {...inkOriginal} request={request} user={user.id}
+      close={()=>{setInkOriginal(undefined);setInkVersion(n=>n+1)}}
+      onKeep={async()=>{
+        const key=await inkDraftKey(user.id,inkOriginal.image);
+        await keepOriginal(user.id,key,inkOriginal);
+        setInkVersion(n=>n+1);
+      }}
+      onSaved={()=>{setInkVersion(n=>n+1);setNotice('已安排同类练习，可在「跟进」的「错题复习」里查看。')}}/>}
     {modalContents()}
     {modal?.type==='account'&&<DesktopDialog title={user.name} close={()=>setModal(null)}><div className="desktop-account-menu"><button onClick={()=>{setModal(null);setMemory(true)}}>关于你</button><button onClick={()=>{setModal(null);setSettings(true)}}>提醒设置</button><button className="desktop-danger" onClick={()=>void mutate(async()=>{await request('logout',{method:'POST'});leave()},'')}>退出登录</button></div></DesktopDialog>}
     {modal&&error&&<div className="desktop-dialog-error" role="alert">{error}</div>}

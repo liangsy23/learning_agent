@@ -1,0 +1,87 @@
+.ink-review {
+  --ir-blue:#245fc9; --ir-gray:#516780; --ir-line:#dee6f0;
+  width:min(1190px,96vw); height:min(860px,94dvh);
+  max-width:100%; max-height:100dvh; margin:auto; padding:0;
+  border:none; border-radius:18px; background:white; color:#1b3353;
+  box-shadow:0 16px 70px #07183830;
+  font:14px/1.6 "Inter","Segoe UI","PingFang SC","Microsoft YaHei UI",system-ui,sans-serif;
+  overflow:hidden; overscroll-behavior:contain;
+}
+.ink-review[open]{display:flex;flex-direction:column}
+.ink-review::backdrop{background:#10234166}
+.ink-review :is(h2,h3,p){margin:0}
+.ink-review h2{font-size:18px}
+.ink-review h3{font-size:16px}
+.ink-review :is(small,.ir-sub,.ir-tip,.ir-header span){color:var(--ir-gray);font-size:13px}
+.ink-review [role=alert]{margin:8px 0;color:#a53328;overflow-wrap:anywhere}
+.ink-review button {
+  color:#2157b6; background:#edf4ff; border:1px solid transparent;
+  font:inherit; font-size:13px; font-weight:550; line-height:1.35;
+  padding:7px 11px; border-radius:8px; min-height:35px; flex-shrink:0;
+}
+.ink-review button:hover:not(:disabled){background:#deeaff}
+.ink-review button[aria-pressed=true]{border-color:#6893df;background:#deebff}
+.ink-review :is(textarea,button,summary,input):focus-visible{outline:2px solid var(--ir-blue);outline-offset:2px}
+.ink-review button.ir-primary{color:white;background:var(--ir-blue)}
+.ink-review button.ir-primary:hover:not(:disabled){background:#194eaf}
+.ink-review :is(.ir-header,.ir-tools,.ir-action){display:flex;align-items:center;gap:10px}
+.ink-review .ir-header{padding:12px 20px;border-bottom:1px solid var(--ir-line)}
+.ink-review .ir-header button{margin-left:auto;color:#3d5575;background:#f1f4f9}
+.ink-review .ir-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(335px,36%);min-height:0;flex:1}
+.ink-review .ir-work{display:flex;flex-direction:column;min-height:0;min-width:0;padding:15px 18px;background:#f1f4f8}
+.ink-review .ir-tools{gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.ink-review .ir-tools button{background:white;border-color:#dbe3ee;color:#284c7c}
+.ink-review .ir-tools button[aria-pressed=true]{color:white;background:var(--ir-blue)}
+.ink-review .ir-tools button:last-child{margin-left:auto}
+.ink-review .ir-scroll{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain}
+.ink-review .ir-paper{position:relative;margin-inline:auto;width:100%;isolation:isolate;background:white;box-shadow:0 2px 8px #1831560a}
+.ink-review .ir-paper img{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none}
+.ink-review .ir-paper canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.ink-review .ir-paper canvas.ir-editing{touch-action:none;pointer-events:auto;cursor:crosshair;user-select:none}
+.ink-review .ir-paper button.ir-circle,.ink-review .ir-paper .ir-drag {
+  position:absolute; display:block; border:2px solid #ce3025; border-radius:50%; min-height:0;
+  min-width:0; padding:0; background:transparent; box-shadow:0 0 0 1px #ffffff80;
+}
+.ink-review .ir-paper .ir-circle::before{content:"";position:absolute;inset:-5px;border-radius:50%}
+.ink-review .ir-paper .ir-circle:is(:hover,[aria-pressed=true]){border-color:#c42922;background:#e3291810;box-shadow:0 0 0 2px #f23c222b}
+.ink-review .ir-paper .ir-drag{pointer-events:none;border-style:dashed}
+.ink-review .ir-tip{padding-top:9px}
+.ink-review .ir-side{padding:20px;min-width:0;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+.ink-review .ir-action{justify-content:space-between}
+.ink-review .ir-sub{margin:7px 0 14px}
+.ink-review .ir-input{margin-bottom:9px}
+.ink-review textarea{color:#182e48;background:white;line-height:1.6;border:1px solid #c8d4e4;resize:vertical;padding:9px 11px;font-family:inherit}
+.ink-review .ir-report,.ink-review .ir-practice{margin-top:18px;border-top:1px solid var(--ir-line);padding-top:16px}
+.ink-review .ir-report p{margin:7px 0}
+.ink-review .ir-lines{display:grid;gap:6px;margin:12px 0}
+.ink-review .ir-lines button{display:flex;align-items:center;gap:9px;text-align:left;background:#f4f6fa;color:#273d5d}
+.ink-review .ir-lines strong{flex:1;min-width:0;overflow-wrap:anywhere}
+.ink-review .ir-lines button[aria-pressed=true]{color:#94271e;background:#fff3f1;border-color:#efb7af}
+.ink-review .ir-explanation>div+div{margin-top:12px}
+.ink-review .ir-explanation details{white-space:pre-wrap}
+.ink-review .ir-explanation summary{color:#2055b6;font-weight:550}
+.ink-review .ir-practice label{display:flex;align-items:center;margin-bottom:10px}
+.ink-review .ir-practice input{width:17px;height:17px;accent-color:var(--ir-blue)}
+.ink-review .ir-practice button{width:100%}
+.ink-review .ir-practice [role=status]{color:#14644f}
+/* Keep the complete equation visible on wide screens. Tall photos can still scroll. */
+@media(min-width:761px){
+  .ink-review .ir-scroll{container-type:size}
+  .ink-review .ir-paper:not(.ir-zoom){max-width:max(56%,calc(100cqh * var(--page-aspect,1)))}
+}
+.ink-review .ir-paper.ir-zoom{width:175%}
+@media(pointer:coarse){
+  .ink-review button{min-height:40px}
+  .ink-review textarea{font-size:16px}
+}
+@media(max-width:760px){
+  .ink-review{width:100vw;height:100dvh;border-radius:0}
+  .ink-review .ir-header{padding:max(8px,env(safe-area-inset-top)) 14px 8px}
+  .ink-review .ir-body{display:block;overflow:auto}
+  .ink-review .ir-work{padding:10px 12px}
+  .ink-review .ir-tools{gap:5px;margin-bottom:9px}
+  .ink-review .ir-tools button{padding:6px 8px}
+  .ink-review .ir-scroll{max-height:48dvh;flex:none;overscroll-behavior:auto}
+  .ink-review .ir-side{padding:16px 15px max(24px,env(safe-area-inset-bottom));overflow:visible}
+  .ink-review .ir-action{gap:7px}
+}

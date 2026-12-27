@@ -668,6 +668,11 @@ test('平板整页快照可离线记思路并恢复，返回整页会关闭侧�
   await button(f,'整页快照').click();
   const panel=page.getByRole('region',{name:'圈选伴读'});
   await expect(panel.getByText('第 2 页 · 整页')).toBeVisible();
+  await button(panel,'手写批改').click();
+  const review=page.getByRole('dialog',{name:'手写批改'});
+  await expect(review.getByText('第 2 页',{exact:true})).toBeVisible();
+  await expect(review.locator('img')).toHaveAttribute('src',await panel.locator('figure img').getAttribute('src'));
+  await button(review,'关闭').click();
   await expect(button(panel,'发送选区问题')).toBeDisabled();
   await panel.getByText('记录最初思路').click();
   await panel.getByLabel('思考记录').fill('先求割线斜率，再取极限。');

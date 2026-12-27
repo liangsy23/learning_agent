@@ -264,6 +264,10 @@ export function ink(asset,user,bus,viewer) {
     if(points.length>32000)drag.line.points=points.filter((_,i)=>i%2===0);
   }
   function attach(page,canvas){
+    // Suppress the browser's fling after a stroke, while keeping native scroll in pan mode.
+    canvas.addEventListener('touchstart',event=>{
+      if(reader.classList.contains('drawing')&&event.cancelable)event.preventDefault();
+    },{passive:false});
     const owns=e=>drag?.pointer===e.pointerId&&drag.page===page;
     canvas.onpointerdown=e=>{
       const eraser=e.pointerType==='pen'&&e.button===5;
