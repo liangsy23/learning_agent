@@ -95,6 +95,13 @@ def valid_run(owner, ref, *, completed=True):
     return query.exists()
 
 
+def quiz_assistance(assistance, timing, help_count):
+    """C-only receipts predate the explicit P4 assistance fields."""
+    if help_count:
+        return (assistance if assistance in ("guess", "solution") else "hint"), "before"
+    return assistance, timing
+
+
 def quiz_rows(db, owner, at_ms, key=None, since=0):
     a = activities.c
     stmt = select(a.id, a.product, a.answer, a.answered_at, a.source, a.reflection, a.variant_of).where(
@@ -111,12 +118,13 @@ def quiz_rows(db, owner, at_ms, key=None, since=0):
         version = product.get("version", 1)
         if ans.get("version", version) != version:
             continue
+        assistance, timing = quiz_assistance(ans.get("assistance", "unknown"),
+                                             ans.get("assistance_timing", "unknown"), ans.get("help_count"))
         yield dict(id="quiz:" + row.id, kind="quiz", reference=row.id, source=location(row.source),
                    question=product.get("question", ""), answer=ans.get("selected") or product["options"][choice],
                    reason=ans.get("reason", ""), correct=ans["correct"], answered_at_ms=row.answered_at,
                    variant_of=row.variant_of, version=version, correction=row.reflection,
-                   assistance=ans.get("assistance", "unknown"), assistance_at=ans.get("assistance_at"),
-                   assistance_timing=ans.get("assistance_timing", "unknown"),
+                   assistance=assistance, assistance_at=ans.get("assistance_at"), assistance_timing=timing,
                    feedback=product.get("explanation", ""))
 
 

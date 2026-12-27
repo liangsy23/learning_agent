@@ -384,7 +384,12 @@ private fun WorkedSheet(item: JSONObject, busy: Boolean, save: (Int) -> Unit) {
 private fun studySections(item: JSONObject): List<Pair<String, String>> {
     val p = item.getJSONObject("product")
     return when (item.getString("kind")) {
-        "layers" -> listOf("直观理解" to p.getString("intuition"), "概念原理" to p.getString("principle"), "迁移应用" to p.getString("transfer"))
+        "layers" -> buildList {
+            add("直观理解" to p.getString("intuition"))
+            add("概念原理" to p.getString("principle"))
+            if (p.optString("summary").isNotBlank()) add("一句话总结" to p.getString("summary"))
+            add("迁移应用" to p.getString("transfer"))
+        }
         "worked" -> listOf("题目" to p.getString("problem")) +
             p.getJSONArray("steps").objects().mapIndexed { index, step ->
                 (index+1).toString() + ". " + step.getString("question") to

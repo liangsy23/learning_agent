@@ -21,6 +21,8 @@ def _png(width, height, pixels, stride):
 def render(path, page, *, preview=False):
     import pypdfium2
 
+    if path == "-":
+        path = sys.stdin.buffer.read()
     with pypdfium2.PdfDocument(path) as pdf:
         if not 1 <= page <= len(pdf):
             raise ValueError("page out of range")

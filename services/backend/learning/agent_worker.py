@@ -24,7 +24,12 @@ log = logging.getLogger("learning.agent")
 
 def prompt_for(run, ref):
     from .chat_attachments import attachment_prompt
+    from . import study_corrections
 
+    fixes = ""
+    if run["payload"].get("study_correction_source"):
+        with sessions() as db:
+            fixes = study_corrections.for_turn(db, run)
     attachments = attachment_prompt(run.get("attachment_context"))
     if run["payload"].get("practice"):
         from .practice import prompt
@@ -35,7 +40,7 @@ def prompt_for(run, ref):
                     messages.c.conversation_id == run["conversation_id"], messages.c.run_id != run["id"])
                     .order_by(messages.c.ordinal.desc()).limit(4)).all()
                 history = [{"role": r.role, "text": r.text[:1200]} for r in reversed(rows)]
-        return prompt(run, attachments, history)
+        return prompt(run, attachments, history, corrections=fixes)
     if run["capability"] == "deep_research":
         # Native rephrasing treats content as the research topic. Ordinary
         # chat history/profile instructions must not become research subjects.
@@ -201,6 +206,8 @@ def prompt_for(run, ref):
                   json.dumps(run["payload"]["study_focus"], ensure_ascii=False)]
     if run["payload"].get("source_info"):
         parts += ["当前关联的学习资料：", json.dumps(run["payload"]["source_info"], ensure_ascii=False)]
+        if fixes:
+            parts += [study_corrections.GUIDANCE, json.dumps({"personal_corrections": fixes}, ensure_ascii=False)]
         if run["payload"]["source_info"].get("photo_ocr") and not any(
                 item.get("images") and item.get("asset_id") == run["payload"]["source_info"].get("asset_id")
                 for item in run.get("attachment_context", ())):
@@ -308,7 +315,7 @@ def prepare_source(run, ref):
     return payload
 
 
-async def execute(key, lease):
+async def execute(key, lease, *, local_turn=None):
     adapter, reader = None, None
     run, ref = store.load_execution(key, lease)
     answer, pending_answer, pending_seq, flushed = run["answer"], None, None, 0
@@ -489,7 +496,7 @@ async def execute(key, lease):
                     log.warning("automatic lookup unavailable run=%s", key)
                 return None
 
-            if run["engine"] == "deeptutor" and not skill:
+            if run["engine"] == "deeptutor" and not skill and not local_turn:
                 context = []
                 run["payload"]["knowledge_bases"] = [row["native_id"] or row["native_name"] for row in rows
                                                       if row["origin"] == ref["origin"]]
@@ -516,7 +523,7 @@ async def execute(key, lease):
                     collections = [dict(r) for r in selected_collections(db, run["owner"], run["payload"]["knowledge_ids"])]
                 if run["engine"] == "deeptutor" and any(r["origin"] != ref["origin"] for r in collections):
                     raise NativeRejected("这段原程序会话连接的服务与所选学习资料不同，请在当前服务的新对话中使用")
-                if run["engine"] == "qwenpaw" or skill:
+                if run["engine"] == "qwenpaw" or skill or local_turn:
                     context = []
                     for row in collections:
                         result = await retrieve(row, run["text"])
@@ -525,7 +532,7 @@ async def execute(key, lease):
                         context.append({"title": row["title"], "content": (result.get("content") or result.get("answer") or "")[:16000]})
                     run["payload"]["knowledge_context"] = context
                     store.persist(key, lease, payload=run["payload"])
-        if not recover and not (private_quiz or skill):
+        if not local_turn and not recover and not (private_quiz or skill):
             from .agent_schedules import collect_schedule_results
             try:
                 scheduled = await collect_schedule_results(run["owner"], run["conversation_id"])
@@ -573,6 +580,9 @@ async def execute(key, lease):
             if not private_quiz:
                 store.finish(key, lease, "completed")
                 return
+        if local_turn:
+            await local_turn(run, lease, interrupted, generate_step)
+            return
         if recover and run["engine"] == "qwenpaw":
             detail = await adapter.detail()
             recovered = recover_qwenpaw(run, detail)

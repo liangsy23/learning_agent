@@ -37,7 +37,7 @@ def test_misnamed_binary_slide_uses_the_bound_converter(monkeypatch, tmp_path):
         calls.append((origin, asset))
         return b"converted"
     monkeypatch.setattr(workspace, "convert_slide", preview)
-    monkeypatch.setattr(library, "extract", lambda path, suffix, data: [f"{suffix} {data.decode()}"])
+    monkeypatch.setattr(library, "extract", lambda path, suffix, data, scans=None: [f"{suffix} {data.decode()}"])
     rows, state, data = library._collect(a, "mine")
     assert calls == [("mine", a)] and state == "ready" and data == b"converted"
     assert rows[0]["body"] == ".ppt converted"

@@ -157,6 +157,10 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
         if prior.fingerprint != fingerprint:
             raise HTTPException(409, "该提交标识已用于另一条请求")
         return run_view(prior, db)
+    # Pin only a locator the client supplied, before automatic routing adds
+    # material or a page inherited from an older turn.
+    from .study_corrections import eligible, selection
+    submitted = selection(body.source) if body.material_scope == "page" else None
     from .study_material import prepare
     body, material = prepare(db, user.id, key, body)
     # Pin an unambiguous file and page before interpreting pronouns or a
@@ -300,6 +304,8 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
             if key_value and not db.scalar(select(table.c.id).where(table.c.id == str(key_value), table.c.owner == user.id)):
                 raise HTTPException(404, label + "不存在")
         payload.update(source=source.model_dump(mode="json"), material_scope=material_scope)
+        if submitted and submitted == selection(source) and eligible(body.capability, payload):
+            payload["study_correction_source"] = list(submitted)
     if body.capability == "chat" and not source and not body.note_id and not study_fields:
         from .planning_tools import stated_rest_days, store_rest
         from .agent_memory import requests_saved_profile, requests_profile_change, saved_profile

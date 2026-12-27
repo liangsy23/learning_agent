@@ -5,10 +5,16 @@ import "./StudyWorkspace.css";
 import ChatMarkdown from "./ChatMarkdown";
 
 export type StudySource = {
+  folder?: string;
+  tags?: string[];
+  related_notes?: string[];
+  organization_version?: number;
+  basis?: string;
   ocr?: boolean;
   course_id?: string;
   recording_id?: string;
   segment?: number;
+  link_id?: string;
   asset_id?: string;
   page?: number;
   course?: string;
@@ -91,6 +97,7 @@ type Activity = {
     omitted?: number;
     intuition?: string;
     principle?: string;
+    summary?: string;
     transfer?: string;
   };
   answer:
@@ -113,6 +120,7 @@ function inputSource(s: StudySource) {
     course_id: s.course_id,
     recording_id: s.recording_id,
     segment: s.segment,
+    link_id: s.link_id,
     asset_id: s.asset_id,
     page: s.page,
   };
@@ -269,6 +277,8 @@ export function StudyWorkspace({
       note_id: openNote?.id,
       note_title: openNote?.title,
       recording_id: source.recording_id,
+      segment: source.segment,
+      link_id: source.link_id,
       start_ms: source.start_ms,
     });
   }, [visible, source, page?.name, page?.page, openNote?.id, openNote?.title]);
@@ -876,7 +886,8 @@ export function StudyWorkspace({
                   {([
                     ["01 · 直观理解", active.product.intuition],
                     ["02 · 概念原理", active.product.principle],
-                    ["03 · 迁移应用", active.product.transfer],
+                    ...(active.product.summary ? [["03 · 一句话总结", active.product.summary]] : []),
+                    [active.product.summary ? "迁移应用" : "03 · 迁移应用", active.product.transfer],
                   ] as const).map(([k, v]) => (
                     <div key={k} className="layer-card">
                       <dt>{k}</dt>

@@ -1,11 +1,13 @@
 """Restore a conversation across devices, including the pre-0.7 chat."""
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+
 import httpx
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
+from . import local_model
 from .agent_imports import NativeImport, import_native
 from .agent_schema import conversations, runs
 from .agent_store import conversation_view, create_conversation, owned_conversation
@@ -41,7 +43,7 @@ async def current(body: Selection, user: Principal, db: Db, limit: int | None = 
         ever_created = db.scalar(select(conversations.c.id).where(conversations.c.owner == user.id).limit(1))
         chosen = str(uuid4()) if ever_created else str(uuid5(NAMESPACE_URL, "alan-personal:" + user.id))
         bound = db.get(Binding, user.id)
-        if bound and not ever_created:
+        if bound and not ever_created and not local_model.enabled(bound.qwenpaw):
             # Migrate the old personal session once, preserving its executor
             # and history. Failed reads never replace old history with empty data.
             async with httpx.AsyncClient(base_url=bound.qwenpaw, trust_env=False, timeout=30,

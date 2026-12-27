@@ -23,6 +23,51 @@ nav a,nav button{color:#38404a;background:transparent;border:0;padding:5px;curso
 input{width:7ch;text-align:center;color:inherit;border:1px solid #dfe2e7;border-radius:4px}
 #status{position:absolute;top:50px;left:16px;right:16px;width:fit-content;background:white;padding:10px 14px;border-radius:8px}
 #status button{font:inherit;border:0;background:#e9f0ff;color:#194bb1;cursor:pointer;padding:7px 12px;border-radius:6px}
+nav,nav button,nav input,dialog,dialog button,dialog textarea{font-family:"Microsoft YaHei UI",system-ui,sans-serif}
+nav button:hover,nav button:focus-visible{background:#edf3ff;color:#204fb7;border-radius:5px}
+.saved-highlights{position:absolute;inset:0;pointer-events:none;z-index:3;mix-blend-mode:multiply}
+.saved-highlights span{position:absolute;background:#ffdf5680;border-radius:2px}
+#highlights{width:min(420px,80vw);max-height:72vh;padding:20px;border:none;border-radius:15px;color:#17253a;box-shadow:0 12px 45px #26354d22}
+#highlights::backdrop{background:#12223d40}
+#highlights button{cursor:pointer;background:#eef3fc;color:#224a90;border:0;border-radius:6px;padding:7px 10px}
+#highlights header{display:flex;justify-content:space-between;align-items:center}
+#highlights ol{padding:0;list-style:none}
+#highlights li{display:grid;grid-template-columns:1fr auto;gap:8px;margin:12px 0;align-items:start}
+#highlights li button:first-child{text-align:left;overflow-wrap:anywhere}
+#highlights p,#highlights blockquote{grid-column:1/-1;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.6;margin:8px 0}
+#highlights blockquote{background:#fff7cf;padding:10px}
+#highlights textarea{display:block;box-sizing:border-box;width:100%;padding:8px;margin:8px 0;border-radius:6px;border:1px solid #c9d3e0}
+@media(max-width:520px) {
+  nav { gap:2px; padding:4px 7px; font-size:12px }
+  nav a,nav button { font-size:12px; padding:7px 5px }
+  nav form { gap:1px }
+  nav #phrase { width:88px }
+  nav label { white-space:nowrap }
+}
+#ink-tools[hidden],#ink-warning[hidden]{display:none}
+#ink-tools{flex-shrink:0;padding:5px 9px;gap:4px 10px;box-shadow:0 3px 10px #15304906;z-index:4}
+#ink-tools button,#ink,#ink-tools select,#ink-warning button{font:inherit;font-size:13px;min-height:32px;padding:5px 8px;border-radius:7px}
+#ink-tools button:focus-visible,#ink-tools select:focus-visible{outline:2px solid #245ec2;outline-offset:1px}
+#ink,#ink-tools button[aria-pressed=true]{background:#e8f0ff;color:#174fb5}
+#ink-tools [role=group]{display:inline-flex;align-items:center;gap:1px}
+#ink-tools [data-color]{width:30px;padding:2px;display:grid;place-items:center}
+#ink-tools [data-color]::after{content:'';display:block;width:16px;height:16px;background:var(--swatch);border-radius:50%}
+#ink-tools [data-color][aria-pressed=true]::after{outline:2px solid var(--swatch);outline-offset:2px}
+#ink-tools select{border:1px solid #d5deea;background:white;color:#38404a}
+#ink-ask{background:#2460cf;color:white}
+#ink-tools button:disabled{opacity:.45;cursor:default}
+#ink-tip{font-size:12px;color:#526985;line-height:1.5;flex:1 1 200px}
+#ink-warning{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#fff3de;color:#834411;font-size:13px;padding:4px 10px}
+#ink-warning button{background:white;color:inherit;border:1px solid #e9c590;cursor:pointer;white-space:nowrap}
+@media(max-width:670px){
+  #ink-tools{gap:2px 6px;padding:4px}
+  #ink-tools button{padding-inline:6px}
+  #ink-tip{flex-basis:100%}
+}
+@media(pointer:coarse){#ink-tools button,#ink-tools select{min-height:38px;min-width:36px}}
+.ink-layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:6}
+.drawing .ink-layer{cursor:crosshair;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
+.drawing.erasing .ink-layer{cursor:cell}
 </style>
 <nav aria-label="阅读选项">
   <button id="outline-button" aria-controls="outline" aria-expanded="false" hidden>目录</button>
@@ -32,11 +77,49 @@ input{width:7ch;text-align:center;color:inherit;border:1px solid #dfe2e7;border-
     <button aria-label="下一个匹配">↓</button>
     <output id="find-status" aria-live="polite"></output>
   </form>
+  <button id="ink" hidden aria-expanded="false">手写与圈选</button>
+  <button id="add-highlight">高亮选区</button><button id="list-highlights">高亮记录</button>
   <label>第 <input id="page" type="number" min="1" aria-label="跳到页码"> / <span id="total">…</span> 页</label>
   <button id="smaller" aria-label="缩小">−</button><button id="larger" aria-label="放大">＋</button>
   <button id="fit">适合宽度</button>
-  <a id="original" target="_blank" rel="noopener" hidden>打开原件</a>
+  <a id="original" download hidden>下载原件</a>
 </nav>
+<nav id="ink-tools" hidden aria-label="推导工具">
+  <span role="group" aria-label="书写方式">
+    <button data-tool="pen">手写</button><button data-tool="arrow">箭头</button>
+    <button data-tool="erase">橡皮</button><button data-tool="pan" title="用手指滚动课件">滚动</button>
+  </span>
+  <span role="group" aria-label="画笔样式">
+    <button data-color="#1749ae" aria-label="蓝色" title="蓝色"></button>
+    <button data-color="#202a38" aria-label="黑色" title="黑色"></button>
+    <button data-color="#cf392d" aria-label="红色" title="红色"></button>
+    <button data-color="#167453" aria-label="绿色" title="绿色"></button>
+    <select id="ink-width" aria-label="笔迹粗细" title="画笔、箭头及橡皮粗细">
+      <option value="0.0018">细</option><option selected value="0.0034">中</option><option value="0.006">粗</option>
+    </select>
+  </span>
+  <span role="group" aria-label="本页笔迹">
+    <button id="undo" title="撤销 (Ctrl+Z)">撤销</button><button id="redo" title="重做 (Ctrl+Shift+Z)">重做</button>
+  </span>
+  <span role="group" aria-label="提问范围">
+    <button data-tool="lasso">圈选</button><button data-tool="rect">框选</button>
+    <button id="ink-ask" disabled>问这里 ↗</button>
+  </span>
+  <button id="ink-page" title="保存当前页和手写笔迹的快照，不会自动发给模型">整页快照</button>
+  <button id="ink-close">收起</button>
+  <output id="ink-tip" aria-live="polite"></output>
+</nav>
+<div id="ink-warning" hidden role="alert"><span></span><button id="ink-retry">重试保存</button></div>
+<dialog id="highlights" aria-label="选区高亮">
+  <header><strong>选区高亮</strong><button aria-label="关闭">×</button></header>
+  <p role="status"></p>
+  <form hidden>
+    <blockquote></blockquote>
+    <label>附注（选填）<textarea rows="3" maxlength="2000"></textarea></label>
+    <button type="submit">保存高亮</button>
+  </form>
+  <ol hidden></ol>
+</dialog>
 <div id="reader">
   <aside id="outline" aria-label="课件目录" hidden></aside>
   <div id="viewerContainer" tabindex="0"><div class="pdfViewer"></div></div>

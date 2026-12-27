@@ -1,11 +1,11 @@
-import {useEffect,useRef,useState,type RefObject} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'react';
 import type {Api} from './CalmApp';
 import type {StudySource} from './StudyWorkspace';
 
 const path='workspace/reading-state';
 function locationOf(source?:StudySource) {
   if(source?.note_id)return source.note_id==='new'?'':'note:'+source.note_id;
-  if(source?.asset_id)return 'asset:'+source.asset_id+':'+(source.page||1);
+  if(source?.asset_id)return [source.asset_id,source.page||1,source.recording_id,source.segment||0,source.start_ms].join(':');
   return '';
 }
 
@@ -41,9 +41,15 @@ export function useReadingProgress(request:Api,source:StudySource,title:string,r
     window.clearTimeout(timer.current);
     if(!document.hidden&&latest.current.ready)timer.current=window.setTimeout(save,1200);
   };
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     alive.current=true;
-    return()=>{alive.current=false;window.clearTimeout(timer.current);};
+    window.addEventListener('pagehide',save);
+    return()=>{
+      window.removeEventListener('pagehide',save);
+      window.clearTimeout(timer.current);
+      save();
+      alive.current=false;
+    };
   },[]);
   useEffect(()=>{
     if(!key||!ready)return;
@@ -59,8 +65,9 @@ export function useReadingProgress(request:Api,source:StudySource,title:string,r
       }).catch(()=>{});
     }
     schedule();
-    document.addEventListener('visibilitychange',schedule);
-    return()=>{cancelled=true;window.clearTimeout(timer.current);document.removeEventListener('visibilitychange',schedule);};
+    const visibility=()=>document.hidden?save():schedule();
+    document.addEventListener('visibilitychange',visibility);
+    return()=>{cancelled=true;window.clearTimeout(timer.current);document.removeEventListener('visibilitychange',visibility);};
   },[key,ready]);
   useEffect(()=>{
     if(!failed)return;

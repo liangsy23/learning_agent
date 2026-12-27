@@ -112,7 +112,37 @@ def test_short_page_reference_round_trip_from_an_ordinary_conversation(room, cli
     assert specific["files"][0]["pages"][0]["excerpt"] == SOURCE
 
 
-def test_native_page_evidence_and_history_boundary(room, client):
+@pytest.fixture
+def no_native_children(room):
+    """Run the native child lookup on loopback. A random DNS name can outlast the test client."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+
+    class Registry(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            if self.path != "/api/chats":
+                return self.send_error(404)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b"[]")
+
+    with HTTPServer(("127.0.0.1", 0), Registry) as server:
+        with sessions.begin() as db:
+            db.get(Binding, room["owner"]).qwenpaw = f"http://127.0.0.1:{server.server_port}"
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def test_native_page_evidence_and_history_boundary(room, client, no_native_children):
     owner, cid, now = room["owner"], room["cid"], room["now"]
     with sessions.begin() as db:
         store(db, owner, cid, now-500, correct=False)

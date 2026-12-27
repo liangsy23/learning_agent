@@ -88,6 +88,7 @@ def extend(db, owner, lesson, selection, segments, evidence):
 
 
 def links(db, owner, lesson, recording_id, evidence):
+    from .workspace import evidence_page
     if not evidence or lesson.cancelled:
         return
     try:
@@ -120,9 +121,11 @@ def links(db, owner, lesson, recording_id, evidence):
                 or item.get("course_at_capture", visible[key][0]) != visible[key][0]
                 or item.get("lesson_at_capture", visible[key][1]) != visible[key][1]):
             continue
-        match = re.search(r"(\d+)$", item.get("chapter") or "")
-        page = item.get("page") or (int(match[1]) if match else 1)
-        if type(page) is not int or page < 1:
+        page = evidence_page(item)
+        if page is None:
+            # Retain the lecture evidence without inventing a physical page
+            # from a chapter number.
+            yield {k: item[k] for k in ("topic", "segment", "quote", "chapter") if k in item}
             continue
         identity = f"{recording_id}:{item['segment']}:{key}:{page}:{item.get('material_quote', '')}"
         if item.get("match") == EXTRA:

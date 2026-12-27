@@ -37,7 +37,7 @@ def exercise_steps(facts, add):
         flag = x["flag"]
         if x["pending"] or flag == "disputed" or (flag == "clear" and x["correct"]):
             continue
-        why = {"guess": "你标记了“这次是蒙的”", "hint": "你标记了“看过提示”"}.get(flag)
+        why = {"guess": "你标记了“这次是蒙的”", "hint": "上次作答有提示记录"}.get(flag)
         if why:
             reason = why + "。这次先不看解析，试着独立做一次。"
         else:

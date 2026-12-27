@@ -1,3 +1,4 @@
+import {HelpSelect,advice,type Level} from './StudyControls';
 import {createPortal} from 'react-dom';
 import {StudySearch,type SearchScope} from './StudySearch';
 import {suggestion} from './studyUI';
@@ -53,6 +54,8 @@ export type ActiveContext = {
   note_id?: string;
   note_title?: string;
   recording_id?: string;
+  segment?: number;
+  link_id?: string;
   start_ms?: number;
 };
 
@@ -135,6 +138,7 @@ export function Assistant(props: Props) {
   const {active,compact,onMenu,onRecord,activeContext,onClearContext,externalPrompt,onSaveAnswer,onWorkspaceMutated}=props;
   const client=useAgentConversation(active||!!props.searchScope);
   const [anchored,setAnchored]=useState<ActiveContext|null>(null);
+  const [help,setHelp]=useState('');
   const [draft,setDraft]=useState(''),[mode,setMode]=useState('chat');
   const [draftFiles,setDraftFiles]=useState<DraftFile[]>([]);
   const filePicker=useRef<HTMLInputElement>(null),camera=useRef<HTMLInputElement>(null);
@@ -204,7 +208,8 @@ export function Assistant(props: Props) {
     !waiting&&!busy&&!disabled&&draft===externalPrompt?.text&&
     (draft==='请帮我讲解这里的内容。'||draft.startsWith('请解释这里：'));
   const passage=readerPrompt&&draft.startsWith('请解释这里：')?draft.slice('请解释这里：'.length):'';
-  const contextLabel=context?.asset_name ? context.asset_name+(context.page?' · 第 '+context.page+' 页':'') : context?.note_title||context?.course||'';
+  const contextLabel=context?.asset_name ? context.asset_name+(context.page?' · 第 '+context.page+' 页':'') : context?.note_title||(context?.recording_id&&context.segment!=null
+    ? (context.course||'课堂录音')+' · 第 '+(context.segment+1)+' 段':context?.course||'');
   const knownReceipts=onWorkspaceMutated;
   useEffect(()=>{
     if(!client.conversation)return;
@@ -269,7 +274,11 @@ export function Assistant(props: Props) {
     const source:Record<string,unknown>={};
     if(context?.course_id)source.course_id=context.course_id;
     if(context?.asset_id){source.asset_id=context.asset_id;source.page=context.page||1;}
-    if(context?.recording_id)source.recording_id=context.recording_id;
+    if(context?.recording_id){
+      source.recording_id=context.recording_id;
+      if(context.segment!=null)source.segment=context.segment;
+      if(context.link_id)source.link_id=context.link_id;
+    }
     return {engine:mode==='chat'?'qwenpaw':'deeptutor',capability:mode,...(mode==='chat'?{config:{auto_route:true}}:{}),knowledge_ids:knowledgeIds,...(Object.keys(source).length?{source}:{}),...(context?.note_id?{note_id:context.note_id}:{})};
   }
   async function uploadAttachment(item:DraftFile){
@@ -296,12 +305,13 @@ export function Assistant(props: Props) {
   async function sendText(raw:string,override?:TurnOptions){
     const files=waiting||override?[]:attachments.flatMap(item=>item.saved?[item.saved]:[]);
     const text=raw.trim()||(files.length?'请帮我看一下这些附件。':'');
+    const prompt=help&&!waiting&&!override&&mode==='chat'?'【帮助·'+help+'】'+advice[help as Level]+'。\n'+text:text;
     if(!text||!loaded||disabled||busy||(!override&&attachmentsPending))return;
     stick.current=true;manualScroll.current=false;setAway(false);setDraft('');setHistorical(null);setFocused('');
     if(matchMedia('(max-width:760px)').matches)field.current?.blur();
     try{
       if(waiting&&!override)await client.command('reply',text);
-      else if(!await client.send(text,{...options(),...override,...(files.length?{attachment_ids:files.map(file=>file.id)}:{})},files)){
+      else if(!await client.send(prompt,{...options(),...override,...(files.length?{attachment_ids:files.map(file=>file.id)}:{})},files)){
         setDraft(raw);
         return;
       }
@@ -515,11 +525,13 @@ export function Assistant(props: Props) {
            ['做记忆卡','请根据这里做几张记忆卡。']] as const).map(([label,request])=>
           <button type="button" key={label} onClick={()=>void sendText(request+(passage?'\n选段：'+passage:''))}>{label}</button>)}
       </div>}
+      {!waiting&&mode==='chat'&&<HelpSelect auto value={help} change={setHelp} disabled={busy}/>}
       {client.error&&<p role="alert" className="chat-status-line">{client.error} <button type="button" className="plain" disabled={client.submitting} onClick={()=>void client.retry().catch(fail)}>{client.retryable?'核对并重试':'重新加载'}</button></p>}
       {client.connecting&&<p role="status" className="chat-status-line">正在重新连接，任务记录会保留。</p>}
       <form className="composer-card" onSubmit={(e:FormEvent)=>{e.preventDefault();void sendText(draft);}}>
         {knowledgeIds.length>0&&<div className="composer-context-bar"><button type="button" className="context-chip" onClick={()=>setSheet('knowledge')}>{knowledgeTitles[0]||'学习资料'}{knowledgeIds.length>1?' 等 '+knowledgeIds.length+' 组':''}</button><button type="button" aria-label="移除学习资料" onClick={()=>{setKnowledgeIds([]);setKnowledgeTitles([]);}}>×</button></div>}
         {(contextLabel||mode!=='chat')&&<div className="composer-context-bar">{contextLabel&&<span className="context-chip">{contextLabel}<button type="button" className="context-chip__close" aria-label="移除当前关联" onClick={()=>{setAnchored(null);onClearContext?.()}}>×</button></span>}{mode!=='chat'&&<span className="context-chip">{modes[mode]}<button type="button" className="context-chip__close" aria-label="返回普通对话" onClick={()=>setMode('chat')}>×</button></span>}</div>}
+        {(context?.asset_id||context?.segment!=null)&&<small className="desktop-muted">提问会向学习服务提供所选内容及其个人校订。</small>}
         <input ref={camera} type="file" hidden accept="image/*" capture="environment" onChange={e=>{const files=Array.from(e.currentTarget.files||[]);e.currentTarget.value='';attach(files);}}/>
         <input ref={filePicker} type="file" hidden multiple onChange={e=>{const files=Array.from(e.currentTarget.files||[]);e.currentTarget.value='';attach(files);}}/>
         {attachments.length>0&&<div className="agent-attachment-list" aria-label="本条消息的附件">

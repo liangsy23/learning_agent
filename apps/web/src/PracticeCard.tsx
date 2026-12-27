@@ -5,6 +5,7 @@ import type {StudySource} from './StudyWorkspace';
 import {AssistanceField} from './PersonalTeaching';
 import type {Assistance} from './evidence';
 import './PracticeCard.css';
+import {QuizHelp} from './StudyControls';
 
 export type StudyActions = {
   open:(source:StudySource)=>void;
@@ -27,10 +28,10 @@ export function StudyLocation({source,open}:{source:StudySource;open:StudyAction
     <span>{source.ocr?"扫描识别 · ":""}{text}</span><span aria-hidden="true">↗</span></button>;
 }
 
-export async function studyCall(id:string, action?:'draft'|'answer'|'reply'|'recall'|'reflection'|'reveal', body?:unknown):Promise<Activity> {
+export async function studyCall(id:string, action?:'draft'|'answer'|'reply'|'recall'|'reflection'|'reveal'|'coaching', body?:unknown):Promise<Activity> {
   const response=await fetch('/api/workspace/activities/'+encodeURIComponent(id)+(action?'/'+action:''), {
     method:action?'POST':'GET', headers:{'Content-Type':'application/json','X-Learning-Client':'1'},
-    body:action?JSON.stringify(body):undefined, keepalive:!!action, signal:AbortSignal.timeout(action==='reply'?90000:15000),
+    body:action?JSON.stringify(body):undefined, keepalive:!!action, signal:AbortSignal.timeout(action==='reply'||action==='coaching'?90000:15000),
   });
   if(!response.ok){
     const error=await response.json().catch(()=>({}));
@@ -195,7 +196,14 @@ function useAttempt(item:Activity,changed?:StudyActions['changed']){
       if(timer.current&&dirty.current)write();
     };
   },[item.id]);
-  return {assistance,mark:(value:Assistance)=>{receipt.current="";setAssistance(value)},card,draft,update,submit,write,sync,saving,remote,resolve,previous,error,reflect,failedFlag};
+  async function coach(){
+    if(saving||!current.current.answer)return;
+    setSaving(true);setError('');
+    try{apply(await studyCall(item.id,'coaching',{}),true)}
+    catch(e){if(mounted.current)setError((e as Error).message)}
+    finally{if(mounted.current)setSaving(false)}
+  }
+  return {assistance,mark:(value:Assistance)=>{receipt.current="";setAssistance(value)},card,draft,update,coach,submit,write,sync,saving,remote,resolve,previous,error,reflect,failedFlag};
 }
 
 export function practiceNote(item:Activity){
@@ -204,13 +212,14 @@ export function practiceNote(item:Activity){
     a&&'我的选择为 '+letter(a.choice)+' · '+p.options[a.choice],
     a?.reason&&'当时的思路\n\n'+a.reason,
     a&&'正确选项为 '+letter(p.correct)+'\n\n'+p.explanation,
+    p.coaching&&'思路分析\n\n'+p.coaching.feedback+'\n\n自检 · '+p.coaching.next_step,
     item.source.name&&item.source.name+(item.source.page?' · 第 '+item.source.page+' 页':'')].filter(Boolean).join('\n\n');
 }
 
 const reflectionText={clear:'补充说明',guess:'这次是蒙的',hint:'看过提示',disputed:'题目存疑'};
 
 export function PracticeCard({item,open,ask,save,changed,disabled,step}:{item:Activity;step?:string}&StudyActions){
-  const {assistance,mark,card,draft,update,submit,write,sync,saving,error,remote,resolve,previous,reflect,failedFlag}=useAttempt(item,changed);
+  const {assistance,mark,card,draft,update,coach,submit,write,sync,saving,error,remote,resolve,previous,reflect,failedFlag}=useAttempt(item,changed);
   const flag=card.reflection?.kind||'clear';
   const p=card.product, a=card.answer, choice=a?.choice??draft.choice;
   const blocked=saving||!!remote;
@@ -229,6 +238,7 @@ export function PracticeCard({item,open,ask,save,changed,disabled,step}:{item:Ac
       <StudyLocation open={open} source={card.source}/>
     </div>
     <div className="practice-question"><ChatMarkdown text={p.question}/></div>
+    {!step&&<QuizHelp key={card.id} card={card} draft={draft} blocked={blocked||!!disabled}/>}
     {draft.skipped&&!a?<div className="practice-footer">
       <span>已跳过，不计对错</span><button type="button" disabled={blocked} onClick={()=>update({skipped:false},true)}>继续作答</button>
     </div>:<>
@@ -250,6 +260,13 @@ export function PracticeCard({item,open,ask,save,changed,disabled,step}:{item:Ac
           {previous.reason&&<blockquote>{previous.reason}</blockquote>}
         </details>}
         <ChatMarkdown text={p.explanation}/>
+        {card.source.basis!=='recall'&&flag!=='disputed'&&!card.source.unavailable&&!card.source.changed&&(p.coaching?
+          <section className="study-tip" aria-label="思路分析">
+            <strong>思路分析</strong><ChatMarkdown text={p.coaching.feedback}/>
+            <strong>自检</strong><ChatMarkdown text={p.coaching.next_step}/>
+          </section>:<button type="button" disabled={saving||disabled} onClick={()=>void coach()}>
+            {saving?'处理中…':a.reason?'分析我的思路':'对照选项讲解'}
+          </button>)}
         <details className="practice-reflection">
           <summary>{reflectionText[flag]}{flag==='clear'?'':' · 修改'}</summary>
           <div className="practice-footer">

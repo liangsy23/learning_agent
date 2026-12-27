@@ -150,7 +150,7 @@ export function StudySheet(props:SheetProps){
          <summary>{i+1}　{v.concept}</summary><ChatMarkdown text={v.essential}/>
          <div className="study-tip"><small>自检</small><ChatMarkdown text={v.question}/></div>
        </details>):current.kind==='layers'?
-       [['直观理解','intuition'],['概念原理','principle'],['迁移应用','transfer']].map(([title,key],i)=>
+       [['直观理解','intuition'],['概念原理','principle'],['一句话总结','summary'],['迁移应用','transfer']].filter(([,key])=>p[key]).map(([title,key],i)=>
          <details key={key} open={i===0} className="study-section"><summary>{title}</summary><ChatMarkdown text={p[key]}/></details>)
        :<p>暂时无法展开这项学习成果。</p>}
     {current.kind!=='graph'&&<div className="practice-footer">

@@ -28,7 +28,8 @@ def test_scan_one_page_at_a_time_and_discard_lease_after_delete(room, client, mo
         scan.enqueue(db, aid, [3, 8, 10])
         total = inventory(db, owner, cid)
         assert total["scanning"] == 1 and total["pages_left"] == 3
-    def text(path, page):
+    def text(path, page, pdf=None):
+        assert pdf is None
         assert path.name == aid
         return "本页介绍拉普拉斯变换的收敛域和单边变换。" if page == 3 else ""
     monkeypatch.setattr(scan, "recognize", text)

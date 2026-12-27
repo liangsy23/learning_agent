@@ -97,7 +97,7 @@ def family(row, course_id):
 
 def progress(db, owner, now, catalog, *, course=None, scope=None, graphs=None):
     """Return only small fact records. Never fetch explanations, keys or draft text."""
-    from .attempt_evidence import interpretation, latest_feedback, personal_history, visible_sources
+    from .attempt_evidence import interpretation, latest_feedback, personal_history, quiz_assistance, visible_sources
     from .evidence_schema import changes
     if not personal_history(db, owner):
         return dict(history=[], drafts=[], cards=[], latest=[], limited=False)
@@ -130,6 +130,7 @@ def progress(db, owner, now, catalog, *, course=None, scope=None, graphs=None):
         a.product["question"].label("question"), a.product["version"].label("version"),
         a.answer["version"].label("answered_version"),
         a.answer["assistance"].label("assistance"), a.answer["assistance_timing"].label("timing"),
+        a.answer["help_count"].label("help_count"),
         a.answer["choice"].label("choice"), a.answer["remembered"].label("remembered"),
         case((a.kind == "flashcards", func.json_array_length(a.product["cards"]))).label("card_count"),
         a.draft["choice"].label("draft_choice"), a.draft["revision"].label("revision"),
@@ -158,7 +159,8 @@ def progress(db, owner, now, catalog, *, course=None, scope=None, graphs=None):
                 continue
             key = family(row, cid)
             edit = edited.get("quiz:" + row.id)
-            state = interpretation(row.correct, row.assistance, row.timing, latest_feedback(row.reflection, edit))
+            assistance, timing = quiz_assistance(row.assistance, row.timing, row.help_count)
+            state = interpretation(row.correct, assistance, timing, latest_feedback(row.reflection, edit))
             if state == "withdrawn":
                 continue
             flag = {"assisted":"hint", "guess":"guess", "disputed":"disputed"}.get(state, "clear")

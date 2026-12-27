@@ -339,7 +339,10 @@ def prepare(db, owner, conversation, body, hint, *, selected=False):
             return {"guide_request": request}
         if resume:
             return None
-    mode = "test" if re.search(r"摸摸?(?:我的|一下我的|一下|个)?底|先测测|先诊断|测试一下", instruction(body.text)) else "begin"
+    request = instruction(body.text)
+    mode = "test" if re.search(r"摸摸?(?:我的|一下我的|一下|个)?底|先测测|先诊断|测试一下", request) else "begin"
+    if re.search(r"(?<!别)(?<!不要)先(?:(?:从|按|用|根据)(?:课件|资料|教材|原文)|给我|帮我|简单|详细)*(?:讲解|解释|讲讲|讲一讲)", request):
+        mode = "explain"
     from .learning_intent import explicit_skill
     if explicit_skill(body.text) == "worked" and cid:
         mode = "worked"

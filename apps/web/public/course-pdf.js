@@ -1,3 +1,5 @@
+import {ink} from './course-ink.js';
+import {highlights} from './course-highlights.js';
 import {getDocument,GlobalWorkerOptions} from './pdfjs/build/pdf.min.js';
 import {EventBus,PDFViewer,PDFLinkService,PDFFindController,FindState} from './pdfjs/web/pdf_viewer.js';
 
@@ -21,8 +23,9 @@ window.addEventListener('pagehide', event => {
   if (!event.persisted) void task?.destroy().catch(() => {});
 });
 function showFailure() {
+  parent.postMessage({type:'course-pdf-error'},location.origin);
   status.hidden = false;
-  status.textContent = '暂时无法预览。可以打开原件，或';
+  status.textContent = '暂时无法预览。可以下载原件，或';
   const retry = document.createElement('button');
   retry.textContent = fullDownload ? '重试' : '重新载入整份课件';
   retry.onclick = () => {
@@ -106,8 +109,10 @@ links.setViewer(viewer);
 function go(page) {
   if (Number.isInteger(page) && page > 0) {
     desired = page;
-    if (ready && viewer.currentPageNumber !== Math.min(desired, viewer.pagesCount)) {
-      viewer.currentPageNumber = Math.min(desired, viewer.pagesCount);
+    if (ready) {
+      const target = Math.min(desired, viewer.pagesCount);
+      if (viewer.currentPageNumber !== target) viewer.currentPageNumber = target;
+      else if (desired !== target) parent.postMessage({type:'course-pdf-page',page:target},location.origin);
     }
   }
   input.value = String(viewer.currentPageNumber || desired);
@@ -144,15 +149,29 @@ bus.on('pagesinit', () => {
 try {
   if (!/^[a-f0-9-]{36}$/i.test(asset || '')) throw new Error('no asset');
   const url = '/api/workspace/materials/' + asset + '/pdf';
-  document.querySelector('#original').href = url;
+  document.querySelector('#original').href = '/api/files/' + asset;
   document.querySelector('#original').hidden = false;
   GlobalWorkerOptions.workerSrc='/pdfjs/build/pdf.worker.min.js';
   // Do not race a full stream against hundreds of small range requests.
   // Unseekable responses (including converted slides) still load as a whole.
-  task = getDocument({url,cMapUrl:'/pdfjs/cmaps/',cMapPacked:true,standardFontDataUrl:'/pdfjs/standard_fonts/',
-    disableAutoFetch:true,disableStream:!fullDownload,disableRange:fullDownload,rangeChunkSize:1024*1024,
-    wasmUrl:'/pdfjs/wasm/',iccUrl:'/pdfjs/iccs/',isEvalSupported:false});
-  const doc = await task.promise;
+  let doc;
+  for(let attempt=0; ;attempt++){
+    task = getDocument({url,cMapUrl:'/pdfjs/cmaps/',cMapPacked:true,standardFontDataUrl:'/pdfjs/standard_fonts/',
+      disableAutoFetch:true,disableStream:!fullDownload,disableRange:fullDownload,rangeChunkSize:1024*1024,
+      wasmUrl:'/pdfjs/wasm/',iccUrl:'/pdfjs/iccs/',isEvalSupported:false});
+    try{
+      doc = await task.promise;
+      break;
+    }catch(error){
+      // The library worker may already be rendering this newly uploaded slide deck.
+      if(error?.status!==409||attempt>=30)throw error;
+      status.textContent = '正在转换幻灯片，完成后会自动打开。';
+      await task.destroy();
+      await new Promise(resolve=>setTimeout(resolve,2000));
+    }
+  }
+  highlights(asset,bus,go);
+  if(params.has('ink')) ink(asset,params.get('ink'),bus,viewer);
   links.setDocument(doc);
   viewer.setDocument(doc);
   void doc.getOutline().then(entries => {
