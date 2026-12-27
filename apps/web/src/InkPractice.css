@@ -14,15 +14,37 @@
 .ink-practice summary b{font-size:12px;color:white;background:#275fc9;border-radius:12px;min-width:19px;text-align:center}
 .ink-practice .ip-content{order:2;flex:1 0 100%;min-width:0;border-top:1px solid #e7edf6;padding:10px 0}
 .ink-practice ul{list-style:none;margin:0;padding:0}
-.ink-practice li{border-bottom:1px solid #e7edf6;padding:10px 0;overflow-wrap:anywhere}
+.ink-practice ul>li{border-bottom:1px solid #e7edf6;padding:10px 0;overflow-wrap:anywhere}
 .ink-practice .ip-row,.ink-practice form{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.ink-practice form{align-items:flex-end;margin-top:10px}
-.ink-practice .ip-row>:first-child,.ink-practice label{margin-right:auto;min-width:0;flex:1 1 145px}
+.ink-practice form,.ink-practice .ip-solution{
+  max-width:490px;margin:13px auto 0;color:#172f51;font-size:15px;line-height:1.65;
+}
+.ink-practice .ip-question,.ink-practice .ip-checked{
+  display:flex;align-items:center;gap:12px;min-width:0;overflow-wrap:anywhere;
+}
+.ink-practice .ip-question{flex:1 0 100%;margin-bottom:5px}
+.ink-practice .ip-question>span:first-child,.ink-practice .ip-checked>span:first-of-type{
+  color:#52698b;flex:none;font-size:13px;
+}
+.ink-practice .ip-question .math-display{min-width:0;flex:1;font-size:20px}
+.ink-practice .ip-checked{gap:8px;margin:4px 0 12px}
+.ink-practice .ip-checked strong{flex:none;font-weight:700;color:#174fae;margin-right:7px}
+.ink-practice .ip-checked .ip-retry{color:#a6382a}
+.ink-practice .ip-checked .math-display{
+  display:block;min-width:0;margin:0;padding:0;overflow:auto hidden;
+  color:#172f51;font-size:16px;background:none;
+}
+.ink-practice .ip-checked .katex-display{margin:0;width:max-content}
+.ink-practice .ip-solution p{margin:0 0 14px;color:#415673}
+.ink-practice .ip-next{margin-top:8px;padding:12px 0 2px;border-top:1px solid #e7edf6}
+.ink-practice .ip-next strong{color:#2153a6;font-weight:600}
+.ink-practice .ip-next small{margin-top:2px}
+.ink-practice .ip-row>:first-child,.ink-practice form input{margin-right:auto;min-width:0;flex:1 1 145px}
 .ink-practice small{display:block;font-size:13px;color:#5f738e}
 .desktop-app .ink-practice .ip-muted{background:none;color:#60718b;font-size:13px;padding:6px}
 .ink-practice p{margin:6px 0;color:#27567b}
 .ink-practice [role=alert]{color:#a8321e}
-.desktop-app .ink-practice input:not([hidden]){display:block;width:100%;font-size:16px;min-height:40px;padding:7px 10px;border-radius:8px;border:1px solid #cad5e4;margin-top:6px}
+.desktop-app .ink-practice input:not([hidden]){display:block;width:100%;font-size:16px;min-height:40px;padding:7px 10px;border-radius:8px;border:1px solid #cad5e4;margin:0}
 .ink-practice :is(button,summary,input):focus-visible{outline:2px solid #377fe7;outline-offset:2px}
 @media(max-width:430px){
   .ink-practice .ip-top{column-gap:9px;justify-content:space-between}

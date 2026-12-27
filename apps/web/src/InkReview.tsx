@@ -1,6 +1,7 @@
 import {useEffect, useLayoutEffect, useRef, useState, type PointerEvent} from 'react';
 import {createPortal} from 'react-dom';
 import {jsonBody, type Api} from './CalmApp';
+import {InkExplanation,type InkStep} from './InkMath';
 import './InkReview.css';
 
 type Props = {
@@ -11,7 +12,7 @@ type Point = [number,number];
 type Box = [number,number,number,number];
 type Issue = {
   line:number; kind:'transpose'|'extra_roots'|'equivalence';
-  title:string; hint:string; explanation:string;
+  title:string; hint:string; explanation:string; steps?:InkStep[];
 };
 type Review = {
   model:string; source:'vision'|'manual'; rows:{text:string;box:Box|null}[];
@@ -42,6 +43,22 @@ function validBox(b:Box|null){
 }
 function bounds([x,y,w,h]:Box){
   return {left:x*100+'%',top:y*100+'%',width:w*100+'%',height:h*100+'%'};
+}
+function InkMarker({line,number,box,selected,focus}:{
+  line:number;number:number;box:Box;selected:boolean;focus:(line:number)=>void;
+}){
+  // Position relative to the image, never the surrounding paper or the export canvas.
+  return <button type="button" className="ir-circle" style={bounds(box)}
+    aria-label={'第 '+line+' 行错处'} aria-pressed={selected} onClick={()=>focus(line)}>
+    <svg className="ir-loop" viewBox="0 0 200 80" preserveAspectRatio="none" aria-hidden="true">
+      <path vectorEffect="non-scaling-stroke"
+        d="M112 4C63 -3 1 11 2 41C3 69 56 81 113 77C164 75 200 60 198 37C196 14 155 1 93 3"/>
+    </svg>
+    <span className="ir-number">
+      <svg viewBox="0 0 17 12" aria-hidden="true"><path d="M16 4Q9 1 1 8M5 2 1 8l7 2"/></svg>
+      {number}
+    </span>
+  </button>;
 }
 function region([x,y]:Point,[a,b]:Point):Box{
   return [Math.min(x,a),Math.min(y,b),Math.abs(x-a),Math.abs(y-b)];
@@ -118,12 +135,15 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
   const [busy,setBusy]=useState<'vision'|'manual'|'practice'|null>(null);
   const [error,fail]=useState('');
   const [confirmed,confirmIssue]=useState(false);
+  const [checking,setChecking]=useState(false);
   const [selected,select]=useState(()=>draft.result?.issues[0]?.line||1);
   const active=useRef<AbortController|null>(null);
   const {result,transcript,ink,locations,practice}=draft;
   const issues=result?.status==='issues'?result.issues:[];
   const lines=[...new Set(issues.map(i=>i.line))].filter(n=>result?.rows[n-1]);
   const row=result?.rows[selected-1];
+  const ordinal=lines.indexOf(selected)+1;
+  const annotated=ordinal>0&&!!row;
   const samePractice=practice?.transcript===transcript&&practice.asset===asset&&practice.page===page;
   const saved=samePractice&&practice?.saved;
   const editing=mode==='write'||mode==='locate';
@@ -267,7 +287,9 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
       if(controller.signal.aborted)return;
       const text=value.rows.map(r=>r.text).join('\n');
       update({result:value,transcript:text||transcript});
+      setChecking(false);
       select(value.issues[0]?.line||1);confirmIssue(false);changeMode('read');
+      if(value.status==='issues')requestAnimationFrame(()=>sheet.current?.scrollIntoView({block:'start'}));
     }catch(e){
       if(!controller.signal.aborted)fail((e as Error).message||'暂时无法复核，请稍后再试。');
     }finally{
@@ -297,14 +319,15 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
     }
   }
   function focusIssue(line:number){
-    select(line);changeMode('read');
+    select(line);setChecking(false);changeMode('read');
     requestAnimationFrame(()=>explanation.current?.scrollIntoView({block:'nearest'}));
   }
+  const canFold=!!result&&result.status!=='uncertain';
   function dismiss(){
     if((localError||historyError)&&kept.current&&!window.confirm('有未保存在本机的修改，仍要关闭吗？'))return;
     close();
   }
-  return <dialog className="ink-review" ref={dialog} aria-label="手写批改"
+  return <dialog className={annotated?"ink-review ir-lesson":"ink-review"} ref={dialog} aria-label="手写批改"
     onCancel={e=>{e.preventDefault();dismiss()}} onKeyDown={e=>e.stopPropagation()}>
     <div className="ir-header">
       <h2>手写批改</h2>{page&&<span>第 {page} 页</span>}
@@ -320,86 +343,96 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
           <button aria-pressed={mode==='original'} onClick={()=>changeMode(mode==='original'?'read':'original')}>
             {mode==='original'?'返回订正':'查看原稿'}
           </button>
-          <button aria-pressed={zoom} onClick={()=>setZoom(!zoom)}>{zoom?'适合宽度':'放大'}</button>
-          <button onClick={download} disabled={!ready||!ink.length}>下载订正版</button>
+          <button aria-pressed={zoom} onClick={()=>setZoom(!zoom)} aria-label={zoom?'适合宽度':'放大'} title={zoom?'适合宽度':'放大'}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/>{!zoom&&<path d="M10 7v6"/>}
+            </svg>
+            <span>{zoom?'适合宽度':'放大'}</span>
+          </button>
+          <button onClick={download} disabled={!ready||!ink.length} aria-label="下载订正版" title="下载订正版">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+            <span>下载订正版</span>
+          </button>
         </div>
         <div className="ir-scroll">
-          <div className={zoom?'ir-paper ir-zoom':'ir-paper'}>
-            <img ref={original} src={image} alt="待批改的手写原稿" draggable={false}
-              onError={()=>fail('无法读取原稿，请重新选择图片。')}
-              onLoad={e=>{
-                const c=layer.current!;
-                c.width=e.currentTarget.naturalWidth;c.height=e.currentTarget.naturalHeight;
-                c.parentElement!.style.setProperty('--page-aspect',String(c.width/c.height));
-                redraw(c,current.current.ink);setReady(true);
-              }}/>
-            <canvas ref={layer} aria-label="订正笔迹层" className={editing?'ir-editing':''} hidden={mode==='original'}
-              onPointerDown={start} onPointerMove={move} onPointerUp={end}
-              onPointerCancel={cancelStroke} onLostPointerCapture={()=>{if(drag.current)cancelStroke()}}/>
-            {mode==='read'&&lines.map(n=>{
-              const box=boxFor(n);
-              return box&&<button type="button" key={n} className="ir-circle" style={bounds(box)}
-                aria-label={'第 '+n+' 行错处'} aria-pressed={selected===n} onClick={()=>focusIssue(n)}/>;
-            })}
-            {rect&&<span className="ir-drag" style={bounds(rect)}/>}
+          <div className={zoom?'ir-frame ir-zoom':'ir-frame'}>
+            <div className="ir-paper">
+              <img ref={original} src={image} alt="待批改的手写原稿" draggable={false}
+                onError={()=>fail('无法读取原稿，请重新选择图片。')}
+                onLoad={e=>{
+                  const c=layer.current!;
+                  c.width=e.currentTarget.naturalWidth;c.height=e.currentTarget.naturalHeight;
+                  c.closest<HTMLElement>('.ir-frame')!.style.setProperty('--page-aspect',String(c.width/c.height));
+                  redraw(c,current.current.ink);setReady(true);
+                }}/>
+              <canvas ref={layer} aria-label="订正笔迹层" className={editing?'ir-editing':''} hidden={mode==='original'}
+                onPointerDown={start} onPointerMove={move} onPointerUp={end}
+                onPointerCancel={cancelStroke} onLostPointerCapture={()=>{if(drag.current)cancelStroke()}}/>
+              {mode==='read'&&lines.map((n,i)=>{
+                const box=boxFor(n);
+                return box&&<InkMarker key={n} line={n} number={i+1} box={box}
+                  selected={selected===n} focus={focusIssue}/>;
+              })}
+              {rect&&<span className="ir-drag" style={bounds(rect)}/>}
+            </div>
           </div>
         </div>
         <div className="ir-tip" role="status">
           {mode==='write'?'用手指或笔在原稿上订正，再点「手写订正」结束。':
            mode==='locate'?<>请在原图拖框标出第 {selected} 行错处。<button onClick={()=>changeMode('read')}>取消定位</button></>:
            mode==='original'?'原稿对比中，订正笔迹和批改标记已隐藏。':
-           lines.some(n=>boxFor(n))?'点红圈查看提示和讲解。绿色订正只保留在本机。':
+           lines.some(n=>boxFor(n))?'点红圈看讲解，绿色订正只保留在本机。':
            '绿色订正笔迹只保留在本机，下载时会与原稿合并。'}
         </div>
         {localError&&<p role="alert">{localError}</p>}
         {historyError&&<p role="alert">{historyError}</p>}
       </div>
       <div className="ir-side">
-        <div className="ir-action">
-          <h3>核对推导</h3>
-          <button className="ir-primary" disabled={!ready||!!busy||!provider}
-            onClick={()=>void review('vision')}>{busy==='vision'?'正在识别…':'识别原稿'}</button>
-        </div>
-        {provider?<p className="ir-sub">请先遮住隐私信息。点「识别原稿」后，{provider.local?'本机':'外部'}模型 {provider.model} 将收到这张原图，不含订正层。</p>:
-         provider===null?<p className="ir-sub">识图服务暂不可用，可以按行转录。 <button onClick={()=>setRetry(n=>n+1)}>重试连接</button></p>:
-         <p className="ir-sub">正在检查识图服务，未发送图片。</p>}
-        <label className="ir-input">逐行转录
-          <textarea aria-label="逐行转录" value={transcript} maxLength={4096} rows={4} spellCheck={false}
-            disabled={!!busy} placeholder={'每行写一步，例如\n2x + 3 = 7\n2x = 7 - 3'}
-            onChange={e=>{
-              if(mode==='locate')changeMode('read');
-              update({transcript:e.target.value,result:undefined});
-              confirmIssue(false);fail('');
-            }}/>
-        </label>
-        <div className="ir-action">
-          <small>只提交转录和课件位置，由学习后端按规则核对。</small>
-          <button onClick={()=>void review('manual')} disabled={!!busy||!transcript.trim()}>
-            {busy==='manual'?'复核中…':'按行复核'}
+        {canFold&&<div className="ir-action ir-switch">
+          <div className="ir-lines" role="group" aria-label="选择错处" hidden={!annotated}>
+            {lines.map((n,i)=><button key={n} aria-pressed={selected===n} onClick={()=>focusIssue(n)}>
+              <span className="ir-number">{i+1}</span>第 {n} 行
+            </button>)}
+          </div>
+          <button aria-expanded={checking} aria-controls="ir-transcript" onClick={()=>setChecking(!checking)}>
+            {checking?'收起转录':'核对转录'}
           </button>
+        </div>}
+        <div id="ir-transcript" hidden={canFold&&!checking}>
+          <div className="ir-action">
+            <h3>核对推导</h3>
+            <button className="ir-primary" disabled={!ready||!!busy||!provider}
+              onClick={()=>void review('vision')}>{busy==='vision'?'正在识别…':'识别原稿'}</button>
+          </div>
+          {provider?<p className="ir-sub">请先遮住隐私信息。点「识别原稿」后，{provider.local?'本机':'外部'}模型 {provider.model} 将收到这张原图，不含订正层。</p>:
+           provider===null?<p className="ir-sub">识图暂不可用，可以按行转录。 <button onClick={()=>setRetry(n=>n+1)}>重试连接</button></p>:
+           <p className="ir-sub">正在检查识图服务，未发送图片。</p>}
+          <label className="ir-input">逐行转录
+            <textarea aria-label="逐行转录" value={transcript} maxLength={4096} rows={4} spellCheck={false}
+              disabled={!!busy} placeholder={'每行写一步，例如\n2x + 3 = 7\n2x = 7 - 3'}
+              onChange={e=>{
+                if(mode==='locate')changeMode('read');
+                update({transcript:e.target.value,result:undefined});
+                confirmIssue(false);fail('');
+              }}/>
+          </label>
+          <div className="ir-action">
+            <small>只提交转录和课件位置，由学习后端按规则核对。</small>
+            <button onClick={()=>void review('manual')} disabled={!!busy||!transcript.trim()}>
+              {busy==='manual'?'复核中…':'按行复核'}
+            </button>
+          </div>
         </div>
         {error&&<p role="alert">{error}</p>}
         {result&&<div className="ir-report">
-          <div className="ir-action"><h3>{issues.length?'需要核对的步骤':result.status==='consistent'?'暂未发现矛盾':'尚不能判断'}</h3>
-            <small>{result.source==='vision'?result.model:'手动复核'}</small>
-          </div>
-          <p role="status">{result.message}</p>
-          {lines.length>0&&<>
-            <div className="ir-lines">
-              {lines.map(n=><button key={n} aria-pressed={selected===n} onClick={()=>focusIssue(n)}>
-                <span>第 {n} 行</span><strong>{result.rows[n-1].text}</strong>
-                <small>{locations[n]?.text===result.rows[n-1].text?'手动标注':boxFor(n)?'原图已圈出':'未定位'}</small>
-              </button>)}
-            </div>
+          {!lines.length&&<h3>{result.status==='consistent'?'暂未发现矛盾':'尚不能判断'}</h3>}
+          <p role="status" className={annotated?'ir-summary':''}>{result.message}</p>
+          {annotated&&<>
             <div ref={explanation} className="ir-explanation">
               {issues.filter(i=>i.line===selected).map((issue,i)=>
-                <div key={selected+'-'+i}>
-                  <strong>{issue.title}</strong>
-                  <p>{issue.hint}</p>
-                  <details><summary>详细讲解</summary><p>{issue.explanation}</p></details>
-                </div>)}
-              <div className="ir-action">
-                <small>{boxFor(selected)?'位置不准时可重新框选。':'没有可靠的原图坐标，请对照行号。'}</small>
+                <InkExplanation key={selected+'-'+i} issue={issue} original={row.text} number={ordinal}/>)}
+              <div className="ir-action ir-position">
+                <small>{result.source==='vision'?result.model:'手动复核'} · {locations[selected]?.text===row.text?'手动标注':boxFor(selected)?'原图已圈出':'原图未定位'}</small>
                 <button onClick={()=>{
                   changeMode('locate');sheet.current?.scrollIntoView({block:'nearest'});
                 }}>{boxFor(selected)?'重新定位':'手动定位'}</button>

@@ -12,7 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from .auth import Db, Principal
 from .db import Asset, InkPractice
-from .ink_review import TITLES, review_transcript
+from .ink_review import TITLES, review_transcript, solve_steps
 
 router = APIRouter(prefix="/api/workspace/ink-practice", tags=["ink-practice"])
 DAYS = (1, 3, 7, 14, 30)
@@ -114,17 +114,35 @@ def parse_answer(answer):
     raise HTTPException(422, "请只填写最终数值，例如 3、-1/2 或 x=3。")
 
 
+def mismatch(value, plus_minus, a, b, rhs, equation=None):
+    if plus_minus:
+        return "一次方程的未知数系数不为零，只有一个解，不需要写正负两个值。"
+    source = f" {equation} " if equation else "原式"
+    return f"代入{source}后左边为 {a * value + b}，右边为 {rhs}。"
+
+
 def grade(row, value, plus_minus):
     equation, target, a, b, rhs = variant(row.id, row.revision, row.current_kind)
     if value == target and not plus_minus:
         return "correct", f"答对了。将 x={target} 代入 {equation}，两边都等于 {rhs}。"
-    if plus_minus:
-        reason = "一次方程的未知数系数不为零，只有一个解，不需要写正负两个值。"
-    else:
-        reason = f"代入 {equation} 后左边为 {a * value + b}，右边为 {rhs}。"
+    reason = mismatch(value, plus_minus, a, b, rhs, equation)
     if b:
         reason += f"两边同时{'减去' if b > 0 else '加上'} {abs(b)}，得到 {a}x={rhs - b}。"
     return "incorrect", reason + f"两边同时除以 {a}，得到 x={target}。"
+
+
+def attempt_details(row, value, plus_minus):
+    """Rebuild the just-graded variant, including replays of older receipts."""
+    # The next question is already active. Only a correct answer advanced
+    # the category, and the previous revision identifies the submitted problem.
+    index = row.kinds.index(row.current_kind)
+    if row.last_attempt["verdict"] == "correct":
+        index -= 1
+    _, _, a, b, rhs = variant(row.id, row.revision - 1, row.kinds[index])
+    details = {"steps": solve_steps("x", a, b, rhs)}
+    if row.last_attempt["verdict"] == "incorrect":
+        details["diagnosis"] = mismatch(value, plus_minus, a, b, rhs)
+    return details
 
 
 @router.post("/{id}/attempt")
@@ -151,7 +169,8 @@ def attempt(id: UUID, body: Attempt, user: Principal, db: Db):
     elif (body.revision != row.revision - 1 or not row.last_attempt
           or row.last_attempt["fingerprint"] != fingerprint):
         raise HTTPException(409, "这道题已更新，请刷新后再作答。")
-    result = dict(verdict=row.last_attempt["verdict"], feedback=row.last_attempt["feedback"], item=item(row, at))
+    result = dict(verdict=row.last_attempt["verdict"], feedback=row.last_attempt["feedback"],
+                  item=item(row, at), **attempt_details(row, value, plus_minus))
     db.commit()
     return result
 

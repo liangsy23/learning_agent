@@ -1,7 +1,9 @@
 """Synthetic crops and HTTP stubs only. No database or model service is contacted."""
 import base64
+from fractions import Fraction
 import io
 import json
+import re
 from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import uuid4
@@ -14,7 +16,7 @@ import pytest
 from learning import ink_review
 from learning.auth import current
 from learning.db import database
-from learning.ink_review import TITLES, review_transcript, review_vision
+from learning.ink_review import TITLES, review_transcript, review_vision, solve_steps
 
 
 PATH = "/api/workspace/ink-review"
@@ -38,6 +40,73 @@ def test_adjacent_diagnostics_also_refer_to_original_problem():
     for issue in result["issues"]:
         assert issue["title"] == TITLES[issue["kind"]] and issue["hint"]
         assert issue["hint"] != issue["explanation"]
+    assert first["steps"] == [
+        {"heading": "消去常数项", "label": "等式两边同时减去 6",
+         "working": "4x+6-6=22-6", "formula": "4x=22-6=16"},
+        {"heading": "求出未知数", "label": "等式两边同时除以 4", "formula": r"x=\frac{16}{4}=4", "emphasis": True},
+        {"heading": "代回原式验算", "label": "代入 x 的值，等式两边相等", "formula": r"4\times 4+6=22"},
+    ]
+    assert [s["heading"] for s in second["steps"]] == ["检验正值", "检验负值", "回到原题"]
+    assert [s["label"] for s in second["steps"][:2]] == ["代入第 2 行，等式成立", "代入第 2 行，等式不成立"]
+    assert [s["formula"] for s in second["steps"]] == [
+        r"4\times 7=28", r"4\times (-7)=-28\ne 28", r"x=\frac{22-6}{4}=4",
+    ]
+    assert second["steps"][-1]["emphasis"] is True
+    assert review_vision("stub", ROWS)["issues"] == result["issues"]
+
+
+@pytest.mark.parametrize(("equation", "formulas"), [
+    (("z", -3, -2, 4), [r"-3z=4+2=6", r"z=\frac{6}{-3}=-2", r"-3\times (-2)-2=4"]),
+    (("n", 3, 0, 5), [r"n=\frac{5}{3}", r"3\times \frac{5}{3}=5"]),
+    (("x", 1, 4, 4), ["x=4-4=0", "0+4=4"]),
+    (("t", -1, 3, 6), ["-t=6-3=3", r"t=\frac{3}{-1}=-3", r"-1\times (-3)+3=6"]),
+    (("q", 1, -1, Fraction(-3, 2)), [r"q=-\frac{3}{2}+1=-\frac{1}{2}", r"-\frac{1}{2}-1=-\frac{3}{2}"]),
+])
+def test_solve_steps_uses_exact_values_and_omits_redundant_operations(equation, formulas):
+    result = solve_steps(*equation)
+    assert [s["formula"] for s in result] == formulas
+    assert result[-2]["emphasis"] is True
+
+
+@pytest.mark.parametrize(("coefficient", "offset", "rhs", "working"), [
+    (1, 2, 2, "y+2-2=2-2"),
+    (-1, -2, -5, "-y-2+2=-5+2"),
+    (-3, 1, Fraction(2, 5), r"-3y+1-1=\frac{2}{5}-1"),
+    (9, -3, Fraction(-2, 3), r"9y-3+3=-\frac{2}{3}+3"),
+    (2, 0, 3, None),
+    (1, 0, 3, None),
+])
+def test_working_changes_both_sides_by_the_same_amount(coefficient, offset, rhs, working):
+    steps = solve_steps("y", coefficient, offset, rhs)
+    assert steps[0].get("working") == working
+    assert all("working" not in step for step in steps[1:])
+    assert all(step["heading"] and step["heading"] != step["label"] for step in steps)
+
+
+def test_verification_substitutes_into_the_first_equation_even_after_a_valid_transformation():
+    issue, = review_transcript("6t+4=22\n3t+2=11\n3t=13")["issues"]
+    assert issue["steps"][0]["working"] == "3t+2-2=11-2"
+    assert issue["steps"][-1]["formula"] == r"6\times 3+4=22"
+
+
+def test_only_the_original_solution_is_highlighted_when_earlier_lines_are_wrong():
+    issues = review_transcript("z=2/3\n3z-2=5\n3z=3\nz=5\nz=±1/2")["issues"]
+    assert [i["kind"] for i in issues] == ["equivalence", "transpose", "equivalence", "extra_roots"]
+    for issue in issues:
+        assert [s["formula"] for s in issue["steps"] if s.get("emphasis")] == [r"z=\frac{2}{3}"]
+    for issue in issues[1:]:
+        assert all(s["heading"] != "代回原式验算" for s in issue["steps"])
+        assert issue["steps"][-1]["heading"] == "回到原题"
+    assert issues[1]["steps"][0]["heading"] == "核对第 2 行的移项"
+    assert [s["formula"] for s in issues[-1]["steps"]][:2] == [r"\frac{1}{2}\ne 5", r"-\frac{1}{2}\ne 5"]
+
+
+def test_rendered_math_is_built_only_from_validated_operands():
+    with pytest.raises(ValueError):
+        solve_steps(r"\input", 1, 2, 3)
+    with pytest.raises(ValueError):
+        solve_steps("x", 0, 1, 2)
+    assert not review_transcript("x=1\n" + r"\includegraphics{unsafe}=2")["issues"]
 
 
 @pytest.mark.parametrize(("text", "expected"), [
@@ -59,6 +128,14 @@ def test_equivalence_checks_are_independent_of_numbers_and_symbol(text, expected
     result = review_transcript(text)
     assert labels(result) == expected
     assert result["status"] == ("issues" if expected else "consistent")
+    for issue in result["issues"]:
+        steps = issue["steps"]
+        assert 2 <= len(steps) <= 3 and sum(bool(s.get("emphasis")) for s in steps) == 1
+        for step in steps:
+            assert step["label"] and step["heading"] != step["label"]
+            for key in ("working", "formula"):
+                if key in step:
+                    assert re.fullmatch(r"(?:[0-9A-Za-z=+(){} -]|\\(?:times|frac|ne))+", step[key])
 
 
 @pytest.mark.parametrize("text", ["", "x=4", "x²=4\nx=±2", "x+y=4\nx=4", "2x=14\ny=7",

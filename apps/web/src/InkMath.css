@@ -1,0 +1,33 @@
+/* A long derivation scrolls independently without widening the lesson. */
+:is(.ink-steps,.ink-written,.ip-question) .math-display{
+  display:block;min-width:0;max-width:100%;margin:0;padding:5px 0;background:none;
+  color:inherit;font-size:18px;text-align:center;overflow:auto hidden;
+}
+:is(.ink-steps,.ink-written,.ip-question) .katex-display{margin:0;width:max-content;min-width:100%}
+:is(.ink-steps,.ink-written,.ip-question) .katex-display>.katex{white-space:nowrap}
+.ink-explain{color:#172f51;line-height:1.65;font-size:15px;scroll-margin:16px}
+.ink-explain h3{display:flex;align-items:center;gap:9px;color:var(--ir-red);font-weight:700}
+.ink-explain p{color:#415673}
+.ink-explain .ink-written{display:flex;align-items:center;gap:12px;margin:4px 0;color:var(--ir-red)}
+.ink-written>span:first-child{flex:none;font-size:13px;color:#556983}
+.ink-written .math-display{font-size:16px}
+.ink-explain summary{cursor:pointer;display:flex;align-items:center;gap:11px;color:#214d98;font-weight:700;min-height:44px;margin-top:5px}
+.ink-explain summary::-webkit-details-marker{display:none}
+.ink-explain summary::before{content:"";order:1;flex:1;border-top:1px solid #c7d3e5}
+.ink-explain summary::after{content:"";order:2;width:7px;height:7px;margin:-4px 5px 0 0;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(45deg)}
+.ink-explain details[open] summary::after{margin-top:4px;transform:rotate(225deg)}
+.ink-explain .ink-steps,.ink-practice .ink-steps{
+  counter-reset:step;list-style:none;margin:2px 0 0;padding:0;
+  font-size:15px;color:#172f51;line-height:1.65;
+}
+.ink-steps>li,.ink-practice .ink-steps>li{counter-increment:step;padding:0 0 14px;border:0;min-width:0}
+.ink-steps>li strong{display:block;font:700 18px/1.55 "Noto Serif CJK SC","Songti SC","SimSun",serif}
+.ink-steps>li strong::before{content:counter(step,decimal-leading-zero);margin-right:12px;font:700 18px Georgia,serif;color:#2757a1}
+.ink-steps .ink-reason{display:block;color:#405571;font-size:15px;font-weight:400;margin:3px 0 5px}
+.ink-steps>li .math-display{padding:6px 0}
+.ink-steps .ink-key,.ink-steps .ink-key .math-display:last-child{color:#194eac;font-weight:700}
+.ink-steps .ink-key .math-display:last-child{font-size:21px}
+@media(max-width:360px){
+  .ink-steps .math-display{font-size:16px}
+  .ink-steps .ink-key .math-display:last-child{font-size:19px}
+}

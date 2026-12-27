@@ -72,6 +72,96 @@ def _parse(text):
     return Equation(re.search("[a-zA-Z]", expr)[0], value, a, b, Fraction(rhs))
 
 
+def _tex(value: Fraction) -> str:
+    if value.denominator == 1:
+        return str(value.numerator)
+    sign = "-" if value < 0 else ""
+    return sign + rf"\frac{{{abs(value.numerator)}}}{{{value.denominator}}}"
+
+
+def _constant(term: int) -> str:
+    return f"{term:+d}" if term else ""
+
+
+def _isolate(eq: Equation, *, expand: bool = True) -> str:
+    """Derive TeX from checked numbers only, never from transcribed text."""
+    top = _tex(eq.rhs) + _constant(-eq.offset) if expand else _tex(eq.rhs - eq.offset)
+    quotient = top if eq.coefficient == 1 else rf"\frac{{{top}}}{{{eq.coefficient}}}"
+    answer = _tex(eq.solution)
+    return f"{eq.symbol}={quotient}" + (f"={answer}" if quotient != answer else "")
+
+
+def _substitute(eq: Equation, value: Fraction) -> str:
+    term = _tex(value)
+    if eq.coefficient != 1:
+        if value < 0:
+            term = f"({term})"
+        term = rf"{eq.coefficient}\times {term}"
+    formula = term + _constant(eq.offset)
+    left = eq.coefficient * value + eq.offset
+    if formula != _tex(left) or left == eq.rhs:
+        formula += "=" + _tex(left)
+    if left != eq.rhs:
+        formula += r"\ne " + _tex(eq.rhs)
+    return formula
+
+
+def solve_steps(symbol: str, coefficient: int, offset: int, rhs: int | Fraction) -> list[dict]:
+    """Show the same exact operations for a recognized equation or a practice variant."""
+    if (not re.fullmatch("[a-zA-Z]", symbol) or type(coefficient) is not int or not coefficient
+            or type(offset) is not int or type(rhs) not in (int, Fraction)):
+        raise ValueError("Expected a single variable and exact linear coefficients")
+    rhs = Fraction(rhs)
+    eq = Equation(symbol, (rhs - offset) / coefficient, coefficient, offset, rhs)
+    steps = []
+    if offset:
+        factor = {1: "", -1: "-"}.get(coefficient, str(coefficient))
+        operation = f"减去 {offset}" if offset > 0 else f"加上 {-offset}"
+        change = _constant(-offset)
+        right = _tex(rhs) + change
+        steps.append(dict(heading="消去常数项", label=f"等式两边同时{operation}",
+                          working=f"{factor}{symbol}{_constant(offset)}{change}={right}",
+                          formula=f"{factor}{symbol}={right}={_tex(rhs-offset)}"))
+    if coefficient != 1 or not steps:
+        label = f"等式两边同时除以 {coefficient}" if coefficient != 1 else "未知数的系数已是 1"
+        steps.append(dict(heading="求出未知数", label=label, formula=_isolate(eq, expand=False)))
+    steps[-1]["emphasis"] = True
+    steps.append(dict(heading="代回原式验算", label=f"代入 {symbol} 的值，等式两边相等",
+                      formula=_substitute(eq, eq.solution)))
+    return steps
+
+
+def _issue_steps(kind, line, before, after, first):
+    original = dict(heading="回到原题", label="由第 1 行求出唯一解", formula=_isolate(first), emphasis=True)
+    if kind == "extra_roots":
+        steps = []
+        for sign, value in (("正", after.solution), ("负", -after.solution)):
+            check = "成立" if value == before.solution else "不成立"
+            steps.append(dict(heading=f"检验{sign}值", label=f"代入第 {line-1} 行，等式{check}",
+                              formula=_substitute(before, value)))
+        return [*steps, original]
+    if kind == "transpose":
+        steps = solve_steps(before.symbol, before.coefficient, before.offset, before.rhs)
+        if before.solution != first.solution:
+            # Repair the adjacent transformation without endorsing an earlier error.
+            steps[0]["heading"] = f"核对第 {line-1} 行的移项"
+            steps[-2].pop("emphasis")
+            steps[-1] = original
+        elif before != first:
+            steps[-1]["formula"] = _substitute(first, first.solution)
+        return steps
+    steps = [
+        dict(heading="确定检验值", label=f"先求第 {line-1} 行的解", formula=_isolate(before)),
+        dict(heading="检验等式变换", label=f"代入第 {line} 行，等式不成立",
+             formula=_substitute(after, before.solution)),
+    ]
+    if before.solution != first.solution:
+        steps.append(original)
+    else:
+        steps[0]["emphasis"] = True
+    return steps
+
+
 def _issue(line, before, after, first):
     """Compare neighbours so later steps inherited from one mistake are not counted twice."""
     name = first.symbol
@@ -101,7 +191,8 @@ def _issue(line, before, after, first):
         left = after.coefficient * before.solution + after.offset
         reason = (f"第 {line-1} 行得到 {name} = {before.solution}。代入第 {line} 行，"
                   f"左边是 {left}，右边是 {after.rhs}，请核对这一步的运算。")
-    return dict(line=line, kind=kind, title=TITLES[kind], hint=hint, explanation=reason + original)
+    return dict(line=line, kind=kind, title=TITLES[kind], hint=hint, explanation=reason + original,
+                steps=_issue_steps(kind, line, before, after, first))
 
 
 def _review(rows, model, source, uncertain=False):

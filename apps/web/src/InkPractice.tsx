@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {jsonBody,type Api} from './CalmApp';
+import {InkEquation,InkSteps,type InkStep} from './InkMath';
 import {CalmIcon} from './CalmIcon';
 import {deleteInkDraft} from './InkReview';
 import {type InkOriginal,type InkEntry,listOriginals,readOriginal,prepareOriginal} from './inkArchive';
@@ -9,23 +10,58 @@ type Exercise={
   id:string;title:string;titles:string[];question:string;
   revision:number;passed:number;due_at:string;due:boolean;
 };
-type Receipt={verdict:'correct'|'incorrect';feedback:string;item:Exercise};
+type Receipt={verdict:'correct'|'incorrect';feedback:string;diagnosis?:string;steps?:InkStep[];item:Exercise};
 const endpoint='workspace/ink-practice';
 const when=(date:string|number)=>new Date(date).toLocaleString('zh-CN',{
   month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'
 });
 
+type Marked=Receipt & {submitted:Exercise;answer:string};
+
+function Solution({result}:{result:Marked}){
+  const correct=result.verdict==='correct';
+  const steps=result.steps?.length?result.steps:undefined;
+  // An older receipt may only have the complete prose explanation.
+  const explanation=steps?(correct?'':result.diagnosis||result.feedback):result.feedback;
+  return <section className="ip-solution" aria-label="本题讲解">
+    <div className="ip-question"><span>原题</span><InkEquation text={result.submitted.question}/></div>
+    <div className="ip-checked">
+      <strong className={correct?'':'ip-retry'}>{correct?'答对了':'需要订正'}</strong>
+      <span>你的答案</span>
+      <InkEquation text={result.answer}/>
+    </div>
+    {explanation&&<p>{explanation}</p>}
+    {steps&&<InkSteps steps={steps}/>}
+  </section>;
+}
+
 function PracticeItem({item,request,reload}:{item:Exercise;request:Api;reload:()=>void}){
-  const [answer,setAnswer]=useState(''),[error,fail]=useState('');
-  const [busy,lock]=useState(false),[open,toggle]=useState(false);
-  const [result,setResult]=useState<Receipt>();
+  const [error,fail]=useState(''),[busy,lock]=useState(false);
+  const [draft,write]=useState<{revision:number;answer:string}>();
+  const [marked,setMarked]=useState<Marked>();
+  const [latest,advance]=useState<Exercise>();
   const path=endpoint+'/'+item.id;
+  // The list refresh can be slower than opening the next exercise. A draft
+  // belongs to exactly one revision, even if another device advances the list.
+  const current=latest&&latest.revision>item.revision?latest:item;
+  const result=marked?.item.revision===current.revision?marked:undefined;
+  const open=draft?.revision===current.revision;
+  const answer=open?draft.answer:'';
+  function view(edit:boolean){
+    write(edit?{revision:current.revision,answer:''}:undefined);
+    setMarked(undefined);fail('');
+  }
   async function attempt(){
     if(busy||!answer.trim())return;
+    const submitted=current;
     lock(true);fail('');
     try{
-      const receipt:Receipt=await request(path+'/attempt',jsonBody({revision:item.revision,answer:answer.trim()}));
-      setResult(receipt);setAnswer('');toggle(false);reload();
+      const receipt:Receipt=await request(path+'/attempt',jsonBody({revision:submitted.revision,answer:answer.trim()}));
+      if(receipt.item.id!==submitted.id||receipt.item.revision!==submitted.revision+1){
+        throw new Error('这道题已更新，请刷新后再试。');
+      }
+      advance(receipt.item);write(undefined);
+      setMarked({...receipt,submitted,answer:answer.trim()});reload();
     }catch(e){fail((e as Error).message)}
     finally{lock(false)}
   }
@@ -36,22 +72,31 @@ function PracticeItem({item,request,reload}:{item:Exercise;request:Api;reload:()
     catch(e){fail((e as Error).message)}
     finally{lock(false)}
   }
-  const current=result&&result.item.revision>item.revision?result.item:item;
+  const schedule=current.due?'现在可练':'下次复习 '+when(current.due_at);
+  const start=current.due?'开始练习':'提前练习';
   return <li data-practice={item.id}>
     <div className="ip-row">
-      <div><strong>{current.title}</strong>
-        <small>{current.due?'现在可练':'下次复习 '+when(current.due_at)} · 连续答对 {current.passed} 次</small>
+      <div><strong>{result?result.submitted.title:current.title}</strong>
+        {!result&&<small>{schedule} · 连续答对 {current.passed} 次</small>}
       </div>
-      <button disabled={busy} onClick={()=>{toggle(!open);setResult(undefined);fail('')}}>
-        {open?'收起':current.due?'开始练习':'提前练习'}
-      </button>
+      <button disabled={busy} onClick={()=>view(!open&&!result)}>{open||result?'收起':start}</button>
       <button className="ip-muted" onClick={remove} disabled={busy}>移除</button>
     </div>
-    {current.titles.length>1&&<small>本稿易错点 · {current.titles.join('、')}</small>}
-    {result&&<p role="status">{result.feedback} {current.due?'还可以练下一类。':'下次练习已安排。'}</p>}
+    {!open&&!result&&current.titles.length>1&&<small>本稿易错点 · {current.titles.join('、')}</small>}
+    {result&&<>
+      <Solution result={result}/>
+      <div className="ip-row ip-next">
+        <div role="status">
+          <strong>下一题 · {current.title}</strong>
+          <small>{current.due?'现在可练':'下次练习已安排 · '+when(current.due_at)} · 连续答对 {current.passed} 次</small>
+        </div>
+        <button disabled={busy} onClick={()=>view(true)}>{start}</button>
+      </div>
+    </>}
     {open&&<form onSubmit={e=>{e.preventDefault();void attempt()}}>
-      <label>{current.question}<input aria-label="复习答案" value={answer} placeholder="填写数值或 x = …" maxLength={64}
-        onChange={e=>setAnswer(e.target.value)} disabled={busy} autoComplete="off"/></label>
+      <div className="ip-question"><span>解方程</span><InkEquation text={current.question}/></div>
+      <input aria-label="复习答案" value={answer} placeholder="填写数值或 x = …" maxLength={64}
+        onChange={e=>write({revision:current.revision,answer:e.target.value})} disabled={busy} autoComplete="off"/>
       <button disabled={busy||!answer.trim()}>核对答案</button>
     </form>}
     {error&&<p role="alert">{error} <button onClick={reload}>刷新</button></p>}
@@ -124,7 +169,7 @@ export function InkPractice({user,request,edit,revision}:{
         <summary>错题复习{due>0&&<b>{due}</b>}</summary>
         <div className="ip-content">
           <small>{items.length?'答错后 10 分钟再练。完成一轮后，下次间隔逐步延长。':'核对手写批改中的错因并保存后，这里会自动安排同类题。'}</small>
-          <ul>{items.map(item=><PracticeItem key={item.id} item={item} request={request} reload={reload}/>)}</ul>
+          <ul>{items.map(item=><PracticeItem key={user+':'+item.id} item={item} request={request} reload={reload}/>)}</ul>
         </div>
       </details>
     </div>

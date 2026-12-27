@@ -20,9 +20,24 @@ EXTRA = "4x=28\nx=±7"
 BOTH = "4x+6=22\n4x=28\nx=±7"
 
 
-def solution(question):
+def equation(question):
     a, b, rhs = re.fullmatch(r"解方程：(-?\d+)x([+-]\d+)?=(-?\d+)", question).groups()
-    return Fraction(int(rhs) - int(b or 0), int(a))
+    return int(a), int(b or 0), int(rhs)
+
+
+def solution(question):
+    a, b, rhs = equation(question)
+    return Fraction(rhs - b, a)
+
+
+def assert_graded_steps(receipt, submitted):
+    steps = receipt["steps"]
+    assert steps == practice.solve_steps("x", *equation(submitted["question"]))
+    assert 2 <= len(steps) <= 3
+    assert any(step.get("emphasis") is True for step in steps)
+    assert all(step["label"].strip() and step["formula"].strip()
+               and not re.search(r"[$\r\n]", step["formula"]) for step in steps)
+    assert "steps" not in receipt["item"] and "diagnosis" not in receipt["item"]
 
 
 @pytest.fixture
@@ -77,6 +92,16 @@ def test_local_variants_are_solvable_and_change(kind):
         previous = target
 
 
+def test_legacy_receipt_reconstructs_previous_category_on_rotation_wrap():
+    key = uid()
+    row = SimpleNamespace(id=key, revision=4, kinds=["transpose", "extra_roots", "equivalence"],
+                          current_kind="transpose", last_attempt={"verdict": "correct", "feedback": "旧回执"})
+    previous = practice.variant(key, 3, "equivalence")[0]
+    details = practice.attempt_details(row, solution("解方程：" + previous), False)
+    assert details == {"steps": practice.solve_steps("x", *equation("解方程：" + previous))}
+    assert row.last_attempt == {"verdict": "correct", "feedback": "旧回执"}
+
+
 def test_confirmation_rechecks_math_and_rejects_forged_fields(world):
     for payload in [{"transcript": "4x=28\nx=7"}, {"transcript": "不能确认"},
                     {"transcript": EXTRA, "kind": "transpose"}, {"transcript": EXTRA, "image": "ignored"},
@@ -87,7 +112,7 @@ def test_confirmation_rechecks_math_and_rejects_forged_fields(world):
     first = save(world, **body)
     assert first == save(world, **body)
     assert first["kind"] == "transpose" and first["revision"] == 1 and first["due"]
-    assert "transcript" not in first and "fingerprint" not in first
+    assert "transcript" not in first and "fingerprint" not in first and "steps" not in first
     for change in (dict(transcript=EXTRA), dict(page=2)):
         assert world.client.post(ROOT, json={**body, **change}).status_code == 409
     stored = world.db.scalars(select(InkPractice).where(InkPractice.owner == world.owner)).one()
@@ -101,10 +126,17 @@ def test_distinct_mistakes_rotate_before_spacing(world):
     first = save(world, BOTH)
     assert first["kinds"] == ["transpose", "extra_roots"]
     assert len(first["titles"]) == 2 and first["title"] == first["titles"][0]
-    second = submit(world, first, solution(first["question"])).json()["item"]
+    accepted = submit(world, first, solution(first["question"])).json()
+    assert_graded_steps(accepted, first)
+    assert submit(world, first, solution(first["question"])).json() == accepted
+    second = accepted["item"]
     assert second["kind"] == "extra_roots" and second["due"] and second["passed"] == 1
-    wrong = submit(world, second, f"x=±{abs(solution(second['question']))}").json()
+    answer = f"x=±{abs(solution(second['question']))}"
+    wrong = submit(world, second, answer).json()
+    assert_graded_steps(wrong, second)
+    assert submit(world, second, answer).json() == wrong
     assert wrong["verdict"] == "incorrect" and "只有一个解" in wrong["feedback"]
+    assert "只有一个解" in wrong["diagnosis"] and "两个值" in wrong["diagnosis"]
     assert wrong["item"]["passed"] == 0 and wrong["item"]["kind"] == "extra_roots"
     assert wrong["item"]["question"] != second["question"]
     assert datetime.fromisoformat(wrong["item"]["due_at"]) == world.time + timedelta(minutes=10)
@@ -121,6 +153,9 @@ def test_attempt_retries_dont_score_twice_and_invalid_input_keeps_question(world
     target = solution(first["question"])
     result = submit(world, first, f"x = {2 * target}/2").json()
     assert result["verdict"] == "correct" and result["feedback"]
+    assert_graded_steps(result, first)
+    stored = world.db.get(InkPractice, (world.owner, first["id"]))
+    assert "steps" not in stored.last_attempt
     assert submit(world, first, target).json() == result
     assert submit(world, first, target + 1).status_code == 409
     assert result["item"] == save(world, TRANSPOSE, id=first["id"])
@@ -133,6 +168,17 @@ def test_attempt_retries_dont_score_twice_and_invalid_input_keeps_question(world
     assert datetime.fromisoformat(latest["due_at"]) == world.time + timedelta(days=3)
     assert submit(world, first, target).status_code == 409
     assert world.client.get(ROOT).json() == [latest]
+
+
+def test_diagnosis_checks_submitted_answer_without_repeating_steps(world):
+    first = save(world, TRANSPOSE)
+    response = submit(world, first, "x=1/2").json()
+    a, b, rhs = equation(first["question"])
+    assert response["diagnosis"] == f"代入原式后左边为 {Fraction(a, 2) + b}，右边为 {rhs}。"
+    assert_graded_steps(response, first)
+    assert submit(world, first, "0.5").json() == response
+    stored = world.db.get(InkPractice, (world.owner, first["id"]))
+    assert "diagnosis" not in stored.last_attempt
 
 
 def test_owner_isolation_and_deletion(world):
