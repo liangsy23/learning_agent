@@ -9,3 +9,4 @@ websockets==17.4
 pypdf==6.21.4
 pypdfium2==5.15.2
 Pillow==12.2.0
+sympy==1.14.0

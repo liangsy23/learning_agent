@@ -1,4 +1,4 @@
-"""Confirmed handwriting mistakes and personal, locally graded linear practice."""
+"""Confirmed handwriting mistakes and personal, locally graded practice."""
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 from hashlib import sha256
@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 
+from . import ink_university as university
 from .auth import Db, Principal
 from .db import Asset, InkPractice
 from .ink_review import TITLES, review_transcript, solve_steps
@@ -29,7 +30,7 @@ class Confirmation(BaseModel):
 class Attempt(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: int = Field(ge=1, strict=True)
-    answer: str = Field(min_length=1, max_length=64)
+    answer: str = Field(min_length=1, max_length=160)
 
 
 def now():
@@ -49,12 +50,22 @@ def variant(key, revision, kind):
     return f"{a}x{constant}={rhs}", target, a, b, rhs
 
 
+def university_variant(row, revision):
+    seed = sha256(f"university-v1:{row.id}:{revision}:{row.current_kind}".encode()).digest()
+    return university.variant(row.current_kind, seed, revision)
+
+
 def item(row, at):
-    equation = variant(row.id, row.revision, row.current_kind)[0]
-    return dict(id=row.id, kind=row.current_kind, title=TITLES[row.current_kind],
+    kind = row.current_kind
+    data = dict(id=row.id, kind=kind, title=TITLES[kind],
                 kinds=row.kinds, titles=[TITLES[k] for k in row.kinds],
-                question=f"解方程：{equation}", due_at=row.due_at.astimezone(timezone.utc),
-                due=row.due_at <= at, revision=row.revision, passed=row.passed)
+                due_at=row.due_at.astimezone(timezone.utc), due=row.due_at <= at,
+                revision=row.revision, passed=row.passed)
+    if kind in university.TOPICS:
+        problem, tex, hint = university_variant(row, row.revision)
+        return dict(data, topic=university.TOPICS[kind], question=f"{university.TOPICS[kind]}：{problem}",
+                    question_tex=tex, answer_hint=hint)
+    return dict(data, question=f"解方程：{variant(row.id, row.revision, kind)[0]}")
 
 
 @router.get("")
@@ -84,7 +95,7 @@ def confirm(body: Confirmation, user: Principal, db: Db):
         result = review_transcript(body.transcript)
         kinds = list(dict.fromkeys(issue["kind"] for issue in result["issues"] if issue["kind"] in TITLES))
         if result["status"] != "issues" or not kinds:
-            raise HTTPException(422, "没有能确认的一元一次方程易错点，请先核对识读结果。")
+            raise HTTPException(422, "没有能确认的易错点，请先核对识读结果。")
         # Two simultaneous first confirmations may see no row. The composite
         # primary key serializes their inserts without resetting an existing plan.
         db.execute(insert(InkPractice).values(
@@ -150,11 +161,36 @@ def attempt(id: UUID, body: Attempt, user: Principal, db: Db):
     row = locked(db, user.id, id)
     if row is None:
         raise HTTPException(404, "找不到这条练习。")
-    value, plus_minus = parse_answer(body.answer)
-    fingerprint = sha256(f"{value}:{plus_minus}".encode()).hexdigest()
-    at = now()
-    if body.revision == row.revision:
+    # A university review contains a single topic, even when several rows need work.
+    # A retry must be checked against the original variant, never the next one.
+    is_university = row.current_kind in university.TOPICS
+    if is_university:
+        answer = university.answer_text(row.current_kind, body.answer)
+        fingerprint = sha256(answer.encode()).hexdigest()
+    else:
+        if len(body.answer) > 64:
+            raise HTTPException(422, "请填写 64 字以内的数值。")
+        value, plus_minus = parse_answer(body.answer)
+        fingerprint = sha256(f"{value}:{plus_minus}".encode()).hexdigest()
+    fresh = body.revision == row.revision
+    if not fresh and (body.revision != row.revision - 1 or not row.last_attempt
+                      or row.last_attempt["fingerprint"] != fingerprint):
+        raise HTTPException(409, "这道题已更新，请刷新后再作答。")
+    if is_university:
+        problem, _, _ = university_variant(row, body.revision)
+        try:
+            checked = university.compute(row.current_kind, problem, [answer])
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        verdict = "correct" if checked["checks"][0] else "incorrect"
+        feedback = "答对了。" if verdict == "correct" else "这一步需要订正。"
+        details = dict(steps=checked["steps"], answer_tex=checked["answer_tex"][0])
+        if verdict == "incorrect":
+            details["diagnosis"] = checked["explanation"]
+    elif fresh:
         verdict, feedback = grade(row, value, plus_minus)
+    at = now()
+    if fresh:
         row.last_attempt = dict(fingerprint=fingerprint, verdict=verdict, feedback=feedback)
         row.revision += 1
         if verdict == "correct":
@@ -166,11 +202,10 @@ def attempt(id: UUID, body: Attempt, user: Principal, db: Db):
         else:
             row.passed = 0
             row.due_at = at + timedelta(minutes=10)
-    elif (body.revision != row.revision - 1 or not row.last_attempt
-          or row.last_attempt["fingerprint"] != fingerprint):
-        raise HTTPException(409, "这道题已更新，请刷新后再作答。")
+    if not is_university:
+        details = attempt_details(row, value, plus_minus)
     result = dict(verdict=row.last_attempt["verdict"], feedback=row.last_attempt["feedback"],
-                  item=item(row, at), **attempt_details(row, value, plus_minus))
+                  item=item(row, at), **details)
     db.commit()
     return result
 

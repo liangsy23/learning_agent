@@ -261,3 +261,96 @@ test('损坏的图片不会打开批改页或上传',async({page})=>{
   await expect(page.getByText(/图片无法打开/)).toBeVisible();
   await expect(sheet(page)).toHaveCount(0);
 });
+
+test('320 像素公式验算只在确认时发送文字，求导可从错题切换到正确及待核对',async({page})=>{
+  await page.setViewportSize({width:320,height:740});
+  const calls=[];
+  page.on('request',req=>{
+    if(req.url().endsWith('/ink-review'))calls.push([req.method(),req.postDataJSON()]);
+  });
+  await button(page,'公式验算').tap();
+  const d=page.getByRole('dialog',{name:'公式验算'}),editor=d.getByLabel('逐行转录');
+  await expect(d.locator('img,canvas')).toHaveCount(0);
+  await expect(button(d,'识别原稿')).toHaveCount(0);
+  await button(d,'大学数学示例').tap();
+  await button(d,'求导').tap();
+  await button(d,'填入示例').tap();
+  const question='求导：x^2*sin(x)',wrong=question+"\ny'=2*x*cos(x)";
+  await expect(editor).toHaveValue(wrong);
+  await button(d,'大学数学示例').tap();
+  await button(d,'极限').tap();
+  await expect(button(d,'填入示例')).toBeDisabled();
+  await expect(editor).toHaveValue(wrong);
+  await button(d,'大学数学示例').tap();
+  expect(calls).toEqual([]);
+
+  await button(d,'按行复核').tap();
+  await expect(d.locator('.ir-issues .ir-problem .katex')).toBeVisible();
+  await expect(d.locator('.ink-steps')).toBeHidden();
+  await d.getByText('详细讲解').tap();
+  await expectStepsToFit(d);
+  const keyFormula=d.locator('.ink-steps .ink-key .math-display').last();
+  await page.evaluate(()=>document.fonts.ready);
+  expect(await keyFormula.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  await button(d,'核对转录').tap();
+  const correct=question+"\ny'=2*x*sin(x)+x^2*cos(x)";
+  await editor.fill(correct);
+  await button(d,'按行复核').tap();
+  await expect(d.locator('.ir-consistent')).toContainText('求导');
+  await expect(d.locator('.ink-steps')).toBeHidden();
+  await d.getByText('完整解析').tap();
+  await expectStepsToFit(d);
+
+  await button(d,'核对转录').tap();
+  await editor.fill(question);
+  await button(d,'按行复核').tap();
+  await expect(d.locator('.ir-uncertain')).toContainText('待核对');
+  await expect(d.locator('.ink-steps,.ir-practice')).toHaveCount(0);
+  await expect(editor).toBeVisible();
+  expect(calls).toEqual([wrong,correct,question].map(transcript=>['POST',{transcript}]));
+  await button(d,'关闭').tap();
+  await expect(page.getByText('本机原稿 0',{exact:true})).toBeVisible();
+});
+
+test('320 像素线代错题可保存到复习，题目、作答和讲解均显示公式',async({page})=>{
+  await page.setViewportSize({width:320,height:740});
+  let savedId;
+  try{
+    await button(page,'公式验算').tap();
+    const d=page.getByRole('dialog',{name:'公式验算'});
+    await button(d,'大学数学示例').tap();
+    await button(d,'线代').tap();
+    await button(d,'行列式').tap();
+    await button(d,'填入示例').tap();
+    await button(d,'按行复核').tap();
+    await expect(d.locator('.ir-issues .ir-problem .katex')).toBeVisible();
+    await d.getByText('详细讲解').tap();
+    await expectStepsToFit(d);
+    const save=button(d,'保存错因并安排复习');
+    await expect(save).toBeDisabled();
+    await d.getByLabel('已核对转录和错因').check();
+    const response=page.waitForResponse(r=>r.url().endsWith(endpoint)&&r.request().method()==='POST');
+    await save.tap();
+    const result=await response;
+    savedId=result.request().postDataJSON().id;
+    const item=await result.json();
+    expect(item).toMatchObject({id:savedId,topic:'行列式'});
+    await expect(d.getByText(/已保存错因/)).toBeVisible();
+    await button(d,'关闭').tap();
+    await page.goto('/advice');
+    await page.getByText('错题复习',{exact:false}).first().tap();
+    const card=page.locator('[data-practice="'+savedId+'"]');
+    await button(card,'开始练习').tap();
+    await expect(card.locator('.ip-question')).toContainText(item.topic);
+    await expect(card.locator('.ip-question .katex')).toBeVisible();
+    await expect(card.locator('.ip-hint')).toHaveText(item.answer_hint);
+    await card.getByLabel('复习答案').fill('999');
+    await button(card,'核对答案').tap();
+    await expect(card.locator('.ip-checked .katex')).toBeVisible();
+    await expectStepsToFit(card);
+    await expect(card.getByRole('status')).toContainText('下次练习已安排');
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
+  }finally{
+    if(savedId)await page.request.delete(endpoint+'/'+savedId,{headers});
+  }
+});

@@ -204,3 +204,78 @@ def test_answer_parser_accepts_exact_values_and_explicit_both_signs():
     assert practice.parse_answer("x ＝ −3 ÷ 2") == (Fraction(-3, 2), False)
     assert practice.parse_answer("-1.50") == (Fraction(-3, 2), False)
     assert practice.parse_answer("x=+/-7") == (7, True)
+
+
+def university_answer(item):
+    """Solve the public exercise independently, without reading the engine or its seed."""
+    assert not {"answer", "answer_tex", "checks", "steps", "diagnosis", "solution", "feedback",
+                "last_attempt", "verdict", "transcript"}.intersection(item)
+    assert item["answer_hint"] and item["question_tex"]
+    topic, problem = item["question"].split("：")
+    assert topic == item["topic"]
+    if item["kind"] == "derivative":
+        n, m = map(int, re.fullmatch(r"\((\d+)\*x\+(\d+)\)\^2", problem).groups())
+        assert item["question_tex"] == rf"\frac{{d}}{{dx}}({n}x+{m})^2"
+        return f"{2*n*n}*x+{2*n*m}"
+    assert item["kind"] == "system"
+    total, delta = map(int, re.fullmatch(r"\[1,1,(-?\d+);1,-1,(-?\d+)\]", problem).groups())
+    assert item["question_tex"] == rf"\begin{{cases}}x+y={total}\\x-y={delta}\end{{cases}}"
+    return f"[{Fraction(total+delta, 2)},{Fraction(total-delta, 2)}]"
+
+
+@pytest.mark.parametrize("kind,transcript,unsupported,wrong", [
+    ("derivative", "求导：sin(2*x)\ny'=cos(2*x)", "q(x)", "0"),
+    ("system", "线性方程组：[2,1,5;1,-1,1]\nx=1,y=2", "[2]", "[0,0]"),
+])
+def test_university_exercise_wrong_then_correct_with_replays(world, kind, transcript, unsupported, wrong):
+    first = save(world, transcript)
+    assert first["kind"] == kind and first["kinds"] == [kind]
+    assert first["due"] and first["passed"] == 0
+    first_answer = university_answer(first)
+    assert submit(world, first, unsupported).status_code == 422
+    assert world.client.get(ROOT).json() == [first]
+
+    receipt = submit(world, first, wrong).json()
+    assert receipt["verdict"] == "incorrect" and receipt["diagnosis"] and receipt["answer_tex"]
+    assert any(step.get("emphasis") for step in receipt["steps"])
+    assert submit(world, first, wrong).json() == receipt
+    assert submit(world, first, first_answer).status_code == 409
+    retry = receipt["item"]
+    assert retry["revision"] == 2 and retry["passed"] == 0
+    assert not retry["due"] and datetime.fromisoformat(retry["due_at"]) == world.time + timedelta(minutes=10)
+    assert world.client.get(ROOT + "?due_only=true").json() == []
+    assert retry["question"] != first["question"]
+
+    world.time += timedelta(minutes=10)
+    active, = world.client.get(ROOT + "?due_only=true").json()
+    assert active == {**retry, "due": True}
+    answer = university_answer(active)
+    assert answer != first_answer
+    accepted = submit(world, active, answer).json()
+    assert accepted["verdict"] == "correct" and accepted["answer_tex"]
+    assert accepted["steps"] != receipt["steps"]
+    assert submit(world, active, answer).json() == accepted
+    assert submit(world, active, wrong).status_code == 409
+    next_item = accepted["item"]
+    assert next_item["revision"] == 3 and next_item["passed"] == 1
+    assert datetime.fromisoformat(next_item["due_at"]) == world.time + timedelta(days=1)
+    assert world.client.get(ROOT).json() == [next_item]
+    university_answer(next_item)
+    row = world.db.get(InkPractice, (world.owner, first["id"]))
+    assert set(row.last_attempt) == {"fingerprint", "verdict", "feedback"}
+
+
+def test_university_confirmation_checks_owner_and_transcript(world):
+    transcript = "线性方程组：[2,1,5;1,-1,1]\n[1,2]"
+    body = dict(id=uid(), transcript=transcript, asset=world.asset, page=2)
+    first = save(world, **body)
+    assert save(world, **body) == first
+    assert world.client.post(ROOT, json={**body, "transcript": transcript + "0"}).status_code == 409
+    correct = "线性方程组：[2,1,5;1,-1,1]\n[2,1]"
+    assert world.client.post(ROOT, json={**body, "id": uid(), "transcript": correct}).status_code == 422
+    world.user.id = world.other
+    assert world.client.get(ROOT).json() == []
+    assert world.client.post(ROOT, json=body).status_code == 404
+    assert submit(world, first, university_answer(first)).status_code == 404
+    world.user.id = world.owner
+    assert world.client.get(ROOT).json() == [first]

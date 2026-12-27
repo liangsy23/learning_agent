@@ -1,16 +1,16 @@
 import {useEffect,useRef,useState} from 'react';
 import {jsonBody,type Api} from './CalmApp';
-import {InkEquation,InkSteps,type InkStep} from './InkMath';
+import {InkEquation,InkSteps,inkTopic,type InkStep} from './InkMath';
 import {CalmIcon} from './CalmIcon';
-import {deleteInkDraft} from './InkReview';
+import {deleteInkDraft,InkReview} from './InkReview';
 import {type InkOriginal,type InkEntry,listOriginals,readOriginal,prepareOriginal} from './inkArchive';
 import './InkPractice.css';
 
 type Exercise={
-  id:string;title:string;titles:string[];question:string;
+  id:string;title:string;titles:string[];question:string;topic?:string;question_tex?:string;answer_hint?:string;
   revision:number;passed:number;due_at:string;due:boolean;
 };
-type Receipt={verdict:'correct'|'incorrect';feedback:string;diagnosis?:string;steps?:InkStep[];item:Exercise};
+type Receipt={verdict:'correct'|'incorrect';feedback:string;diagnosis?:string;steps?:InkStep[];item:Exercise;answer_tex?:string};
 const endpoint='workspace/ink-practice';
 const when=(date:string|number)=>new Date(date).toLocaleString('zh-CN',{
   month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'
@@ -18,17 +18,25 @@ const when=(date:string|number)=>new Date(date).toLocaleString('zh-CN',{
 
 type Marked=Receipt & {submitted:Exercise;answer:string};
 
+function PracticeQuestion({item,checked=false}:{item:Exercise;checked?:boolean}){
+  const topic=item.topic||inkTopic(item.question);
+  return <div className="ip-question">
+    <span>{topic||(checked?'原题':item.question_tex?'题目':'解方程')}</span>
+    <InkEquation text={item.question} tex={item.question_tex}/>
+  </div>;
+}
+
 function Solution({result}:{result:Marked}){
   const correct=result.verdict==='correct';
   const steps=result.steps?.length?result.steps:undefined;
   // An older receipt may only have the complete prose explanation.
   const explanation=steps?(correct?'':result.diagnosis||result.feedback):result.feedback;
   return <section className="ip-solution" aria-label="本题讲解">
-    <div className="ip-question"><span>原题</span><InkEquation text={result.submitted.question}/></div>
+    <PracticeQuestion item={result.submitted} checked/>
     <div className="ip-checked">
       <strong className={correct?'':'ip-retry'}>{correct?'答对了':'需要订正'}</strong>
       <span>你的答案</span>
-      <InkEquation text={result.answer}/>
+      <InkEquation text={result.answer} tex={result.answer_tex}/>
     </div>
     {explanation&&<p>{explanation}</p>}
     {steps&&<InkSteps steps={steps}/>}
@@ -94,9 +102,12 @@ function PracticeItem({item,request,reload}:{item:Exercise;request:Api;reload:()
       </div>
     </>}
     {open&&<form onSubmit={e=>{e.preventDefault();void attempt()}}>
-      <div className="ip-question"><span>解方程</span><InkEquation text={current.question}/></div>
-      <input aria-label="复习答案" value={answer} placeholder="填写数值或 x = …" maxLength={64}
-        onChange={e=>write({revision:current.revision,answer:e.target.value})} disabled={busy} autoComplete="off"/>
+      <PracticeQuestion item={current}/>
+      {current.answer_hint&&<small className="ip-hint" id={'hint-'+item.id}>{current.answer_hint}</small>}
+      <input aria-label="复习答案" aria-describedby={current.answer_hint?'hint-'+item.id:undefined}
+        value={answer} placeholder={current.answer_hint?'填写答案':'填写数值或 x = …'} maxLength={160}
+        onChange={e=>write({revision:current.revision,answer:e.target.value})} disabled={busy}
+        autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false}/>
       <button disabled={busy||!answer.trim()}>核对答案</button>
     </form>}
     {error&&<p role="alert">{error} <button onClick={reload}>刷新</button></p>}
@@ -111,6 +122,7 @@ export function InkPractice({user,request,edit,revision}:{
   const [items,setItems]=useState<Exercise[]>([]);
   const [error,fail]=useState(''),[storageError,setStorageError]=useState(''),[loading,lock]=useState(false);
   const [fileError,invalidFile]=useState('');
+  const [formula,setFormula]=useState(false);
   const [version,change]=useState(0),[count,show]=useState(5);
   const reload=()=>change(n=>n+1);
   useEffect(()=>{
@@ -148,9 +160,12 @@ export function InkPractice({user,request,edit,revision}:{
   const due=items.filter(x=>x.due).length;
   return <section className="ink-practice" aria-label="手写与复习">
     <div className="ip-top">
-      <button className="ip-open" disabled={loading} onClick={()=>picker.current?.click()}>
-        <CalmIcon name="edit"/>{loading?'读取中…':'手写批改'}
-      </button>
+      <div className="ip-actions">
+        <button className="ip-open" disabled={loading} onClick={()=>picker.current?.click()}>
+          <CalmIcon name="edit"/>{loading?'读取中…':'手写批改'}
+        </button>
+        <button disabled={loading} onClick={()=>setFormula(true)}>公式验算</button>
+      </div>
       <input type="file" hidden ref={picker} aria-label="选择手写截图" accept="image/png,image/jpeg,image/webp" onChange={e=>{
         const file=e.target.files?.[0];e.target.value='';if(file)void pick(file);
       }}/>
@@ -176,5 +191,6 @@ export function InkPractice({user,request,edit,revision}:{
     {error&&<p role="alert">{error} <button onClick={reload}>重试</button></p>}
     {fileError&&<p role="alert">{fileError} <button onClick={()=>picker.current?.click()}>重新选图</button></p>}
     {storageError&&<p role="alert">{storageError}</p>}
+    {formula&&<InkReview user={user} image="" request={request} close={()=>setFormula(false)} onSaved={reload}/>}
   </section>;
 }

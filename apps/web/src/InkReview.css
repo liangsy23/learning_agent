@@ -68,6 +68,19 @@
 .ink-review .ir-action{justify-content:space-between}
 .ink-review .ir-sub{margin:7px 0 14px}
 .ink-review .ir-input{margin-bottom:9px}
+.ink-review .ir-guide{margin:0 0 10px}
+.ink-review .ir-guide>.ir-action button{padding-inline:6px;background:none}
+.ink-review #ir-samples{margin-top:4px;background:#f3f6fc;padding:10px;border-radius:10px}
+.ink-review .ir-subject,.ink-review .ir-topics{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:7px}
+.ink-review .ir-subject{border-bottom:1px solid #d9e3f0;padding-bottom:5px}
+.ink-review .ir-subject button{background:none;font-size:14px}
+.ink-review .ir-topics button{padding:5px 9px;background:white;color:#284d7a}
+.ink-review .ir-guide button[aria-pressed=true]{background:#235bbd;color:#fff;border-color:transparent}
+.ink-review .ir-guide pre{
+  padding:8px 10px;margin:7px 0;white-space:pre-wrap;overflow-wrap:anywhere;
+  background:white;color:#1e365b;border-radius:6px;font:14px/1.6 ui-monospace,monospace;
+}
+.ink-review .ir-guide pre+.ir-action button{background:#fff}
 .ink-review textarea{color:#182e48;background:white;line-height:1.6;border:1px solid #c8d4e4;resize:vertical;padding:9px 11px;font-family:inherit}
 .ink-review .ir-switch{align-items:flex-start;border-bottom:1px solid var(--ir-line);margin-bottom:12px}
 .ink-review .ir-switch button,.ink-review .ir-position button{background:none;padding:6px 4px;min-height:40px}
@@ -76,6 +89,11 @@
 .ink-review .ir-lines button{display:flex;align-items:center;gap:5px;padding:5px 6px;border:none;border-radius:0;color:#4f637e;font-size:14px}
 .ink-review .ir-lines button[aria-pressed=true]{color:var(--ir-red);box-shadow:inset 0 -2px currentColor;background:none;font-weight:700}
 .ink-review .ir-report{padding-top:4px}
+.ink-review .ir-report>h3{font-size:17px;margin-bottom:5px}
+.ink-review .ir-consistent>h3{color:#08764f}
+.ink-review .ir-issues>h3{color:var(--ir-red)}
+.ink-review .ir-uncertain>h3{color:#8b5419}
+.ink-review .ir-report>.ink-written{padding:5px 0;border-bottom:1px solid var(--ir-line);margin-bottom:10px}
 .ink-review .ir-summary{font-size:13px;color:var(--ir-gray);margin:0 0 9px}
 .ink-review .ir-explanation{scroll-margin:18px}
 .ink-review .ir-explanation h3{font-size:18px}
@@ -104,12 +122,14 @@
 .ir-lesson .ir-switch{margin-bottom:6px}
 .ir-lesson .ir-tip{padding-top:6px}
 .ir-lesson .ir-position{margin-top:0}
+.ink-review.ir-formula{width:min(670px,96vw);height:auto;max-height:92dvh;background:white}
+.ir-formula .ir-side{padding-top:14px}
 @media(pointer:coarse){
   .ink-review button{min-height:40px}
   .ink-review textarea{font-size:16px}
 }
 @media(max-width:760px){
-  .ink-review,.ink-review.ir-lesson{width:100vw;height:100dvh;border-radius:0}
+  .ink-review,.ink-review.ir-lesson{width:100vw;height:100dvh;max-height:100dvh;border-radius:0}
   .ink-review .ir-header{padding:max(8px,env(safe-area-inset-top)) 14px 8px}
   .ink-review .ir-body{display:block;overflow:auto}
   .ink-review .ir-work{padding:10px 12px}

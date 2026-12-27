@@ -1,14 +1,17 @@
 /* A long derivation scrolls independently without widening the lesson. */
-:is(.ink-steps,.ink-written,.ip-question) .math-display{
+:is(.ink-steps,.ink-written,.ip-question,.ip-checked) .math-display{
   display:block;min-width:0;max-width:100%;margin:0;padding:5px 0;background:none;
-  color:inherit;font-size:18px;text-align:center;overflow:auto hidden;
+  color:inherit;font-size:18px;text-align:center;overflow-x:auto;overscroll-behavior-x:contain;
 }
-:is(.ink-steps,.ink-written,.ip-question) .katex-display{margin:0;width:max-content;min-width:100%}
-:is(.ink-steps,.ink-written,.ip-question) .katex-display>.katex{white-space:nowrap}
+:is(.ink-steps,.ink-written,.ip-question,.ip-checked) .katex-display{margin:0;width:max-content;min-width:100%}
+:is(.ink-steps,.ink-written,.ip-question,.ip-checked) .katex-display>.katex{white-space:nowrap}
 .ink-explain{color:#172f51;line-height:1.65;font-size:15px;scroll-margin:16px}
 .ink-explain h3{display:flex;align-items:center;gap:9px;color:var(--ir-red);font-weight:700}
 .ink-explain p{color:#415673}
-.ink-explain .ink-written{display:flex;align-items:center;gap:12px;margin:4px 0;color:var(--ir-red)}
+.ink-review .ink-written{display:flex;min-width:0;align-items:center;gap:12px;margin:4px 0}
+.ink-explain .ink-written{color:var(--ir-red)}
+.ink-written>span:last-child{min-width:0;overflow-wrap:anywhere}
+.ink-review .ir-problem .math-display{color:#172f51;font-size:18px}
 .ink-written>span:first-child{flex:none;font-size:13px;color:#556983}
 .ink-written .math-display{font-size:16px}
 .ink-explain summary{cursor:pointer;display:flex;align-items:center;gap:11px;color:#214d98;font-weight:700;min-height:44px;margin-top:5px}
@@ -26,8 +29,7 @@
 .ink-steps .ink-reason{display:block;color:#405571;font-size:15px;font-weight:400;margin:3px 0 5px}
 .ink-steps>li .math-display{padding:6px 0}
 .ink-steps .ink-key,.ink-steps .ink-key .math-display:last-child{color:#194eac;font-weight:700}
-.ink-steps .ink-key .math-display:last-child{font-size:21px}
+.ink-steps .ink-key .math-display:last-child{font-size:clamp(16px,5vw,21px)}
 @media(max-width:360px){
   .ink-steps .math-display{font-size:16px}
-  .ink-steps .ink-key .math-display:last-child{font-size:19px}
 }

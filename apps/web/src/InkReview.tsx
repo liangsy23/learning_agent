@@ -1,7 +1,7 @@
 import {useEffect, useLayoutEffect, useRef, useState, type PointerEvent} from 'react';
 import {createPortal} from 'react-dom';
 import {jsonBody, type Api} from './CalmApp';
-import {InkExplanation,type InkStep} from './InkMath';
+import {InkEquation,InkExamples,InkExplanation,InkSteps,type InkStep} from './InkMath';
 import './InkReview.css';
 
 type Props = {
@@ -11,11 +11,12 @@ type Props = {
 type Point = [number,number];
 type Box = [number,number,number,number];
 type Issue = {
-  line:number; kind:'transpose'|'extra_roots'|'equivalence';
+  line:number; kind:string;
   title:string; hint:string; explanation:string; steps?:InkStep[];
 };
 type Review = {
-  model:string; source:'vision'|'manual'; rows:{text:string;box:Box|null}[];
+  model:string; source:'vision'|'manual'; rows:{text:string;box:Box|null;tex?:string}[];
+  topic?:string; steps?:InkStep[];
   issues:Issue[]; status:'issues'|'consistent'|'uncertain'; message:string;
 };
 type Draft = {
@@ -88,12 +89,15 @@ export function InkReview(props:Props){
   const {image,user}=props;
   const [loaded,setLoaded]=useState<{key:string;image:string;user:string}>();
   useEffect(()=>{
+    if(!image)return;
     let cancelled=false;
     inkDraftKey(user,image).catch(()=>'').then(key=>{
       if(!cancelled)setLoaded({key,user,image});
     });
     return ()=>{cancelled=true};
   },[user,image]);
+  // Formula-only checks have no original image, archive entry or per-image draft.
+  if(!image)return createPortal(<ReviewSheet key={'formula:'+user} {...props} storageKey=""/>,document.body);
   if(!loaded||loaded.user!==user||loaded.image!==image)return null;
   // The native dialog keeps the keyboard inside this editor, even in the reader's sidebar.
   return createPortal(<ReviewSheet key={loaded.key} {...props} storageKey={loaded.key}/>,document.body);
@@ -101,8 +105,8 @@ export function InkReview(props:Props){
 
 function load(key:string){
   const empty:Draft={transcript:'',ink:[],locations:{}};
+  if(!key)return {draft:empty,raw:undefined};
   try{
-    if(!key)throw Error();
     const raw=localStorage.getItem(key);
     if(!raw)return {draft:empty,raw};
     const draft:Draft=JSON.parse(raw);
@@ -112,6 +116,7 @@ function load(key:string){
 }
 
 function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:Props & {storageKey:string}){
+  const textOnly=!image;
   const dialog=useRef<HTMLDialogElement>(null);
   const sheet=useRef<HTMLDivElement>(null);
   const explanation=useRef<HTMLDivElement>(null);
@@ -122,7 +127,7 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
   const version=useRef(initial.raw),kept=useRef(false);
   const [draft,setDraft]=useState(initial.draft);
   const current=useRef(draft);
-  const [localError,setLocalError]=useState(initial.raw===undefined?'本机存储不可用，离开前请下载订正版。':'');
+  const [localError,setLocalError]=useState(!textOnly&&initial.raw===undefined?'本机存储不可用，离开前请下载订正版。':'');
   const [historyError,setHistoryError]=useState('');
   const [receiptState,setReceiptState]=useState(initial.draft.practice?.saved?'checking':'verified');
   const [checkAgain,recheck]=useState(0);
@@ -147,8 +152,12 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
   const samePractice=practice?.transcript===transcript&&practice.asset===asset&&practice.page===page;
   const saved=samePractice&&practice?.saved;
   const editing=mode==='write'||mode==='locate';
+  const primary=result?.rows[0];
+  const mathProblem=primary&&(primary.tex||result?.topic);
+  const standalone=textOnly||!!result?.steps?.length;
 
   useLayoutEffect(()=>{
+    if(textOnly)return;
     // On touch screens a quick stroke can otherwise eat the next button tap as a fling.
     const canvas=layer.current!;
     function drawTouch(e:TouchEvent){
@@ -156,13 +165,14 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
     }
     canvas.addEventListener('touchstart',drawTouch,{passive:false});
     return ()=>canvas.removeEventListener('touchstart',drawTouch);
-  },[]);
+  },[textOnly]);
   useLayoutEffect(()=>{
     const modal=dialog.current!;
     modal.showModal();
     return ()=>{active.current?.abort();modal.close()};
   },[]);
   useEffect(()=>{
+    if(textOnly)return;
     const controller=new AbortController();
     setProvider(undefined);
     // Only fetch the model name and availability. The original stays here until a click.
@@ -170,7 +180,7 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
       .then(value=>{if(!controller.signal.aborted)setProvider(value)})
       .catch(()=>{if(!controller.signal.aborted)setProvider(null)});
     return ()=>controller.abort();
-  },[request,retry]);
+  },[request,retry,textOnly]);
 
   useEffect(()=>{
     const receipt=initial.draft.practice;
@@ -193,6 +203,7 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
   function update(changes:Partial<Draft>,keep=true){
     const next={...current.current,...changes};
     current.current=next;setDraft(next);
+    if(textOnly)return;
     if(version.current!==undefined){
       try{
         if(localStorage.getItem(storageKey)!==version.current){
@@ -269,8 +280,13 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
     },'image/png');
   }
 
+  function editTranscript(value:string){
+    if(mode==='locate')changeMode('read');
+    update({transcript:value,result:undefined});
+    confirmIssue(false);fail('');
+  }
   async function review(source:'manual'|'vision'){
-    if(busy||active.current)return;
+    if(busy||active.current||(source==='vision'&&textOnly))return;
     if(source==='manual'){
       const rows=transcript.split('\n').map(s=>s.trim()).filter(Boolean);
       if(!rows.length||rows.length>32||rows.some(s=>s.length>160)){
@@ -327,14 +343,15 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
     if((localError||historyError)&&kept.current&&!window.confirm('有未保存在本机的修改，仍要关闭吗？'))return;
     close();
   }
-  return <dialog className={annotated?"ink-review ir-lesson":"ink-review"} ref={dialog} aria-label="手写批改"
+  const title=textOnly?'公式验算':'手写批改';
+  return <dialog className={'ink-review'+(annotated||standalone?' ir-lesson':'')+(textOnly?' ir-formula':'')} ref={dialog} aria-label={title}
     onCancel={e=>{e.preventDefault();dismiss()}} onKeyDown={e=>e.stopPropagation()}>
     <div className="ir-header">
-      <h2>手写批改</h2>{page&&<span>第 {page} 页</span>}
+      <h2>{title}</h2>{page&&<span>第 {page} 页</span>}
       <button type="button" onClick={dismiss}>关闭</button>
     </div>
     <div className="ir-body">
-      <div className="ir-work" ref={sheet}>
+      {!textOnly&&<div className="ir-work" ref={sheet}>
         <div className="ir-tools" role="group" aria-label="订正工具">
           <button aria-pressed={mode==='write'} onClick={()=>changeMode(mode==='write'?'read':'write')}>手写订正</button>
           <button disabled={!ink.length||mode==='original'} onClick={()=>{
@@ -386,7 +403,7 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
         </div>
         {localError&&<p role="alert">{localError}</p>}
         {historyError&&<p role="alert">{historyError}</p>}
-      </div>
+      </div>}
       <div className="ir-side">
         {canFold&&<div className="ir-action ir-switch">
           <div className="ir-lines" role="group" aria-label="选择错处" hidden={!annotated}>
@@ -399,6 +416,7 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
           </button>
         </div>}
         <div id="ir-transcript" hidden={canFold&&!checking}>
+          {!textOnly&&<>
           <div className="ir-action">
             <h3>核对推导</h3>
             <button className="ir-primary" disabled={!ready||!!busy||!provider}
@@ -407,36 +425,46 @@ function ReviewSheet({image,asset,page,request,close,onSaved,onKeep,storageKey}:
           {provider?<p className="ir-sub">请先遮住隐私信息。点「识别原稿」后，{provider.local?'本机':'外部'}模型 {provider.model} 将收到这张原图，不含订正层。</p>:
            provider===null?<p className="ir-sub">识图暂不可用，可以按行转录。 <button onClick={()=>setRetry(n=>n+1)}>重试连接</button></p>:
            <p className="ir-sub">正在检查识图服务，未发送图片。</p>}
+          </>}
+          <InkExamples busy={!!busy} transcript={transcript} fill={value=>{
+            if(!current.current.transcript&&!active.current)editTranscript(value);
+          }}/>
           <label className="ir-input">逐行转录
-            <textarea aria-label="逐行转录" value={transcript} maxLength={4096} rows={4} spellCheck={false}
-              disabled={!!busy} placeholder={'每行写一步，例如\n2x + 3 = 7\n2x = 7 - 3'}
-              onChange={e=>{
-                if(mode==='locate')changeMode('read');
-                update({transcript:e.target.value,result:undefined});
-                confirmIssue(false);fail('');
-              }}/>
+            <textarea aria-label="逐行转录" value={transcript} maxLength={4096} rows={4}
+              spellCheck={false} autoCorrect="off" autoCapitalize="off"
+              disabled={!!busy} placeholder={textOnly?'求导：x^2*sin(x)\n输入你的导数':'每行写一步，例如\n2x + 3 = 7\n2x = 7 - 3'}
+              onChange={e=>editTranscript(e.target.value)}/>
           </label>
           <div className="ir-action">
-            <small>只提交转录和课件位置，由学习后端按规则核对。</small>
+            <small>{textOnly?'只提交文字，验算时不调用识图模型。':'只提交转录和课件位置，由学习后端按规则核对。'}</small>
             <button onClick={()=>void review('manual')} disabled={!!busy||!transcript.trim()}>
               {busy==='manual'?'复核中…':'按行复核'}
             </button>
           </div>
         </div>
         {error&&<p role="alert">{error}</p>}
-        {result&&<div className="ir-report">
-          {!lines.length&&<h3>{result.status==='consistent'?'暂未发现矛盾':'尚不能判断'}</h3>}
+        {result&&<div className={'ir-report ir-'+result.status}>
+          {(result.topic||!lines.length)&&<h3>{result.topic&&<span>{result.topic} · </span>}
+            {annotated?'需要订正':result.status==='consistent'?(result.topic?'验算通过':'暂未发现矛盾'):'待核对'}
+          </h3>}
           <p role="status" className={annotated?'ir-summary':''}>{result.message}</p>
+          {mathProblem&&<div className="ink-written ir-problem"><span>题目</span><InkEquation text={primary.text} tex={primary.tex}/></div>}
+          {mathProblem&&!annotated&&result.rows.slice(1).map((item,index)=>
+            <div key={index} className="ink-written"><span>第 {index+2} 行</span><InkEquation text={item.text} tex={item.tex}/></div>)}
+          {result.status==='consistent'&&!!result.steps?.length&&<div className="ink-explain">
+            <details><summary>完整解析</summary><InkSteps steps={result.steps}/></details>
+          </div>}
           {annotated&&<>
             <div ref={explanation} className="ir-explanation">
               {issues.filter(i=>i.line===selected).map((issue,i)=>
-                <InkExplanation key={selected+'-'+i} issue={issue} original={row.text} number={ordinal}/>)}
-              <div className="ir-action ir-position">
+                <InkExplanation key={selected+'-'+i} issue={issue} original={row.text} tex={row.tex}
+                  label={textOnly?'作答':'原稿'} number={ordinal}/>)}
+              {!textOnly&&<div className="ir-action ir-position">
                 <small>{result.source==='vision'?result.model:'手动复核'} · {locations[selected]?.text===row.text?'手动标注':boxFor(selected)?'原图已圈出':'原图未定位'}</small>
                 <button onClick={()=>{
                   changeMode('locate');sheet.current?.scrollIntoView({block:'nearest'});
                 }}>{boxFor(selected)?'重新定位':'手动定位'}</button>
-              </div>
+              </div>}
             </div>
             <div className="ir-practice">
               {saved&&receiptState==='checking'?<p role="status">正在核对复习计划…</p>:
