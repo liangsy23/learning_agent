@@ -19,10 +19,10 @@ import java.util.concurrent.Executors;
 
 import dev.learning.alan.homework.MainActivity.Problem;
 
-/** The vault edition never asks for, stores, or receives the provider credential. */
+/** Confirm exactly the text and crops that leave the device. */
 final class VisionApi {
-    private static final String MODEL = "gpt-6-luna";
-    private final VaultPipe pipe;
+    private static final String MODEL = "DeepSeek Flash";
+    private final AlanCloud pipe;
     private final ExecutorService sender = Executors.newSingleThreadExecutor();
     private final MainActivity activity;
     private AlertDialog current;
@@ -30,7 +30,7 @@ final class VisionApi {
 
     VisionApi(MainActivity activity) {
         this.activity = activity;
-        this.pipe = new VaultPipe(activity::vaultChanged);
+        this.pipe = new AlanCloud(activity);
     }
 
     void close() {
@@ -42,8 +42,8 @@ final class VisionApi {
     JSONObject info() {
         JSONObject value = new JSONObject();
         try {
-            value.put("connected", pipe.connected()).put("enabled", pipe.ready())
-                    .put("model", MODEL).put("host", "api.openai.com");
+            value.put("connected", pipe.ready()).put("enabled", pipe.ready())
+                    .put("model", MODEL).put("host", AlanCloud.HOST);
         } catch (org.json.JSONException ignored) { /* constant keys */ }
         return value;
     }
@@ -89,20 +89,70 @@ final class VisionApi {
         if (!available(id)) return;
         LinearLayout box = column();
         boolean ready = pipe.ready();
-        String state = ready ? "电脑已连接，Windows 凭据已就绪。尚需实际请求确认权限和额度。"
-                : pipe.connected() ? "电脑已连接，请在 Windows 上打开「设置阿蓝密钥」保存凭据。"
-                : "电脑未连接。请在 Windows 上启动阿蓝作业本保险库版。";
-        label(box, state, ready ? 0xff107360 : 0xff945109);
-        label(box, "OpenAI  ·  " + MODEL + "  ·  低推理强度", 0xff183a84);
-        label(box, "每次最多输出 1200 token，含推理用量。最多两张图。发送前逐次确认，不会自动重发或改用其他模型。", 0xff334866);
-        label(box, "密钥只由电脑端读取。请勿在作业或提问中输入密钥。此版的在线功能需要连接电脑，断开后仍可书写、离线验算和导出。", 0xff465872);
+        label(box, "阿蓝服务器 · " + AlanCloud.HOST + "\n" + MODEL + " · 在线答疑、批改和复查", 0xff183a84);
+        android.widget.EditText account = new android.widget.EditText(activity);
+        android.widget.EditText password = new android.widget.EditText(activity);
+        if (ready) {
+            label(box, "当前账号  " + pipe.account(), 0xff107360);
+        } else {
+            account.setHint("阿蓝账号");
+            account.setSingleLine(true);
+            account.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            password.setHint("密码");
+            password.setSingleLine(true);
+            password.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            password.setSaveEnabled(false);
+            box.addView(account);
+            box.addView(password);
+        }
+        label(box, "仅在你确认后发送预览中的文字和选区。登录有效期 7 天，密码不会保存在作业本里。", 0xff334866);
+        label(box, "这台设备上的作业和笔迹保存在本机，退出登录不会清除或切换本地作业。", 0xff465872);
+        TextView status = label(box, "", 0xff945109);
         AlertDialog dialog = new AlertDialog.Builder(activity, android.R.style.Theme_Material_Light_Dialog_Alert)
-                .setTitle("电脑保险库").setView(scroll(box))
-                .setPositiveButton("知道了", (d,b) -> activity.success(id, info()))
+                .setTitle(ready ? "阿蓝账号" : "登录阿蓝").setView(scroll(box))
+                .setPositiveButton(ready ? "退出登录" : "登录", null)
+                .setNegativeButton(ready ? "关闭" : "取消", (d,b) -> activity.success(id, info()))
                 .setOnCancelListener(d -> activity.success(id, info())).create();
         current = dialog;
         dialog.setOnDismissListener(d -> current = null);
         dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String name = account.getText().toString().trim();
+            String secret = password.getText().toString();
+            if (!ready && (name.isEmpty() || secret.isEmpty())) {
+                status.setText("请输入阿蓝账号和密码。");
+                return;
+            }
+            password.setText("");
+            status.setText(ready ? "正在退出…" : "正在登录…");
+            sending = true;
+            dialog.setCancelable(false);
+            v.setEnabled(false);
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+            sender.execute(() -> {
+                String error = null;
+                try {
+                    if (ready) pipe.logout(); else pipe.login(name, secret);
+                } catch (Problem e) { error = e.getMessage(); }
+                catch (Exception e) { error = "无法连接阿蓝，请检查网络后重试。"; }
+                final String message = error;
+                activity.runOnUiThread(() -> {
+                    sending = false;
+                    if (activity.isFinishing() || activity.isDestroyed()) return;
+                    if (message == null || ready) {
+                        dialog.dismiss();
+                        if (message == null) activity.success(id, info());
+                        else activity.fail(id, "本机已退出，服务器会话将在到期后失效。");
+                    } else {
+                        dialog.setCancelable(true);
+                        v.setEnabled(true);
+                        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
+                        status.setText(message);
+                        password.requestFocus();
+                    }
+                });
+            });
+        });
     }
 
     private void preview(LinearLayout box, String image) throws Exception {
@@ -131,7 +181,7 @@ final class VisionApi {
 
     void confirm(String id, JSONObject request) {
         if (!available(id)) return;
-        if (!pipe.ready()) { activity.fail(id, "电脑保险库未就绪，本次没有发送。"); return; }
+        if (!pipe.ready()) { activity.fail(id, "请先登录阿蓝，本次没有发送。"); return; }
         String prompt = request.optString("prompt", "").trim();
         JSONArray supplied = request.optJSONArray("images");
         JSONArray images = supplied == null ? new JSONArray() : supplied;
@@ -152,12 +202,12 @@ final class VisionApi {
             return;
         }
         LinearLayout box = column();
-        label(box, "电脑转发至 api.openai.com  ·  " + MODEL, 0xff193651);
+        label(box, "通过阿蓝服务器发送给  ·  " + MODEL, 0xff193651);
         if (grade) label(box, "红笔批改 · 蓝色编号只在预览中标记笔迹位置，原稿不会被修改。", 0xff2455ac);
         if (recheck) label(box, "请确认截图完整、清晰，且只包含刚改的这一步。点「取消」不会发送或计费。", 0xff2455ac);
         if (mainChat) label(box, "请核对本次问题和引用的历史片段。取消后可返回调整，不会计费。", 0xff2455ac);
-        label(box, (followup || mainChat) ? "仅发送下方文字，不上传截图。按实际用量计费，含推理最多输出 1200 token。"
-                : "将发送下方文字和 " + images.length() + " 张截图。含图片、推理的用量按 OpenAI 价格计费。输出上限 1200 token。", 0xff9c400a);
+        label(box, (followup || mainChat) ? "仅发送下方文字，不上传截图。"
+                : "将发送下方文字和 " + images.length() + " 张截图。原始文件仍留在本机。", 0xff9c400a);
         try {
             for (int n = 0; n < images.length(); n++) preview(box, images.getString(n));
         } catch (Problem invalid) { activity.fail(id, invalid.getMessage()); return; }

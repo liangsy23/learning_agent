@@ -151,7 +151,7 @@
    if(!t.loaded)throw Error('暂时无法读取本机记录，未发送。');
    const status=await refreshConfig();
    if(current!==t||win.hidden||small||input.value.trim()!==value)return;
-   if(!status.enabled)throw Error(status.connected?'请在电脑上设置阿蓝密钥，问题已保留。':'请先连接电脑，问题已保留。');
+   if(!status.enabled){await apiSettings();return}
    const response=await native('ask',{prompt:context(t,value),images:[],followup:true});
    if(typeof response?.text!=='string'||!response.text.trim())throw Error('没有收到有效回答，请核对用量后再决定是否重试。');
    appendTurns(t.data,{me:true,text:value,online:true},{me:false,online:true,text:response.text,input:response.input,output:response.output,limited:!!response.limited});
@@ -192,7 +192,7 @@
    }
    const status=await refreshConfig();
    if(!focused())return;
-   if(!status.enabled)throw Error(status.connected?'请先在电脑上配置密钥。':'请先连接电脑，笔迹已保留。');
+   if(!status.enabled){await apiSettings();return}
    const now=StepReview.pick(p,ref.id);
    if(right.editing()||now.anchor!==shot.anchor||!StepReview.same(shot.ids,now.ids))throw Error('笔迹已变，请写好后再点一次复查。');
    const response=await native('ask',{prompt:StepReview.prompt(ref),images:[StepReview.picture(shot)],recheck:true});

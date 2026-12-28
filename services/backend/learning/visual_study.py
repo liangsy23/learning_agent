@@ -119,7 +119,11 @@ def visual_question(key: UUID, body: CropQuestion, user: Principal, db: Db):
     data = {"model": model, "messages": [{"role": "system", "content": prompt},
             {"role": "user", "content": [{"type": "image_url", "image_url": {"url": image}},
                                          {"type": "text", "text": question}]}],
-            "max_tokens": 800, "temperature": 0}
+            "temperature": 0}
+    # Keep the small local llama.cpp context bounded. Cloud providers can charge
+    # reasoning against the same limit, leaving no room for the visible reply.
+    if url.host == "127.0.0.1":
+        data["max_tokens"] = 800
     start = time.monotonic()
     try:
         res = httpx.post(url, json=data, headers={"Authorization": "Bearer " + token},

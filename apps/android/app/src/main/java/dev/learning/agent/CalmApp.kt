@@ -248,6 +248,16 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
     }
   }
   entry("book","接着学"){showStudy=true}
+  entry("edit","手写作业"){
+    try{
+      context.startActivity(android.content.Intent(android.content.Intent.ACTION_MAIN)
+        .addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+        .setClassName("dev.learning.alan.homework","dev.learning.alan.homework.MainActivity")
+        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    }catch(e:android.content.ActivityNotFoundException){
+      android.widget.Toast.makeText(context,"请先安装「阿蓝作业本」，也可以在网页版的学习页使用手写练习。",android.widget.Toast.LENGTH_LONG).show()
+    }
+  }
   entry("check","限时自测"){navigate("exams")}
   if(screen!="learn")entry("mic","课堂录音"){record=true}
   entry("file","管理课程资料"){files(FileAssignment())}

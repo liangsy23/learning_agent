@@ -1,6 +1,6 @@
-# 阿蓝作业本 1.1.0 · 手写提交版
+# 阿蓝作业本 1.2.0 · 手写提交版
 
-这是横屏优先的 Android 作业本，包名为 `dev.learning.alan.homework`，版本号为 `1.1.0`，内部版本为 `9`。要求 Android 8.0 或更高版本和较新的系统 WebView。书写、导入、阅读历史与导出都可以离线使用。
+这是横屏优先的 Android 作业本，包名为 `dev.learning.alan.homework`，版本号为 `1.2.0`，内部版本为 `10`。要求 Android 8.0 或更高版本和较新的系统 WebView。书写、导入、阅读历史与导出都可以离线使用。
 
 ## 学习空间
 
@@ -29,24 +29,11 @@
 
 输出为指定工作目录下的 `alan-tablet.apk`。也可以用 `-OutputApk` 指定目标。未指定工作目录时默认使用相对于仓库根目录的 `../../work`。构建会检查 APK v2/v3 签名、嵌套资源路径和资源对齐。
 
-签名材料首次在 `.local/tablet-signing` 生成，已排除在 Git 之外。原设备覆盖升级需要同一签名。新克隆生成的密钥不同，请使用独立测试设备，避免丢失原有作业。此提交配套的本机签名 APK 的 SHA-256 为 `a168c6e7eaf72fd3fdef1409ffcfb41cc5d439b8c4b71dc4b6b37ffb82bcc56f`。
+正式包使用阿蓝发布证书。旧版本签名不同时请先导出作业。测试构建签名与发布签名不同。
 
-## 可选的 Windows 连接
+## 在线批改
 
-在线问答、批改和复查由 `desktop/vault_bridge.py` 连接 Windows 凭据管理器。安卓应用不申请网络权限，不保存 API 密钥。主对话与讲解追问只提交预览中的文字，圈选和批改最多附带两张截图，单步复查为一张局部截图。用户在 Android 确认后才通过电脑发送到 OpenAI 官方接口。模型为 `gpt-6-luna`，低推理强度，输出含推理至多 1200 token。请求失败不会自动重发。实际计费以服务商用量为准。
-
-桥接程序按安装包 SHA-256 核对设备。重新构建后，先验签并确认产物来源，再将本地 `vault_bridge.py` 的 `PIN` 配置为该 APK 的 SHA-256。请不要移除校验。私有签名、已安装 APK、运行时凭据、Android SDK 和模拟器镜像均不在仓库里。
-
-在 Windows 上使用 Python 3.14 和官方 Android Platform Tools。电脑连接程序默认从相对于仓库的 `../../work/emu/sdk/platform-tools/adb.exe` 启动专用 ADB，端口为 5049。模拟器入口核对 `emulator-5586` 和 AVD 名 `AlanHomework35`。实体平板模式要求仅有一台已授权 USB 调试的设备。先打开已安装的应用，然后在仓库根目录按需运行。
-
-```powershell
-# 连接已运行的模拟器，首次可加 --setup 打开本机凭据输入窗口
-py -3.14 -I -B -S apps/tablet/desktop/vault_bridge.py
-# 连接 USB 平板，首次可加 --setup
-py -3.14 -I -B -S apps/tablet/desktop/vault_bridge.py --usb
-```
-
-凭据名为 `AlanHomework:OpenAI:api.openai.com`。仅在受信任的 Windows 用户和设备上使用。可以从 Windows 凭据管理器移除该通用凭据。请勿在命令行、聊天记录、配置、日志或 APK 内写入密钥。结束后关闭连接程序和 USB 调试。
+点对话底部的「登录阿蓝」，通过阿蓝服务器调用 DeepSeek Flash。令牌使用 Android Keystore 加密，七天到期。仅发送确认过的文字和截图。作业本数据保存在本机，切换账号也不会清除。desktop 仅供旧版追溯。
 
 ## 离线回归测试
 
@@ -55,9 +42,6 @@ py -3.14 -I -B -S apps/tablet/desktop/vault_bridge.py --usb
 ```powershell
 npm ci --prefix apps/web
 node apps/tablet/tests/offline.cjs
-py -3.14 -I -B -S -m unittest discover -s apps/tablet/tests -p "test_vault*.py"
 ```
-
-自动测试覆盖旧库升级、跨科目检索和引用、移除关联、草稿、笔迹持久化、工具、作业状态、成长记录、设备身份与请求边界。1.1.0 在 Android 15 平板模拟器中覆盖安装并打开了旧作业、PPTX 和 PDF，验证了课程关联、成长回跳、红圈讲解、拖动笔盒和窗口、手写撤销以及三页 A4 PDF 导出。本轮未在实体平板测试，未重放付费请求。
 
 图标、课件解析与数学排版相关许可见 `src/main/assets/icons-license.txt`、`src/main/assets/slides-LICENSE.txt` 和 `src/main/assets/math/LICENSE`。

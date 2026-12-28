@@ -82,6 +82,7 @@ services:
       DEEPTUTOR_BRIDGE_KEY: ${DEEPTUTOR_BRIDGE_KEY:-}
       LEARNING_SHARED_MEMORY: ${LEARNING_SHARED_MEMORY:-false}
       LEARNING_EXPERIMENT_MODEL: ${LEARNING_EXPERIMENT_MODEL:-false}
+      ALAN_SLIDE_OCR: ${ALAN_SLIDE_OCR:-0}
     volumes: [files:/files]
     networks: [data, clients, integrations]
   web:

@@ -312,7 +312,7 @@ window.AlanChat=(()=>{
  function state(v){
   v.send.disabled=posting||!v.input.value.trim();
   v.send.innerHTML=glyph(posting?'LoaderCircle':'ArrowUp');
-  v.hint.textContent=posting?'等待确认与回答…':currentApi.enabled?'阿蓝可能会出错，请核对重要步骤。':currentApi.connected?'电脑已连接，等待保险库授权。点此查看设置。':'当前未连接，问题可保存在本机。点此查看连接设置。'
+  v.hint.textContent=posting?'等待确认与回答…':currentApi.enabled?'阿蓝可能会出错，请核对重要步骤。':'点此登录阿蓝，开启在线答疑。草稿保留在本机。'
  }
  function fit(v){
   v.input.style.height='auto';v.input.style.height=Math.min(120,v.input.scrollHeight)+'px';state(v)
@@ -332,7 +332,7 @@ window.AlanChat=(()=>{
   try{
    const status=await refreshConfig();
    if(!alive(v)||v.input.value.trim()!==content||v.context.some((r,i)=>r.key!==selected[i]?.key)||v.context.length!==selected.length)return;
-   if(!status.enabled)return notify('请先连接电脑并设置 API。草稿已保留。');
+  if(!status.enabled)return apiSettings();
    const response=await native('ask',{prompt,images:[],mainChat:true});
    if(!txt(response?.text).trim())throw Error('未收到回答，请核对用量后再决定是否重试。');
    const record={id:'main:'+uid(),kind:'main',book:explicit?.book,pageId:explicit?.pageId,

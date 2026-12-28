@@ -208,10 +208,10 @@ public final class MainActivity extends Activity {
     void success(String id, JSONObject result) { deliver(id, true, result.toString()); }
     void fail(String id, String message) { deliver(id, false, JSONObject.quote(message)); }
 
-    void vaultChanged() {
+    void cloudChanged() {
         runOnUiThread(() -> {
             if (web != null && !isFinishing() && !isDestroyed()) {
-                web.evaluateJavascript("window.dispatchEvent(new Event('alan-vault'))", null);
+                web.evaluateJavascript("window.dispatchEvent(new Event('alan-cloud'))", null);
             }
         });
     }

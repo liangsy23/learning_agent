@@ -260,7 +260,7 @@ on('#export',()=>{
 });
 let configRequest=null,settingsOpen=false;
 function apiStatus(){
- return currentApi.enabled?'已连接 · gpt-6-luna':currentApi.connected?'电脑已连接 · 等待保险库授权':'未连接电脑 · 可离线验算'
+ return currentApi.enabled?'已登录 · DeepSeek Flash':'登录阿蓝 · 可离线验算'
 }
 function refreshConfig(){
  if(!configRequest)configRequest=native('config').catch(()=>({connected:false,enabled:false})).then(status=>{
@@ -268,7 +268,7 @@ function refreshConfig(){
  }).finally(()=>{configRequest=null});
  return configRequest
 }
-window.addEventListener('alan-vault',async()=>{
+window.addEventListener('alan-cloud',async()=>{
  // If the app was already querying config, read again after that older result.
  if(configRequest)await configRequest;
  await refreshConfig()
@@ -279,13 +279,13 @@ async function apiSettings(){
  try{await refreshConfig();await native('settings');await refreshConfig();notify(apiStatus())}catch(e){fail(e)}finally{settingsOpen=false}
 }
 on('#settings',()=>{
- dialog('设置与帮助','<button class="wide tint" id="setApi">'+glyph('Settings')+'<div><b>电脑保险库 · OpenAI</b><small>'+apiStatus()+'</small></div>'+glyph('ChevronRight')+'</button>'+
- '<p>识图和批改使用 gpt-6-luna。请在电脑上启动连接程序，由 Windows 凭据管理器提供密钥。安卓端不接收密钥。</p>'+
- '<p>主对话会选取少量相关记录。可以调整引用，确认后才会把预览中的文字发给 OpenAI。作业截图只在圈选、批改或复查时按预览发送。每次最多生成 1200 个 token，按实际用量计费。</p>'+
+ dialog('设置与帮助','<button class="wide tint" id="setApi">'+glyph('Settings')+'<div><b>阿蓝账号 · DeepSeek</b><small>'+apiStatus()+'</small></div>'+glyph('ChevronRight')+'</button>'+
+ '<p>使用阿蓝账号登录。识图和批改由阿蓝服务器调用 DeepSeek Flash，无需配置密钥。</p>'+
+ '<p>主对话可调整引用的历史文字。原始文件留在本机，只有确认发送的文字和截图会通过服务器提交给 DeepSeek。</p>'+
  '<h3>怎样使用作业本？</h3><p>在「我的课程」整理教材，到「我的作业」新建或切换作业。左边打开题目，右边手写。拖动中间的分隔条可改变宽度，双指移动和缩放。拖动笔盒左侧的手柄可调整位置，双击手柄复位。钢笔和铅笔写正文，红笔与荧光笔写批注。</p>'+
  '<p>点错题红圈看讲解。拖标题栏移动，拖右下角调大小。追问只发送这处讲解、本次问题及最近一轮追问节选，不重复上传截图。</p><p>点「圈选提问」后，在任一侧围住内容。拖动浮窗顶部移动，拖动右下角调整大小。点「批改」可检查作答，也可离线复核手动转录的一元一次方程。</p>'+
  '<p>手动批注单独保存，隐藏批注即可看原稿。导出 PDF 时可以选择是否附上批注。请在清除应用数据或卸载前先导出。</p>'+
- '<h3>本机存储</h3><p>本机一个学习空间，所有课程共用一条对话。资料、作业、笔迹和学习记录保存在本机。不与电脑账号同步。复杂课件建议另存为 PDF 后导入。</p><small>阿蓝作业本 · 手写提交版 1.1.0</small>');
+ '<h3>本机存储</h3><p>本机一个学习空间，所有课程共用一条对话。资料、作业、笔迹和学习记录保存在本机。不随账号同步。复杂课件建议另存为 PDF 后导入。</p><small>阿蓝作业本 · 1.2.0</small>');
  refreshConfig();
  on('#setApi',()=>{closeDialog();apiSettings()})
 });
