@@ -22,8 +22,11 @@ from .learning_tools import RuntimeSession, authorize_agent_session, runtime_own
 from .photo_text import PHOTO_EXTENSIONS, photo_text
 from .workspace_schema import activities, materials, notes
 from .desktop_schema import note_revisions
+from . import workspace_context
+from . import workspace_methods
 
 router = APIRouter(prefix="/api/workspace")
+router.include_router(workspace_methods.router)
 tools = APIRouter(prefix="/internal/runtime/workspace")
 
 
@@ -63,6 +66,23 @@ def asset_for(db, owner, key):
     if not asset:
         raise HTTPException(404, "资料不存在")
     return asset
+
+
+@router.get("/materials/{key}/revision")
+def material_revision(key: UUID, user: Principal, db: Db):
+    return {"revision": workspace_context.revision(asset_for(db, user.id, key))}
+
+
+@router.post("/context-snapshots")
+def context_snapshot(body: workspace_context.SnapshotInput, user: Principal, db: Db):
+    snapshot = workspace_context.capture(db, user.id, body)
+    db.commit()
+    return snapshot
+
+
+@router.get("/context-snapshots/{key}")
+def open_snapshot(key: UUID, user: Principal, db: Db):
+    return workspace_context.reopen(db, user.id, key)
 
 
 def slide_pdf(origin, asset, db=None):
@@ -533,15 +553,13 @@ def material(key: UUID, user: Principal, db: Db, page: int = Query(1, ge=1), ann
 def original_pdf(key: UUID, user: Principal, db: Db):
     asset = asset_for(db, user.id, key)
     path = Path(os.environ["FILE_ROOT"]) / asset.id
+    headers = {"Content-Security-Policy": "sandbox", "X-Workspace-Revision": workspace_context.revision(asset)}
     if asset.name.lower().endswith((".ppt", ".pptx")):
         pdf = slide_pdf(binding(db, user.id).deeptutor, asset, db)
         return Response(
             pdf,
             media_type="application/pdf",
-            headers={
-                "Content-Disposition": "inline",
-                "Content-Security-Policy": "sandbox",
-            },
+            headers={**headers, "Content-Disposition": "inline"},
         )
     with path.open("rb") as file:
         if not asset.name.lower().endswith(".pdf") or file.read(5) != b"%PDF-":
@@ -551,7 +569,7 @@ def original_pdf(key: UUID, user: Principal, db: Db):
         media_type="application/pdf",
         filename=asset.name,
         content_disposition_type="inline",
-        headers={"Content-Security-Policy": "sandbox"},
+        headers=headers,
     )
 
 

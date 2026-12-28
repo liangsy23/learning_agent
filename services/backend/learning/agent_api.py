@@ -17,6 +17,7 @@ from .auth import Db, Principal
 from .db import sessions
 from .reply_style import clean_scroll_headline
 from .workspace import Source, asset_for
+from . import workspace_context, workspace_methods
 from .classroom_schema import courses, recordings
 from .workspace_schema import notes
 
@@ -62,6 +63,12 @@ class TurnInput(Input):
     engine: Engine = "qwenpaw"
     capability: Capability = "chat"
     source: Source | None = None
+    workspace_ref: UUID | None = None
+    quoted_message_id: UUID | None = None
+    help_level: Literal["light", "medium", "deep"] | None = None
+    reasoning_effort: Literal["auto", "high"] | None = None
+    method: Literal["visual", "research", "exam", "socratic", "feynman"] | None = None
+    method_state: workspace_methods.Wave | workspace_methods.Teaching | None = Field(default=None, discriminator="kind")
     note_id: UUID | None = None
     attachment_ids: list[UUID] = Field(default_factory=list, max_length=5)
     material_scope: Literal["page", "material"] = "page"
@@ -149,6 +156,10 @@ def edit_conversation(key: UUID, body: ConversationEdit, user: Principal, db: Db
 def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
     owned_conversation(db, user.id, key, lock=True)
     request = body.model_dump(mode="json", exclude={"id"})
+    # Preserve old request fingerprints when a pre-upgrade client retries.
+    for field in workspace_context.TURN_FIELDS:
+        if request[field] is None:
+            request.pop(field)
     if not body.attachment_ids:
         request.pop("attachment_ids")
     fingerprint = fingerprint_for(key, request)
@@ -157,6 +168,16 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
         if prior.fingerprint != fingerprint:
             raise HTTPException(409, "该提交标识已用于另一条请求")
         return run_view(prior, db)
+    workspace_methods.validate(body.method, body.method_state)
+    if body.workspace_ref:
+        source = workspace_context.source_for(db, user.id, body.workspace_ref, body.source, body.material_scope)
+        body = body.model_copy(update={"source": source})
+    if body.quoted_message_id:
+        workspace_context.message_quote(db, user.id, key, body.quoted_message_id)
+    # Explicit reader selections and quotes have priority over automatic
+    # rerouting to an earlier study card or an unrelated material in history.
+    if (body.workspace_ref or body.quoted_message_id or body.method_state) and not body.config.get("study"):
+        body = body.model_copy(update={"config": {**body.config, "auto_route": False}})
     # Pin only a locator the client supplied, before automatic routing adds
     # material or a page inherited from an older turn.
     from .study_corrections import eligible, selection
@@ -195,7 +216,11 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
     defaults = {"mode": "report", "depth": "standard"} if body.capability == "deep_research" else {"render_mode": "html"} if body.capability == "visualize" else {}
     config = {**defaults, **body.config}
     config.pop("auto_route", None)
+    background_research = config.pop("background_research", False)
+    if background_research and (background_research is not True or not body.research_from):
+        raise HTTPException(422, "请先确认研究提纲再转入后台")
     payload = {"config": config, "language": "zh", **study_fields}
+    payload.update({k: request[k] for k in workspace_context.TURN_FIELDS if k in request})
     if body.attachment_ids:
         from .chat_attachments import attachment_metadata
         payload["attachments"] = attachment_metadata(db, user.id, body.attachment_ids)
@@ -224,6 +249,11 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
                 if detail:
                     topic += "\n\n学生在拟定提纲时的补充要求：\n" + detail
             original = initial.payload
+            for field in workspace_context.TURN_FIELDS:
+                if field in original:
+                    if field in ("workspace_ref", "quoted_message_id") and payload.get(field, original[field]) != original[field]:
+                        raise HTTPException(409, "这份研究提纲关联的引用已改变，请重新生成提纲")
+                    payload.setdefault(field, original[field])
             if original.get("attachments") and not body.attachment_ids:
                 from .chat_attachments import attachment_metadata
                 payload["attachments"] = attachment_metadata(db, user.id, [item["id"] for item in original["attachments"]])
@@ -235,9 +265,12 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
             if original.get("knowledge_ids"):
                 knowledge_ids = original["knowledge_ids"]
         payload.update(research_topic=topic, research_from=str(body.research_from))
+        if background_research:
+            payload["background_research"] = True
     if not (source and source.course_id) and (course_hint := mentioned_course(db, user.id, body.text)):
         payload["course_hint"] = course_hint
-    if not (knowledge_ids or note_id or payload.get("attachments") or body.config.get("speaking_practice")
+    if not (knowledge_ids or note_id or payload.get("attachments") or payload.get("workspace_ref")
+            or payload.get("quoted_message_id") or payload.get("method_state") or body.config.get("speaking_practice")
             or payload.get("study_action") or payload.get("guide_request") or payload.get("guide_topic")
             or payload.get("material_clarification")):
         from .agent_knowledge import automatic_index, automatic_sources
@@ -291,6 +324,9 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
         if not db.scalar(select(notes.c.id).where(notes.c.id == str(note_id), notes.c.owner == user.id)):
             raise HTTPException(404, "笔记不存在")
         payload["note_id"] = str(note_id)
+    if payload.get("workspace_ref") and (body.research_from or body.mastery_answer or body.mastery_skip
+                                         or body.config.get("study") or study_fields):
+        source = workspace_context.source_for(db, user.id, payload["workspace_ref"], source, material_scope)
     if source:
         # Authorize local IDs now; expensive import/reading happens in the
         # durable worker, so acknowledgement never waits for the model.
@@ -306,7 +342,8 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
         payload.update(source=source.model_dump(mode="json"), material_scope=material_scope)
         if submitted and submitted == selection(source) and eligible(body.capability, payload):
             payload["study_correction_source"] = list(submitted)
-    if body.capability == "chat" and not source and not body.note_id and not study_fields:
+    if (body.capability == "chat" and not source and not body.note_id and not study_fields
+            and not body.quoted_message_id and not body.method_state):
         from .planning_tools import stated_rest_days, store_rest
         from .agent_memory import requests_saved_profile, requests_profile_change, saved_profile
         if requests_profile_change(body.text):
@@ -320,7 +357,9 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
     rule = receive(db, user.id, body.text, source.course_id if source else None)
     if rule:
         payload["assessment_rule"] = rule
-    row, _ = enqueue(db, user.id, key, body.id, body.text, body.engine, body.capability, payload, fingerprint)
+    row, created = enqueue(db, user.id, key, body.id, body.text, body.engine, body.capability, payload, fingerprint)
+    if created and payload.get("method_state"):
+        workspace_methods.record(db, row)
     result = run_view(row, db)
     db.commit()
     return result
@@ -354,6 +393,31 @@ def list_runs(user: Principal, db: Db, limit: int = Query(default=100, ge=1, le=
 @router.get("/runs/{key}")
 def get_run(key: UUID, user: Principal, db: Db):
     return run_view(owned_run(db, user.id, key), db)
+
+
+@router.post("/runs/{key}/workspace-actions/{action_id}/ack")
+def acknowledge_action(key: UUID, action_id: UUID, body: workspace_context.ActionAck, user: Principal, db: Db):
+    row = owned_run(db, user.id, key, lock=True)
+    action = db.scalar(select(events.c.data).where(events.c.run_id == row.id,
+        events.c.kind == "workspace_action", events.c.data["action_id"].as_string() == str(action_id)))
+    if not action or action["view_id"] != body.view_id:
+        raise HTTPException(404, "当前窗口没有这项操作")
+    receipt = {"run_id": row.id, "action_id": str(action_id), **body.model_dump(exclude_none=True)}
+    previous = db.scalar(select(events.c.data).where(events.c.run_id == row.id,
+        events.c.kind == "workspace_action_ack", events.c.data["action_id"].as_string() == str(action_id)))
+    if previous:
+        if previous != receipt:
+            raise HTTPException(409, "这项操作已收到不同的回执")
+        return previous
+    if row.cancel_requested or row.state != "completed":
+        raise HTTPException(409, "这项操作已失效")
+    if body.status == "applied":
+        snapshot = workspace_context.reopen(db, user.id, action["workspace_ref"])
+        if snapshot["target"]["revision"] != body.revision:
+            raise HTTPException(409, "打开的资料版本与引用不一致")
+    add_event(db, row.id, "workspace_action_ack", receipt)
+    db.commit()
+    return receipt
 
 
 def enqueue_command(db, owner, key, body, kind):
@@ -419,6 +483,9 @@ async def watch_run(key: UUID, request: Request, user: Principal, db: Db, after:
                 from .agent_files import hidden_snapshot_ids, visible_files
                 hidden = hidden_snapshot_ids(current, owner) if any(e.data.get("files") for e in batch) else set()
                 view = run_view(row, current)
+                action = None
+                if any(event.kind == "workspace_action" for event in batch):
+                    action = workspace_context.pending_action(current, row)
                 from .study_pages import preview_keys as keys_for, reading_now
                 keys = keys_for(row)
                 if keys != preview_keys or (keys and heartbeat % 25 == 0):
@@ -433,6 +500,10 @@ async def watch_run(key: UUID, request: Request, user: Principal, db: Db, after:
             for event in batch:
                 cursor = event.id
                 if event.kind == "study_start":
+                    continue
+                if event.kind == "workspace_action":
+                    if action:
+                        yield json.dumps({"id": cursor, "event": event.kind, "data": action}, ensure_ascii=False) + "\n"
                     continue
                 if row.payload.get("practice") or row.payload.get("check_transfer"):
                     # Only the server's terminal projection can carry text.

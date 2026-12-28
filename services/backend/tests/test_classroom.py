@@ -81,7 +81,8 @@ def test_classroom_capture(accounts, client, monkeypatch):
     assert not class_worker.work_once(str(uuid4()))
     assert class_worker.work_once(path.rsplit("/", 1)[-1])
     assert client.get(base + "/recordings").json()[0]["status"] == "transcribed"
-    assert class_worker.work_once()
+    # Don't process another student's recording with this test's mocked model.
+    assert class_worker.work_once(path.rsplit("/", 1)[-1])
     ready = client.get(base + "/recordings").json()[0]
     assert (ready["status"], ready["segments"], ready["evidence"]) == ("ready", transcript, [])
     assert client.post(path + "/process").json() == {"status": "ready"}

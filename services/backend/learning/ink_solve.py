@@ -79,7 +79,8 @@ def prepare(db, owner, body, review=None):
         sources = [*sources, *context["sources"]]
         progress = context["progress"]
     try:
-        target = provider()
+        from . import terra
+        target = terra.target(owner) or provider()
     except HTTPException:
         target = None
     # These short aliases are local to one question. Never send student IDs, file

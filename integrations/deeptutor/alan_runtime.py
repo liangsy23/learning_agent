@@ -7,6 +7,7 @@ from deeptutor.api.main import app
 from deeptutor.tools.rag_tool import rag_search
 from deeptutor.agents.research import pipeline as research_pipeline
 from research_support import install_research_reading
+from terra_search import install_terra_search
 from execution_support import install_exec_environment
 from deeptutor.services.sandbox.service import SandboxService
 from deeptutor.runtime import request_contracts
@@ -18,6 +19,7 @@ from mastery_support import install_mastery_feedback
 # requested. Reuse its real reader and citation path in the 阿蓝 runtime;
 # the independent original process keeps its original composition policy.
 install_research_reading(research_pipeline)
+install_terra_search()
 install_exec_environment(SandboxService)
 install_mastery_feedback(request_contracts, MasteryLoopCapability, MasteryLoopPipeline)
 

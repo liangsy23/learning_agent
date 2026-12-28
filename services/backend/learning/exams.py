@@ -121,6 +121,8 @@ def create(body: Create, user: Principal, db: Db):
     if db.scalar(reservation.on_conflict_do_nothing().returning(exams.c.id)):
         paper = model(db, user.id, "按总时长和学生要求编一份能在限时内完成的自测。时间短就只出一小题。"
             "每题给题面和可独立判分的评分点（含正确推导或结果）；只在私有评分点中写答案。"
+            "评分点只能考查题面明确要求提交的内容。普通填空题每空仅按填入结果给分，选择题仅按选项给分，"
+            "不另设列公式、推导、解释或步骤分。如需学生说明理由，请在题面明确要求。"
             "学生提供了待考题和评分细则时按所给内容保留题意和分值。", {
                 "topic": body.topic, "minutes": body.minutes, "course_material": info}, Paper)
         now = int(time.time())
@@ -161,7 +163,9 @@ def submit(key: UUID, user: Principal, db: Db):
         return view(row)
     if any(s.strip() for s in row.answers):
         marks = model(db, user.id, "只按发卷时固定的每项评分点给分。每题按原序为每个评分点给一个布尔值。"
-            "数值对但论证缺失，保留已完成步骤的分。反馈说明具体得失及下一步，不能从一次错答断言长期能力。",
+            "接受数学等价的结果。填空和选择题若题面只要求答案，不得因未写公式或推导扣分，"
+            "此时评分点中的推导仅供核验，结果正确即满足相应评分点。题面明确要求论证时才评价步骤是否齐全。"
+            "反馈说明具体得失及下一步，不能从一次错答断言长期能力。",
             {"paper": row.paper, "student_answers": row.answers}, Marking)
         if len(marks.items) != len(row.paper):
             raise HTTPException(502, "批改题数与原卷不符，可重试")

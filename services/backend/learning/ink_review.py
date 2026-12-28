@@ -318,8 +318,10 @@ def _decode(model, content):
     return review_vision(model, data.get("rows"), uncertain=uncertain)
 
 
-def _recognize(image):
-    url, model, token = provider()
+def _recognize(image, owner=None):
+    from . import terra
+    route = terra.target(owner)
+    url, model, token = route or provider()
     payload = {
         "model": model,
         "messages": [
@@ -332,14 +334,14 @@ def _recognize(image):
         "temperature": 0,
         "max_tokens": 2048,
     }
-    if url.host == "api.deepseek.com":
+    if route or url.host == "api.deepseek.com":
         payload["response_format"] = {"type": "json_object"}
         if model.startswith("deepseek-flash"):
             payload["thinking"] = {"type": "disabled"}
     start = time.monotonic()
     try:
         response = httpx.post(url, json=payload, headers={"Authorization": "Bearer " + token},
-                              timeout=httpx.Timeout(145, connect=8), trust_env=url.host != "127.0.0.1",
+                              timeout=httpx.Timeout(145, connect=8), trust_env=not route and url.host != "127.0.0.1",
                               follow_redirects=False)
         response.raise_for_status()
         result = response.json()
@@ -367,4 +369,4 @@ def review(body: InkRequest, user: Principal, db: Db):
         return review_transcript(body.transcript)
     if body.image is None:
         raise HTTPException(422, "请选择手写截图，或逐行输入原题和推导。")
-    return _recognize(crop_data(body.image))
+    return _recognize(crop_data(body.image), user.id)

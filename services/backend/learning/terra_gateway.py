@@ -1,0 +1,224 @@
+"""Private Responses gateway for the Alan runtime and legacy image consumers.
+
+Run separately from the public ASGI app. Bind only to the private Docker bridge.
+The OpenAI key is mounted here alone. Clients authenticate with an internal key.
+"""
+from contextlib import asynccontextmanager
+import hmac
+import json
+import logging
+import os
+from pathlib import Path
+import time
+from urllib.parse import urlsplit
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+import httpx
+
+MODEL = "gpt-6.1-terra"
+UPSTREAM = "https://api.openai.com/v1/responses"
+log = logging.getLogger("uvicorn.error")
+
+
+def secret(name):
+    file = os.getenv(name + "_FILE")
+    value = Path(file).read_text(encoding="utf-8").strip() if file else os.getenv(name, "").strip()
+    if len(value) < 32:
+        raise RuntimeError(f"Missing {name}")
+    return value
+
+
+@asynccontextmanager
+async def lifespan(app):
+    app.state.access = "Bearer " + secret("ALAN_GATEWAY_TOKEN")
+    async with httpx.AsyncClient(
+        headers={"authorization": "Bearer " + secret("ALAN_OPENAI_KEY")},
+        timeout=httpx.Timeout(240, connect=15), trust_env=False, follow_redirects=False,
+        proxy=os.getenv("ALAN_OPENAI_PROXY") or None,
+    ) as client:
+        app.state.http = client
+        yield
+
+
+async def authorize(request: Request):
+    if not hmac.compare_digest(request.headers.get("authorization", "").encode(), request.app.state.access.encode()):
+        raise HTTPException(401, "Unauthorized")
+
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None,
+              dependencies=[Depends(authorize)])
+
+
+def normalize(body):
+    if body.get("model") != MODEL:
+        raise HTTPException(400, "Unsupported model")
+    data = dict(body)
+    data["store"] = False
+    for key in ("temperature", "top_p", "frequency_penalty", "presence_penalty", "max_tokens",
+                "max_completion_tokens", "thinking", "stream_options"):
+        data.pop(key, None)
+    # Function results are executed by the authenticated application, never here.
+    if any(t.get("type") != "function" for t in data.get("tools") or []):
+        raise HTTPException(400, "Unsupported tool")
+    return data
+
+
+def chat_request(body):
+    """Convert our nonstreaming classroom and image requests only."""
+    if body.get("stream") or body.get("tools"):
+        raise HTTPException(400, "Use the Responses endpoint for tools and streaming")
+    items = []
+    for message in body.get("messages", []):
+        content = message["content"]
+        if isinstance(content, list):
+            parts = []
+            for part in content:
+                if part["type"] == "image_url":
+                    image = part["image_url"]["url"]
+                    if not image.startswith("data:image/"):
+                        raise HTTPException(400, "Expected inline image")
+                    parts.append({"type": "input_image", "image_url": image})
+                elif part["type"] == "text":
+                    parts.append({"type": "input_text", "text": part["text"]})
+                else:
+                    raise HTTPException(400, "Unsupported content")
+            content = parts
+        items.append({"role": message["role"], "content": content})
+    result = {"model": body.get("model"), "input": items,
+              "reasoning": {"effort": body.get("reasoning_effort", "medium")}}
+    fmt = body.get("response_format") or {}
+    if fmt.get("type") == "json_schema":
+        result["text"] = {"format": {"type": "json_schema", **fmt["json_schema"]}}
+    elif fmt.get("type") == "json_object":
+        result["text"] = {"format": {"type": "json_object"}}
+    return normalize(result)
+
+
+def chat_result(packet):
+    text = "".join(part["text"] for item in packet.get("output", []) if item.get("type") == "message"
+                   for part in item.get("content", []) if part.get("type") == "output_text")
+    if not text or packet.get("status") != "completed":
+        raise HTTPException(502, "Incomplete model response")
+    usage = packet.get("usage") or {}
+    return {"id": packet["id"], "model": packet["model"], "object": "chat.completion",
+            "choices": [{"index": 0, "finish_reason": "stop",
+                         "message": {"role": "assistant", "content": text}}],
+            "usage": {"prompt_tokens": usage.get("input_tokens"),
+                      "completion_tokens": usage.get("output_tokens"), "total_tokens": usage.get("total_tokens"),
+                      "prompt_tokens_details": usage.get("input_tokens_details"),
+                      "completion_tokens_details": usage.get("output_tokens_details")}}
+
+
+@app.get("/v1/models")
+def models():
+    return {"object": "list", "data": [{"id": MODEL, "object": "model", "owned_by": "openai"}]}
+
+
+def search_sources(packet):
+    # Accept only links actually emitted by the hosted search tool, never URLs
+    # parsed out of generated prose. The research reader verifies each document.
+    seen = set()
+    docs = []
+    for item in packet.get("output", []):
+        if item.get("type") == "web_search_call" and item.get("status") == "completed":
+            docs.extend(item.get("action", {}).get("sources") or [])
+    if not docs:
+        return []
+    urls = {d.get("url") for d in docs}
+    citations = [a for m in packet["output"] if m.get("type") == "message"
+                 for p in m.get("content", []) for a in p.get("annotations", [])
+                 if a.get("type") == "url_citation" and a.get("url") in urls]
+    results = []
+    for doc in citations + docs:
+        url = doc.get("url") or ""
+        try:
+            parsed = urlsplit(url)
+            if not parsed.hostname or parsed.username or parsed.scheme not in ("https", "http"):
+                continue
+        except ValueError:
+            continue
+        if url not in seen:
+            seen.add(url)
+            results.append({"url": url, "title": (doc.get("title") or parsed.hostname)[:320]})
+    return results
+
+
+@app.post("/v1/search")
+async def search(request: Request):
+    from fastapi import HTTPException
+    body = await request.json()
+    query = body.get("query") if isinstance(body, dict) else None
+    if not isinstance(query, str) or not query.strip() or len(query) > 3000:
+        raise HTTPException(422, "Invalid query")
+    started = time.monotonic()
+    try:
+        r = await request.app.state.http.post(UPSTREAM, timeout=45, json={
+            "model": MODEL, "store": False, "reasoning": {"effort": "low"},
+            "tools": [{"type": "web_search"}], "tool_choice": "required",
+            "include": ["web_search_call.action.sources"],
+            "instructions": "Search once using the query. Cite up to five original sources. Return only their titles and citations.",
+            "input": query,
+        })
+        packet = r.raise_for_status().json()
+        report(packet, started, "search", "low")
+        return {"sources": search_sources(packet)}
+    except (ValueError, httpx.HTTPError):
+        raise HTTPException(502, "Search unavailable") from None
+
+
+def report(packet, started, route, effort):
+    usage = packet.get("usage") or {}
+    log.info("Terra route=%s model=%s effort=%s status=%s seconds=%.2f input=%s cached=%s output=%s",
+             route, packet.get("model", MODEL), effort, packet.get("status"), time.monotonic() - started, usage.get("input_tokens"),
+             (usage.get("input_tokens_details") or {}).get("cached_tokens"), usage.get("output_tokens"))
+
+
+@app.post("/v1/chat/completions")
+@app.post("/v1/responses")
+async def generate(request: Request):
+    start = time.monotonic()
+    chat = request.url.path.endswith("completions")
+    try:
+        raw = await request.json()
+        data = chat_request(raw) if chat else normalize(raw)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise HTTPException(400, "Invalid model input") from None
+    stream = bool(data.get("stream"))
+    effort = (data.get("reasoning") or {}).get("effort", "default")
+    client = request.app.state.http
+    try:
+        res = await client.send(client.build_request("POST", UPSTREAM, json=data), stream=stream)
+    except httpx.HTTPError:
+        raise HTTPException(502, "Model connection failed") from None
+    if res.is_error:
+        try:
+            error = json.loads(await res.aread()).get("error") or {}
+        except (ValueError, AttributeError):
+            error = {}
+        finally:
+            await res.aclose()
+        # No provider message: some include credentials or material.
+        code = error.get("code")
+        log.warning("Terra error status=%s type=%s param=%s", res.status_code, code, error.get("param"))
+        return JSONResponse({"error": {"message": "Terra request failed", "code": code,
+                                       "param": error.get("param"), "type": error.get("type")}},
+                            status_code=res.status_code)
+    if stream:
+        async def events():
+            try:
+                async for line in res.aiter_lines():
+                    if line.startswith("data: ") and "response.completed" in line:
+                        try:
+                            event = json.loads(line[6:])
+                            if event.get("type") == "response.completed":
+                                report(event["response"], start, "agent", effort)
+                        except (KeyError, ValueError):
+                            pass
+                    yield line + "\n"
+            finally:
+                await res.aclose()
+        return StreamingResponse(events(), media_type="text/event-stream")
+    packet = res.json()
+    report(packet, start, "legacy" if chat else "agent", effort)
+    return chat_result(packet) if chat else packet

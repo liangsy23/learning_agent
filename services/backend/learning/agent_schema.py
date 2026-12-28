@@ -66,7 +66,7 @@ def readable_payload():
 
 ACTIVE_STATES = ("queued", "running", "recovering", "waiting_input", "cancelling")
 TERMINAL_STATES = ("completed", "failed", "cancelled", "interrupted")
-sa.Index("uq_agent_active_conversation", runs.c.conversation_id, unique=True,
+sa.Index("uq_agent_active_conversation", runs.c.conversation_id, runs.c.engine, unique=True,
          postgresql_where=runs.c.state.in_(ACTIVE_STATES))
 sa.Index("ix_agent_runs_claim", runs.c.state, runs.c.lease_until)
 messages = sa.Table(
@@ -103,3 +103,31 @@ commands = sa.Table(
     sa.Column("created", sa.BigInteger, nullable=False),
 )
 tables = (conversations, native_sessions, runs, messages, events, commands)
+
+# 0010 imports the tuple above. Keep later migrations out of its table list.
+workspace_snapshots = sa.Table(
+    "workspace_snapshots", Base.metadata,
+    sa.Column("id", sa.String(36), primary_key=True),
+    sa.Column("owner", sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True),
+    sa.Column("asset_id", sa.ForeignKey("assets.id", ondelete="CASCADE"), nullable=False, index=True),
+    sa.Column("manifest", sa.JSON, nullable=False),
+    sa.Column("created", sa.BigInteger, nullable=False),
+)
+
+# The conversation remains the canonical transcript. Method cards retain
+# pointers to the first and latest statements, or an immutable saved trial.
+method_cards = sa.Table(
+    "workspace_method_cards", Base.metadata,
+    sa.Column("owner", sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    sa.Column("id", sa.String(36), primary_key=True),
+    sa.Column("conversation_id", sa.ForeignKey("agent_conversations.id", ondelete="CASCADE"), nullable=False),
+    sa.Column("method", sa.String(16), nullable=False),
+    sa.Column("state", sa.JSON, nullable=False),
+    sa.Column("first_run", sa.ForeignKey("agent_runs.id", ondelete="CASCADE")),
+    sa.Column("latest_run", sa.ForeignKey("agent_runs.id", ondelete="CASCADE")),
+    sa.Column("status", sa.String(16), nullable=False),
+    sa.Column("resume_at", sa.BigInteger),
+    sa.Column("revision", sa.Integer, nullable=False),
+    sa.Column("updated", sa.BigInteger, nullable=False),
+    sa.Index("ix_workspace_methods_owner_updated", "owner", "updated"),
+)

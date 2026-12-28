@@ -14,6 +14,7 @@ from .agent_native import public_products, verified_grade_event
 from .reply_style import clean_scroll_headline
 from .workspace_schema import study_generations
 from . import practice
+from . import workspace_context
 
 
 def now_ms():
@@ -47,6 +48,8 @@ def run_view(row, db=None):
         if db is None or not active(db, row):
             view.update(answer=CHANGED, waiting=None)
     view["answer"] = clean_scroll_headline(view["answer"])
+    if row.get("payload", {}).get("background_research"):
+        view["background_research"] = True
     return view
 
 
@@ -66,7 +69,10 @@ def conversation_view(db, owner, key, limit=None, before=None, at=None):
         older = len(page) > limit if at is None else bool(db.scalar(select(messages.c.id).where(
             messages.c.conversation_id == row.id, messages.c.ordinal < at).limit(1)))
         items = sorted(page[:limit], key=lambda message: message.ordinal)
-    active = db.execute(select(runs).where(runs.c.conversation_id == row.id, runs.c.state.in_(ACTIVE_STATES))).mappings().first()
+    working = db.execute(select(runs).where(runs.c.conversation_id == row.id,
+        runs.c.state.in_(ACTIVE_STATES))).mappings().all()
+    active = next((r for r in working if not r.payload.get("background_research")), None)
+    research = next((r for r in working if r.payload.get("background_research")), None)
     projected = []
     submissions = {}
     hidden = None
@@ -196,9 +202,11 @@ def conversation_view(db, owner, key, limit=None, before=None, at=None):
             value["data"], value["text"] = message_view(db, owner, message.run_id, value["data"], value["text"])
         projected.append(value)
     from .experiment_api import add_to_messages
+    workspace_context.project(db, owner, projected)
     add_to_messages(db, owner, projected)
     return dict(row) | {"messages": projected,
                         "active_run": run_view(active) if active else None,
+                        "research_run": run_view(research) if research else None,
                         "before": items[0].ordinal if older and items else None}
 
 
@@ -242,8 +250,16 @@ def enqueue(db, owner, conversation, key, text, engine, capability, payload, fin
         if prior.fingerprint != fingerprint:
             raise HTTPException(409, "该提交标识已用于另一条请求")
         return prior, False
-    if db.scalar(select(runs.c.id).where(runs.c.conversation_id == str(conversation), runs.c.state.in_(ACTIVE_STATES))):
-        raise HTTPException(409, "这段对话还有正在处理的事项，请继续或结束后再发送")
+    # The conversation row is locked above. Only explicitly confirmed
+    # background research may overlap a chat on a different native session.
+    for other in db.execute(select(runs.c.engine, runs.c.capability, runs.c.payload).where(
+            runs.c.conversation_id == str(conversation), runs.c.state.in_(ACTIVE_STATES))):
+        parallel = (
+            (other.payload.get("background_research") and engine == "qwenpaw" and capability == "chat")
+            or (payload.get("background_research") and other.engine == "qwenpaw" and other.capability == "chat")
+        )
+        if other.engine == engine or not parallel:
+            raise HTTPException(409, "这段对话还有正在处理的事项，请继续或结束后再发送")
     origin = getattr(binding, engine)
     ref = db.execute(select(native_sessions).where(native_sessions.c.conversation_id == str(conversation),
         native_sessions.c.engine == engine, native_sessions.c.origin == origin)).mappings().first()
@@ -261,7 +277,8 @@ def enqueue(db, owner, conversation, key, text, engine, capability, payload, fin
         cancel_requested=False, lease=None, lease_until=0))
     if payload.get("practice"):
         db.execute(study_generations.insert().values(run_id=str(key), origin=origin))
-    context = {k: payload[k] for k in ("source", "note_id", "knowledge_ids", "knowledge_titles") if payload.get(k)}
+    context = {k: payload[k] for k in ("source", "note_id", "knowledge_ids", "knowledge_titles",
+                                      *workspace_context.TURN_FIELDS) if payload.get(k)}
     user_data = {"context": context} if context else {}
     if payload.get("attachments"):
         user_data["files"] = payload["attachments"]
@@ -483,6 +500,17 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
                 answer = confirmation(row.text, answer, goals.values())
         if receipts:
             data["receipts"] = receipts
+        if row.payload.get("background_research"):
+            data["research_state"] = state
+            if state != "completed" and not answer:
+                answer = "已取消这次研究，之前的报告仍可查看。" if state == "cancelled" else (
+                    error or "这次研究没有完成，可以从原提纲重试。")
+        if (state == "completed" and not row.cancel_requested and not row.payload.get("background_research")
+                and row.payload.get("workspace_ref")
+                and (answer or products or receipts) and row.payload.get("prepared")):
+            if action := workspace_context.action_for(db, row):
+                data["context"] = {k: row.payload[k] for k in ("source", "workspace_ref")}
+                add_event(db, key, "workspace_action", action)
         if answer or products or receipts:
             assistant_id = append_message(db, row.conversation_id, uuid5(NAMESPACE_URL, key + ":assistant"), "assistant", answer,
                            data, run=key)
@@ -497,6 +525,12 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
         clean = {}
         if "guide_pages" in row.payload:
             clean["payload"] = {k: v for k, v in row.payload.items() if k not in ("guide_pages", "guide_preview")}
+        if row.payload.get("workspace_ref") and row.payload.get("source_info"):
+            # The durable reference is live-authorized. Do not keep another
+            # copy of a passage or selected text in the finished run.
+            info = {k: v for k, v in row.payload["source_info"].items()
+                    if k in ("asset_id", "course_id", "page", "pages", "revision", "truncated")}
+            clean["payload"] = {**clean.get("payload", row.payload), "source_info": info}
         db.execute(update(runs).where(runs.c.id == key).values(state=state, answer=answer, error=error,
             waiting=None, updated=now_ms(), lease=None, lease_until=0, **clean))
         db.execute(update(conversations).where(conversations.c.id == row.conversation_id).values(updated=now_ms()))
@@ -505,7 +539,8 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
                        or row.payload.get("material_pending") or row.payload.get("guide_retry_parent")
                        or (row.payload.get("guide_request") and not row.dispatched))
         if state == "completed" and row.native_ref and row.capability != "schedule" and not local_assessment_reply and not local_study:
-            latest = db.scalar(select(messages.c.ordinal).where(messages.c.conversation_id == row.conversation_id).order_by(messages.c.ordinal.desc()).limit(1)) or 0
+            latest = db.scalar(select(messages.c.ordinal).where(messages.c.conversation_id == row.conversation_id,
+                messages.c.run_id == key).order_by(messages.c.ordinal.desc()).limit(1)) or 0
             db.execute(update(native_sessions).where(native_sessions.c.id == row.native_ref).values(synced_order=latest))
         if state == "cancelled":
             db.execute(update(commands).where(commands.c.run_id == key, commands.c.kind == "cancel", commands.c.state == "pending").values(state="accepted"))

@@ -41,6 +41,11 @@ def current(request: Request, db: Db):
     )
     if not user:
         raise HTTPException(401, "请先登录")
+    # A sibling tab may have changed the shared login cookie since the
+    # notebook was opened. Never attribute a stale tab's work to the new owner.
+    scope = request.headers.get("X-Alan-Account-Scope")
+    if scope is not None and scope != digest(str(user.id)):
+        raise HTTPException(403, "已切换账号，请刷新后再继续。")
     return user
 
 

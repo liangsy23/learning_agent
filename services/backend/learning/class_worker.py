@@ -94,13 +94,17 @@ def page_context(pages, chapter, batch):
 
 
 def analyze_batch(client, prompt):
+    route = getattr(client, "alan_terra", None)
+    url, model, token = route or (
+        "https://api.deepseek.com/chat/completions",
+        os.getenv("CLASS_MODEL_NAME", "deepseek-chat"), os.environ["CLASS_MODEL_KEY"])
     for attempt in range(1, 4):
         try:
             r = client.post(
-                "https://api.deepseek.com/chat/completions",
-                headers={"Authorization": "Bearer " + os.environ["CLASS_MODEL_KEY"]},
+                url,
+                headers={"Authorization": "Bearer " + token},
                 json={
-                    "model": os.getenv("CLASS_MODEL_NAME", "deepseek-chat"),
+                    "model": model,
                     "response_format": {"type": "json_object"},
                     "messages": [
                         {
@@ -157,11 +161,12 @@ def literal_candidates(selected, batch):
                 yield dict(segment=i, topic=quote, page=hits[0], quote=quote, page_quote=quote)
 
 
-def analyze(segments, asset, chapter):
+def analyze(segments, asset, chapter, *, route=None):
     pages = material_pages(asset)
     # Context never changes the local transcript indexes returned by the provider.
     evidence = []
-    with httpx.Client(timeout=90) as client:
+    with httpx.Client(timeout=90, trust_env=not route) as client:
+        client.alan_terra = route
         for start in range(0, len(segments), 60):
             batch = segments[start : start + 60]
             context = [dict(segment=i, text=segments[i]["text"][:500],
@@ -266,7 +271,9 @@ def work_once(recording_id=None):
                         (Asset.course_id == lesson.course_id) | Asset.course_id.is_(None),
                         (Asset.lesson_id == lesson.id) | Asset.lesson_id.is_(None))) if lesson.material_id else None
                 )
-                evidence = analyze(row.segments, asset, lesson.chapter)
+                from . import terra
+                route = terra.target(row.owner)
+                evidence = analyze(row.segments, asset, lesson.chapter, **({"route": route} if route else {}))
                 for item in evidence:
                     if asset and item.get("material_id") == asset.id:
                         item.update(course_at_capture=asset.course_id, lesson_at_capture=asset.lesson_id)

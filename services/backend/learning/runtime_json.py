@@ -49,6 +49,9 @@ def generate(url, owner, session, prompt, schema, trigger, *, session_thinking=N
                 }
             ],
         }
+        from .terra import enabled, structured_owner, MODEL
+        if enabled(structured_owner(owner, session)):
+            payload["request_context"]["session_model"] = {"provider_id": "alan-terra", "model": MODEL}
         if session_thinking:
             payload["request_context"]["session_thinking"] = {"level": session_thinking}
         with study_calls.session(url, owner, session) as stopped, client.stream(

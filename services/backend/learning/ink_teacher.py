@@ -180,7 +180,7 @@ def _validated(content, model, view):
 def explain(view, target):
     url, model, token = target
     payload = {"model": model, "messages": _messages(view), "temperature": 0, "max_tokens": 2400}
-    if url.host == "api.deepseek.com":
+    if url.host == "api.deepseek.com" or model == "gpt-6.1-terra":
         payload["response_format"] = {"type": "json_object"}
         if model.startswith("deepseek-flash"):
             payload["thinking"] = {"type": "disabled"}
@@ -191,7 +191,7 @@ def explain(view, target):
             headers={"Authorization": "Bearer " + token},
             json=payload,
             timeout=httpx.Timeout(100, connect=8),
-            trust_env=url.host != "127.0.0.1",
+            trust_env=url.scheme == "https",
             follow_redirects=False,
         )
         response.raise_for_status()

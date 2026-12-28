@@ -127,7 +127,15 @@ def prepare_attachments(run):
             except (ValueError, BadZipFile, KeyError, OSError, HTTPException):
                 row["error"] = "附件暂时无法读取，请检查文件或稍后重试"
     allocate_text(context, material_budget())
-    images = _images(photos, pdfs, 8 * 1024 * 1024)
+    workspace_image = run.get("workspace_image")
+    reserved = (len(workspace_image) * 3 // 4) if workspace_image else 0
+    if reserved > 8 * 1024 * 1024:
+        raise HTTPException(413, "原页图像过大，请缩小选区后重试")
+    images = _images(photos, pdfs, 8 * 1024 * 1024 - reserved)
+    if workspace_image:
+        images.append({"type": "image", "image_url": "data:image/jpeg;base64," + workspace_image,
+                       "filename": f'page-{source["page"]}.jpg', "mime_type": "image/jpeg"})
+        source["image_position"] = len(images)
     for row in context:
         supplied = {i["page"] for i in row.get("images", ()) if "page" in i}
         missing = set(row.get("pages_without_text", ())) - supplied

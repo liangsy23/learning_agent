@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import and_, select
 from sqlalchemy.exc import IntegrityError
 
-from . import ink_practice, ink_review, ink_solve, local_model, study, study_journal, visual_study, workbook, workspace
+from . import ink_practice, ink_review, ink_solve, local_model, study, study_journal, visual_study, workbook, workbook_sync, workspace
 from .reading_state import router as reading_router
 from .reading_state import tools as reminder_tools
 from .catalog import router as catalog_router
@@ -49,7 +49,7 @@ from .learning_tools import router as tools_router
 from .study_decision import router as study_tools_router
 from .learning_tools import runtime_owner
 
-app = FastAPI(title="Learning Backend", version="0.8.0")
+app = FastAPI(title="Learning Backend", version="0.9.0")
 app.include_router(classroom_router)
 app.include_router(lesson_marks_router)
 app.include_router(lesson_routes_router)
@@ -81,6 +81,7 @@ app.include_router(workspace.router)
 app.include_router(visual_study.router)
 app.include_router(ink_review.router)
 app.include_router(workbook.router)
+app.include_router(workbook_sync.router)
 app.include_router(ink_solve.router)
 app.include_router(ink_practice.router)
 app.include_router(study_journal.router)

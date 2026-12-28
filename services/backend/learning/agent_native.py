@@ -298,6 +298,18 @@ class QwenPaw:
                 "qwenpaw_client_message_id": run["id"], "alan_turn_id": run["id"],
                 "alan_conversation_id": run["conversation_id"]}, "content": [{"type": "text", "text": prompt}, *run.get("native_images", [])]}],
                 request_context={"source": "alan-interactive", "alan_run_id": run["id"]})
+            from .terra import enabled, MODEL
+            if enabled(run.get("owner")):
+                model = {"provider_id": "alan-terra", "model": MODEL}
+                level = "high" if run.get("payload", {}).get("reasoning_effort") == "high" else "inherit"
+                preference = {"level": level}
+                existing = await self.resolve_chat()
+                if existing:
+                    route = "/api/chats/" + quote(existing["id"], safe="")
+                    await self.request("PUT", route + "/model", json=model)
+                    await self.request("PUT", route + "/thinking", json=preference)
+                else:
+                    body["request_context"].update(session_model=model, session_thinking=preference)
             if run.get("payload", {}).get("guide_request"):
                 from .study_execution import GUIDE_TOOLS
                 guide = run["payload"]["guide_request"]
@@ -432,6 +444,14 @@ class DeepTutor:
                     # Clear the previous document when the new turn has none.
                     # An imported native table must not silently stay selected.
                     "reading_workspace_id": None}
+                from .terra import enabled, MODEL
+                if enabled(run.get("owner")):
+                    # Select a profile for this native turn only. Never alter
+                    # the default model for a different student's conversation.
+                    selection = {"profile_id": "alan-terra", "model_id": MODEL}
+                    if run["capability"] == "deep_research" or payload.get("reasoning_effort") == "high":
+                        selection["reasoning_effort"] = "high"
+                    command["llm_selection"] = selection
                 for field in ("mastery_answer", "mastery_skip"):
                     if payload.get(field):
                         command[field] = payload[field]
