@@ -1,0 +1,139 @@
+/* Scope layout to the two library pages. The host owns vertical scrolling. */
+.alanShelf{margin:0 auto;max-width:1190px;padding:clamp(22px,4vw,55px) clamp(20px,5.48vw,75px) 44px;container-type:inline-size;color:#18283d;font-family:'Segoe UI','Noto Sans SC','Microsoft YaHei',sans-serif}
+.alanShelf :is(h1,h2,h3){margin:0;line-height:1.35;overflow-wrap:anywhere}
+.alanShelf h1{font-size:31px;font-weight:640;letter-spacing:.7px}
+.alanShelf h2,.alanShelf h3{font-size:22px;font-weight:615}
+.alanShelf .sh-heading{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
+.alanShelf .sh-heading :is(h1,h2,h3){flex:1;min-width:120px}
+.alanShelf .sh-head{min-height:51px;margin-bottom:43px}
+.alanShelf .sh-cta{color:#315fb0;background:#eef4ff;border-radius:13px;min-height:42px;font-size:16px;padding:0 16px;font-weight:530}
+.alanShelf .sh-link{color:#315ea7;font-size:15px;font-weight:505;padding:0 4px}
+.alanShelf .sh-subhead{margin:55px 0 13px}
+.alanShelf .sh-detail{margin:22px 0 5px}
+.alanShelf .sh-detail h3{font-size:19px}
+.alanShelf .sh-empty{color:#728095;font-size:15px;padding:18px 0;margin:0}
+.alanShelf .sh-welcome{min-height:185px;display:grid;place-content:center;text-align:center;justify-items:center;gap:7px;color:#657388;border-radius:18px;background:#f6f9fd;padding:22px}
+.alanShelf .sh-welcome svg{color:#365fbb;width:33px;height:33px}
+.alanShelf .sh-welcome strong{font-size:19px;color:#25416e;font-weight:590}
+:is(.alanShelf,.alanShelfForm) .sh-tone0{--sh-fg:#285ca7;--sh-bg:#e8f0fc}
+:is(.alanShelf,.alanShelfForm) .sh-tone1{--sh-fg:#257267;--sh-bg:#e5f4ef}
+:is(.alanShelf,.alanShelfForm) .sh-tone2{--sh-fg:#895733;--sh-bg:#faf0e5}
+:is(.alanShelf,.alanShelfForm) .sh-tone3{--sh-fg:#615d9d;--sh-bg:#f1effa}
+.alanShelf .sh-tonePlain{--sh-fg:#5e718e;--sh-bg:#eff3f9}
+.alanShelf .sh-covers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}
+.alanShelf .sh-textbook{display:flex;flex-direction:column;align-items:stretch;text-align:left;gap:14px;min-width:0;padding:0;white-space:normal;background:transparent}
+.alanShelf .sh-cover{height:184px;position:relative;overflow:hidden;display:block;background:var(--sh-bg);color:var(--sh-fg);border-radius:15px}
+.alanShelf .sh-cover:before{content:'';position:absolute;left:8px;width:1px;height:100%;background:#21305312}
+.alanShelf .sh-cover strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-size:21px;font-weight:625;margin:21px 16px 0 25px;line-height:1.35}
+.alanShelf .sh-cover svg{position:absolute;left:0;bottom:0;width:100%;height:auto;max-height:56%;object-fit:cover}
+.alanShelf .sh-count{font-size:14px;letter-spacing:.1px;color:#657388;font-weight:435;padding-left:2px}
+.alanShelf .sh-textbook:is(:focus-visible,[aria-pressed=true]) .sh-cover{outline:2px solid var(--sh-fg);outline-offset:3px}
+.alanShelf .sh-file,.alanShelf .sh-task{display:flex;width:100%;align-items:center;justify-content:flex-start;gap:18px;min-height:90px;border-bottom:1px solid #e9ecf2;text-align:left;padding:0;border-radius:0}
+.alanShelf .sh-file:last-child,.alanShelf .sh-task:last-child{border-bottom:0}
+.alanShelf .sh-file>.ico,.alanShelf .sh-arrow>.ico{color:#8993a3;width:18px;height:18px}
+.alanShelf .sh-docicon,.alanShelf .sh-token{display:grid;flex:none;place-items:center}
+.alanShelf .sh-docicon{width:46px;height:49px;color:#5d76a4;background:#f1f5fb;border-radius:11px}
+.alanShelf .sh-docicon svg,.alanShelf .sh-token svg{width:24px;height:24px}
+.alanShelf .sh-stack{flex:1;min-width:0;display:flex;flex-direction:column;text-align:left;gap:5px}
+.alanShelf .sh-stack :is(b,small){display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.alanShelf .sh-stack b{font-size:18px;font-weight:550}
+.alanShelf .sh-stack small{font-size:15px;font-weight:415;color:#758297}
+.alanShelf .sh-date{color:#808b9f;font-size:15px;font-weight:430;white-space:nowrap}
+.alanShelf .sh-filters,.alanShelf .sh-tabs,.alanShelf .sh-sort{display:flex;align-items:center}
+.alanShelf .sh-filters{justify-content:space-between;border-bottom:1px solid #dfe5ee;gap:5px 14px;flex-wrap:wrap}
+.alanShelf .sh-tabs{gap:37px}
+.alanShelf .sh-tabs button{padding:0 3px 13px;min-width:auto;min-height:44px;font-size:17px;font-weight:460;color:#687482;border-radius:0;border-bottom:3px solid transparent;background:transparent}
+.alanShelf .sh-tabs button[aria-pressed=true]{font-weight:570;color:#285bc8;border-color:#3262ca}
+.alanShelf .sh-sort{position:relative;color:#64748a;padding-bottom:12px}
+.alanShelf .sh-sort select{appearance:none;background:none;border:0;border-radius:8px;padding:5px 23px 5px 5px;cursor:pointer;width:auto;font-size:15px;min-height:35px}
+.alanShelf .sh-sort svg{pointer-events:none;position:absolute;right:0;width:16px;height:16px}
+.alanShelf .sh-rows{margin-top:4px}
+.alanShelf .sh-task{min-height:112px;gap:20px}
+.alanShelf .sh-open,.alanShelf .sh-arrow{align-self:stretch;padding:8px 0;justify-content:flex-start;gap:23px}
+.alanShelf .sh-open{flex:1;min-width:0}
+.alanShelf .sh-arrow{gap:clamp(15px,4vw,56px)}
+.alanShelf .sh-token{font:400 31px Georgia,'Noto Serif SC',serif;border-radius:14px;width:55px;height:55px;background:var(--sh-bg);color:var(--sh-fg)}
+.alanShelf .sh-task .sh-stack{gap:7px}
+.alanShelf .sh-task b{font-size:19px}
+.alanShelf .sh-state{width:146px;justify-content:flex-start;gap:8px;min-height:44px;font-size:15px;color:#627084;font-weight:450}
+.alanShelf .sh-state i{background:#8f9cab;width:7px;height:7px;border-radius:50%}
+.alanShelf .sh-state svg{width:15px;height:15px;opacity:.75}
+.alanShelf .sh-state[data-state=进行中]{color:#345aa3}
+.alanShelf .sh-state[data-state=进行中] i{background:#4777cc}
+.alanShelf .sh-state[data-state=待订正]{color:#aa642f}
+.alanShelf .sh-state[data-state=待订正] i{background:#d4934f}
+.alanShelf .sh-state[data-state=已订正]{color:#1f7b67}
+.alanShelf .sh-state[data-state=已订正] i{background:#33917c}
+.alanShelf .sh-hint{border-top:1px solid #edf1f5;display:flex;justify-content:flex-end;padding-top:14px}
+.alanShelf .sh-hint button{font-size:16px;gap:8px}
+.alanShelfForm label,.alanShelfForm>span{display:block;padding:12px 0 6px;font-weight:550}
+.alanShelfForm .sh-finish{display:flex;align-items:center;padding-top:18px}
+.alanShelfForm .sh-swatches{display:flex;gap:12px;padding:4px 3px}
+.alanShelfForm .sh-swatches button{background:var(--sh-bg);color:var(--sh-fg);font:25px Georgia,serif;min-height:46px;width:52px}
+.alanShelfForm .sh-swatches button[aria-pressed=true]{outline:2px solid var(--sh-fg);outline-offset:2px}
+.alanShelfForm select{white-space:nowrap;text-overflow:ellipsis}
+@media(hover:hover){
+ .alanShelf .sh-textbook:hover .sh-cover{outline:2px solid var(--sh-fg);outline-offset:3px}
+ .alanShelf :is(.sh-open,.sh-file,.sh-arrow):hover{background:#f6f8fc}
+ .alanShelf .sh-tabs button:hover{color:#2259ba}
+}
+@container(max-width:850px){
+ .alanShelf .sh-head{margin-bottom:27px}
+ .alanShelf .sh-covers{gap:18px}
+ .alanShelf .sh-cover{height:150px}
+ .alanShelf .sh-cover strong{font-size:18px;margin:17px 11px 0 18px}
+ .alanShelf .sh-count{font-size:13px}
+ .alanShelf .sh-subhead{margin-top:34px}
+ .alanShelf .sh-tabs{gap:22px}
+ .alanShelf .sh-task{gap:13px;min-height:92px}
+ .alanShelf .sh-open{gap:16px}
+ .alanShelf .sh-state{width:107px}
+ .alanShelf .sh-arrow{gap:15px}
+ .alanShelf .sh-task b{font-size:17px}
+}
+@container(max-width:675px){
+ .alanShelf .sh-covers{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+ .alanShelf .sh-token{width:44px;height:44px;font-size:26px}
+ .alanShelf h1{font-size:26px}
+ .alanShelf .sh-tabs{gap:14px}
+ .alanShelf .sh-tabs button{font-size:15px}
+ .alanShelf .sh-date{display:none}
+ .alanShelf .sh-task,.alanShelf .sh-file{gap:10px;min-height:85px}
+ .alanShelf .sh-open{gap:12px}
+ .alanShelf .sh-stack small{font-size:14px}
+ .alanShelf .sh-arrow{min-width:22px}
+ .alanShelf .sh-heading{gap:7px}
+ .alanShelf .sh-detail{margin-top:19px}
+ .alanShelf .sh-link{font-size:14px}
+}
+@container(max-width:510px){
+ .alanShelf .sh-head{margin-bottom:20px}
+ .alanShelf h1{font-size:23px}
+ .alanShelf .sh-cta{min-height:40px;font-size:14px;padding:0 10px}
+ .alanShelf .sh-covers{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .alanShelf .sh-cover{height:133px}
+ .alanShelf .sh-cover strong{font-size:17px}
+ .alanShelf .sh-textbook{gap:9px}
+ .alanShelf .sh-count{font-size:12px}
+ .alanShelf .sh-tabs{width:100%;justify-content:space-between;gap:3px}
+ .alanShelf .sh-tabs button{font-size:14px;padding:0 0 7px}
+ .alanShelf .sh-filters{justify-content:flex-end}
+ .alanShelf .sh-sort{order:-1;padding-bottom:0}
+ .alanShelf .sh-sort select{font-size:13px}
+ .alanShelf .sh-task{gap:2px}
+ .alanShelf .sh-task .sh-arrow{display:none}
+ .alanShelf .sh-open{gap:9px}
+ .alanShelf .sh-stack b{font-size:16px}
+ .alanShelf .sh-stack small{font-size:13px}
+ .alanShelf .sh-state{padding:0 2px 0 6px;gap:4px;font-size:14px;width:auto}
+ .alanShelf .sh-state i{width:6px;height:6px}
+ .alanShelf .sh-subhead h2{flex-basis:100%;font-size:20px}
+ .alanShelf .sh-detail h3{font-size:17px;min-width:80px}
+ .alanShelf .sh-docicon{width:40px;height:43px}
+}
+@container(max-width:310px){
+ .alanShelf .sh-token{display:none}
+ .alanShelf .sh-tabs button{font-size:13px}
+ .alanShelf .sh-cover strong{font-size:15px}
+ .alanShelf .sh-count{white-space:normal}
+}

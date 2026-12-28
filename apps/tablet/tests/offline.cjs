@@ -1,0 +1,206 @@
+'use strict';
+// Run: node apps/tablet/tests/offline.cjs
+// Uses apps/web's Playwright and an installed Chromium-family browser.
+// ALAN_BROWSER_PATH may override Edge discovery. No emulator or API key required.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {chromium} = require('../../web/node_modules/playwright');
+
+const assets = path.resolve(__dirname, '../src/main/assets');
+const origin = 'https://appassets.androidplatform.net';
+const types = {'.js':'application/javascript','.css':'text/css','.html':'text/html; charset=utf-8','.woff2':'font/woff2'};
+const csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'";
+
+async function createPage(browser, failures) {
+  const context = await browser.newContext({
+    viewport: {width:1368, height:912}, deviceScaleFactor:1, hasTouch:true,
+    isMobile:true, serviceWorkers:'block', offline:true
+  });
+  await context.route('**/*', route => {
+    const url = new URL(route.request().url());
+    // Seed a version-one database on the same origin before loading any app code.
+    if (url.href === origin + '/seed') return route.fulfill({contentType:'text/html',body:'<!doctype html>'});
+    const file = path.resolve(assets, '.' + url.pathname.slice('/assets'.length));
+    const contentType = types[path.extname(file)];
+    if (url.origin !== origin || !url.pathname.startsWith('/assets/') ||
+        !file.startsWith(assets + path.sep) || !contentType || !fs.existsSync(file)) {
+      failures.push('Blocked unexpected request: ' + url.origin + url.pathname);
+      return route.abort();
+    }
+    return route.fulfill({path:file, contentType, headers:{'Content-Security-Policy':csp}});
+  });
+  await context.exposeFunction('unexpectedNative', method => failures.push('Unexpected Android request: ' + method));
+  await context.addInitScript(() => {
+    window.AlanNative = {call(raw) {
+      const {id,method} = JSON.parse(raw);
+      const ok = method === 'config';
+      if (!ok) window.unexpectedNative(method);
+      queueMicrotask(() => window.alanResult(id,ok,ok ? {connected:false,enabled:false} : '离线测试'));
+    }};
+  });
+  const p = await context.newPage();
+  p.setDefaultTimeout(8000);
+  p.on('pageerror', e => failures.push(e.message));
+  return p;
+}
+
+async function seed(p) {
+  await p.goto(origin + '/seed');
+  return p.evaluate(async () => {
+    const stamp = Date.now() - 10000;
+    const data = {
+      books:{id:'old',name:'高数练习',at:0,pageIds:['p1'],docs:[],active:'sample',locations:{},updated:stamp,split:45},
+      prefs:{id:'current',key:'old',stylus:false,width:3.6,color:'#245bd5'},
+      notes:{id:'p1',paper:'grid',strokes:[
+        {id:'before',mark:false,color:'#182c4a',width:3.6,points:[[110,100],[135,120],[155,90]]}
+      ]},
+      chats:{id:'old-chat',book:'old',pageId:'p1',number:1,stamp,draft:'',images:[],
+        turns:[{me:true,text:'分部积分公式是什么？'},{me:false,text:'先选择需要求导的部分。'}]}
+    };
+    await new Promise((resolve,reject) => {
+      const req = indexedDB.open('alan-exercise',1);
+      req.onupgradeneeded = () => {
+        for (const [store,row] of Object.entries(data)) req.result.createObjectStore(store,{keyPath:'id'}).put(row);
+      };
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {req.result.close();resolve()};
+    });
+    return data;
+  });
+}
+
+async function ready(p, view) {
+  await p.locator('.hubView[data-view="' + view + '"]:not([aria-busy])').waitFor();
+  assert.equal(await p.locator('.hubError').count(),0);
+}
+async function nav(p, view) {
+  await p.click('#hubSide [data-hub="' + view + '"]');
+  await ready(p,view);
+}
+async function submit(p) {
+  await p.click('#submit');
+  await p.locator('#modal').waitFor({state:'hidden'});
+}
+async function write(p) {
+  await nav(p,'tasks');
+  await p.click('[data-book=old] .sh-open');
+  await p.waitForFunction(() => AlanHub.is('write') && !busy && !openBusy);
+  await p.locator('#tools').waitFor();
+}
+async function draw(p,x,y) {
+  const b = await p.locator('#page').boundingBox();
+  const px = b.x + b.width*x, py = b.y + b.width*y;
+  await p.mouse.move(px,py);
+  await p.mouse.down();
+  await p.mouse.move(px+23,py+21,{steps:6});
+  await p.mouse.move(px+67,py-16,{steps:7});
+  await p.mouse.up();
+}
+const ink = p => p.evaluate(() => page().strokes);
+async function writer(p, old) {
+  await write(p);
+  const grip = await p.locator('#penGrip').boundingBox();
+  await p.mouse.move(grip.x+10,grip.y+16);
+  await p.mouse.down();
+  await p.mouse.move(40,190,{steps:10});
+  await p.mouse.up();
+  assert.ok((await p.locator('#tools').boundingBox()).x < 60,'pen tray did not move');
+  await p.click('#layout');
+  await p.locator('#content .grid button',{hasText:'点阵'}).click();
+  assert.equal(await p.evaluate(() => page().paper),'dots');
+  assert.deepEqual(await ink(p),old.notes.strokes);
+  await p.click('#width');
+  await p.click('.weightOpt[data-w="5"]');
+  await p.click('#colors .swatch[data-color="#10806c"]');
+  const modes = ['pen','pencil','highlighter','red'];
+  for (const [i,mode] of modes.entries()) {
+    await p.click('[data-tool="'+mode+'"]');
+    await draw(p,.34,.23+.08*i);
+    const strokes = await ink(p);
+    assert.equal(strokes.length,i+2,mode);
+    assert.ok(strokes.at(-1).points.length>2);
+    assert.equal(strokes.at(-1).mark,i>=2);
+  }
+  const saved = await ink(p);
+  assert.equal(saved[1].width,5);
+  assert.equal(saved[1].color,'#10806c');
+  assert.ok(saved[2].width<saved[1].width);
+  assert.match(saved[3].color,/^#[\da-f]{8}$/i);
+  await p.click('#undo');
+  assert.deepEqual(await ink(p),saved.slice(0,-1));
+  await p.click('#redo');
+  assert.deepEqual(await ink(p),saved);
+  await p.click('[data-tool=erase]');
+  await draw(p,.34,.23);
+  assert.deepEqual(await ink(p),saved.filter((_,i)=>i!==1));
+  await p.click('#undo');
+  assert.deepEqual(await ink(p),saved);
+  await p.click('#paperPane .widePane');
+  assert.equal(await p.isVisible('#left'),false);
+  await p.click('#paperPane .widePane');
+  assert.equal(await p.isVisible('#left'),true);
+  await p.waitForFunction(() => document.querySelector('#save span').textContent==='已保存');
+  await p.reload();
+  await ready(p,'chat');
+  await write(p);
+  assert.deepEqual(await ink(p),saved);
+  assert.deepEqual(await p.evaluate(() => [page().paper,width,color]),['dots',5,'#10806c']);
+  assert.ok((await p.locator('#tools').boundingBox()).x < 60,'tray location lost after reload');
+  await p.click('#books');
+  await ready(p,'tasks');
+  return saved;
+}
+
+async function shelves(p,saved) {
+  await nav(p,'courses');
+  await p.locator('[data-sh=create]').first().click();
+  await p.fill('#shCourseName','高等数学');
+  await submit(p);
+  await p.locator('.sh-textbook strong',{hasText:'高等数学'}).waitFor();
+  const course = await p.evaluate(()=>AlanHub.courses[0].id);
+  await nav(p,'tasks');
+  await p.click('[data-book=old] .sh-state');
+  await p.selectOption('#shSubject',course);
+  await p.check('#shDone');
+  await submit(p);
+  await p.locator('[data-book=old] [data-state="已完成"]').waitFor();
+  assert.deepEqual(await ink(p),saved);
+  await nav(p,'growth');
+  await p.locator('.growthPanel .growthHero').waitFor();
+  assert.match(await p.locator('.growthPanel').innerText(),/分部积分公式/);
+  await p.reload();
+  await ready(p,'chat');
+  assert.deepEqual(await p.evaluate(()=>[book.courseId,book.done,AlanHub.courses[0].name]),[course,true,'高等数学']);
+  assert.deepEqual(await ink(p),saved);
+}
+
+async function main() {
+  const edge = ['ProgramFiles(x86)','ProgramFiles','LOCALAPPDATA'].map(key=>process.env[key])
+    .filter(Boolean).map(root=>path.join(root,'Microsoft','Edge','Application','msedge.exe'));
+  const executablePath = process.env.ALAN_BROWSER_PATH || edge.find(f=>fs.existsSync(f));
+  const browser = await chromium.launch({headless:true,executablePath});
+  try {
+    const failures = [];
+    const p = await createPage(browser,failures);
+    const old = await seed(p);
+    await p.goto(origin + '/assets/index.html');
+    await ready(p,'chat');
+    assert.deepEqual(await p.evaluate(()=>[db.version,book.id,page().id,page().paper,color]),[2,'old','p1','grid','#245bd5']);
+    assert.deepEqual(await ink(p),old.notes.strokes);
+    assert.deepEqual(await p.evaluate(()=>cache.read('chats','old-chat')),old.chats);
+    console.log('PASS v1 IndexedDB upgrade retains workbook, ink, preferences and chat');
+    const saved = await writer(p,old);
+    console.log('PASS drawing tools, undo/redo, eraser, paper, focus, tray and persisted ink');
+    await shelves(p,saved);
+    console.log('PASS course form, assignment status, growth and reload');
+    const chatPage = await createPage(browser,failures);
+    await chatPage.goto(origin + '/assets/index.html');
+    await require('./single-chat.cjs')(chatPage);
+    assert.deepEqual(failures,[]);
+    console.log('PASS no external requests, unexpected native calls or page errors');
+  } finally {
+    await browser.close();
+  }
+}
+main().catch(e=>{console.error(e);process.exitCode=1});

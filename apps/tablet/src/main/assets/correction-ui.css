@@ -1,0 +1,67 @@
+.correction-layer{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none;overflow:hidden}
+#explain{position:fixed;z-index:32;display:flex;flex-direction:column;border-radius:18px;background:#fff;border:1px solid #bdcfe9;box-shadow:0 10px 34px #19366829,0 2px 5px #1029530e;overflow:hidden;color:#192f50;font-size:16px;line-height:1.55}
+#exHandle,#exOptions,#exInput,.exRow{display:flex;align-items:center}
+#exHandle{background:linear-gradient(110deg,#eff5ff,#f9fbff);padding:4px 6px 4px 13px;gap:3px;flex:none;border-bottom:1px solid #e0e9f8;touch-action:none;cursor:move}
+#exHandle strong{font-size:15px;white-space:nowrap;margin-left:5px}
+#exNumber{display:grid;place-items:center;min-width:24px;height:24px;background:#d92c47;color:white;border-radius:50%;font:600 14px/1 system-ui}
+#exHandle>svg{color:#96aaca;flex:1;min-width:10px}
+#exHandle button{min-width:34px;min-height:36px;padding:0;color:#36547d}
+#exHandle button:active,#exOptions button:active{background:#dae8ff}
+#exBody{flex:1;min-height:0;padding:13px 16px 9px;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;outline:none}
+#exBody .katex{font-size:1.08em}
+#exBody .katex-display{margin:.3em 0;text-align:left;overflow-x:auto;padding:4px 0}
+#exBody .katex-display>.katex{text-align:left}
+#exLinked{font-size:13px;color:#906121;margin-bottom:7px}
+#exBody #correctionReason,#exBody #correctionSolution{white-space:pre-wrap;overflow-x:auto}
+.exPair{border-radius:10px;overflow:hidden}
+.exRow{gap:10px;padding:7px 10px;background:#edf8f5;color:#08664d;min-height:42px}
+.exRow b,.exLabel{font-size:14px;flex:none}
+.exRow>div{min-width:0;flex:1;overflow:auto;white-space:pre-wrap}
+.exRow button{color:#2f7167;gap:1px;font-size:13px;min-width:46px;min-height:28px;padding:0 3px}
+.exRow button svg{width:14px}
+#exSource{background:#fff1f2;color:#ab2738}
+.exLabel{color:#4a6284;font-weight:650;margin:9px 0 2px}
+#exTurns:not(:empty){border-top:1px solid var(--line);margin-top:12px;padding-top:3px}
+#exTurns .msg{font-size:15px;line-height:1.6;margin:8px 0 0}
+#exBottom{border-top:1px solid #edf1f6;padding:5px 18px 13px 12px;flex:none}
+#exOptions{gap:5px;margin-bottom:4px;min-height:30px}
+#exOptions button{min-height:30px;font-size:13px;border-radius:8px;background:#f0f5ff;color:#2e5697;padding:0 9px;min-width:28px}
+#exOptions #correctionRemove{background:transparent;color:#7789a5;padding:0 5px}
+#correctionRemove svg{width:16px}
+#exOptions #correctionRemove.confirm{color:#b62839;background:#ffedef}
+#exInput{border:1px solid #cedbed;background:#f8faff;padding:4px 5px 4px 9px;border-radius:13px;gap:5px}
+#exInput:focus-within{border-color:#3e6fe0;box-shadow:0 0 0 2px #2458ce12}
+#exQuestion{display:block;flex:1;border:none;line-height:22px;max-height:76px;min-height:32px;outline:none;background:none;border-radius:0;padding:5px 2px;box-shadow:none;overflow-y:auto}
+#exSend{gap:3px;min-width:68px;font-size:14px;padding:0 10px;min-height:35px;border-radius:10px}
+#exResize{position:absolute;right:0;bottom:0;display:flex;width:24px;height:24px;align-items:end;justify-content:end;touch-action:none;cursor:nwse-resize;color:#8299bc}
+#explain.mini{border-radius:23px}
+#explain.mini :is(#exBody,#exBottom,#exResize,#correctionPrev,#correctionNext){display:none}
+#explain.compact #exOptions{display:none}
+#explain.compact #exBottom{padding-top:4px;padding-bottom:9px}
+#explain.compact #exBody{padding:8px 12px}
+#explain.compact #exQuestion{max-height:45px}
+@media(max-width:410px){#exHandle button{min-width:29px}#exOptions button{padding:0 6px}#exBody{padding:10px 13px}}
+/* Keep the review action visible with a reduced keyboard viewport. */
+#exOptions #exRecheck{background:#e2f4ee;color:#086044;flex:none;gap:5px;min-height:34px;font-weight:650;padding:0 10px}
+#exOptions #exRecheck svg{height:17px;width:17px}
+#exOptions #exRecheck:active{background:#bfebd9}
+#exOptions{overflow-x:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#exOptions button{flex:none}
+#explain.compact #exOptions{display:flex;min-height:26px}
+#explain.compact #exOptions button{min-height:26px}
+#explain.compact #exBottom{padding-top:2px;padding-bottom:5px}
+#exTurns .msg.recheckResult{--tone:#846022;--wash:#fff6e5;background:var(--wash);padding:10px 13px;border-radius:12px;line-height:1.5}
+#exTurns .recheckResult[data-status=correct]{--tone:#06654b;--wash:#eaf8f2}
+#exTurns .recheckResult[data-status=incorrect]{--tone:#ad3544;--wash:#fff1ef}
+#exTurns .recheckResult.stale{--tone:#526781;--wash:#f0f3f8}
+.recheckResult strong{color:var(--tone);font-size:16px}
+.recheckResult .observed{margin:5px 0;color:#253c5b}
+.recheckResult .oldCheck{margin-left:10px;color:#735523;font-size:13px}
+#exTurns .msg.reviewPrompt{font-size:13px;text-align:right;background:none;color:#516482;padding:0 2px}
+#explain.narrow:not(.compact) #exOptions{flex-wrap:wrap}
+#explain.narrow #exOptions #exSteps,#explain.narrow #exOptions #exCheck{padding:0 5px;font-size:12px}
+#explain.narrow:not(.compact) #exOptions #exRecheck{order:-1;flex:0 0 100%}
+#explain.narrow #exOptions #exTop{padding:0 4px}
+#explain.narrow #exOptions{gap:3px}
+#explain.narrow #exRecheck{padding:0 6px}
+#explain.narrow #exBottom{padding-left:8px;padding-right:10px}

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>阿蓝作业本 · 手写提交版</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<link rel="stylesheet" href="math/katex.min.css">
+<link rel="stylesheet" href="desk.css">
+<link rel="stylesheet" href="correction-ui.css">
+<script defer src="icons.js"></script>
+<script defer src="math/katex.min.js"></script>
+<script defer src="slides.js"></script>
+<script defer src="check.js"></script>
+<script defer src="sample.js"></script>
+<script defer src="desk.js"></script>
+<script defer src="ink.js"></script>
+<script defer src="tutor.js"></script>
+<script defer src="correction-ui.js"></script>
+<script defer src="grading.js"></script>
+<script defer src="recheck.js"></script>
+<script defer src="explain.js"></script>
+<link rel="stylesheet" href="writer.css">
+<link rel="stylesheet" href="hub.css">
+<link rel="stylesheet" href="shelves.css">
+<link rel="stylesheet" href="single-chat.css">
+<script defer src="writer.js"></script>
+<script defer src="shelves.js"></script>
+<script defer src="single-chat.js"></script>
+<script defer src="growth.js"></script>
+<script defer src="hub.js"></script>
+</head>
+<body class="hub-open">
+<div id="boot" role="status"><strong>正在打开阿蓝作业本</strong><p>如果一直停在这里，请更新 Android 系统 WebView 或 Chrome，重新打开应用。请勿清除应用数据。</p></div>
+<header id="top">
+ <button id="books" title="返回作业列表" aria-label="返回作业列表"><i data-i="ChevronLeft"></i><span class="logo"><svg class="brandmark" width="29" height="29" viewBox="0 0 40 40" fill="none" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#3265d7"/><path d="M7.5 10.9c4.2-.8 8.1.1 11.4 2.8v17a16 16 0 0 0-11.4-3.1z" fill="white"/><path d="M21 13.7c2.5-2.2 6.3-3.4 10.9-2.8v16.7A15 15 0 0 0 21 30.7z" fill="#bddeff"/><path d="m23 24 9-16" stroke="#3265d7" stroke-width="6.8" stroke-linecap="round"/><path d="m23.4 23.6 8.9-15.5" stroke="#fff" stroke-width="3.05" stroke-linecap="round"/></svg></span></button>
+ <button id="title" title="重命名作业"><b id="bookName"></b><i data-i="ChevronDown"></i></button>
+ <span id="save" role="status"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 16a5 5 0 0 0-1.5-8A7 7 0 0 0 5 9a5 5 0 0 0-.5 9M8.5 16l3 3 6-6"/></svg><span>已保存</span></span>
+ <div id="undoPair"><button id="undo"  title="撤销" aria-label="撤销"><i data-i="Undo2"></i></button><button id="redo"  title="重做" aria-label="重做"><i data-i="Redo2"></i></button></div>
+ <div class="space"></div>
+ <button id="select" data-tool="select" title="圈选提问" aria-label="圈选提问"><i data-i="Lasso"></i><span>圈选提问</span></button>
+ <button id="history"  title="问阿蓝" aria-label="问阿蓝"><i data-i="MessageSquareText"></i><span>问阿蓝</span></button>
+ <button id="review"  title="批改" aria-label="批改"><i data-i="ClipboardCheck"></i><span>批改</span></button>
+ <span class="divider"></span>
+ <button id="export" title="导出 PDF"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10H5.5Q3.5 10 3.5 12v7q0 2 2 2h13q2 0 2-2v-7q0-2-2-2H17M12 15V2m-4.7 5L12 2l4.7 5"/></svg><span>导出 PDF</span></button>
+ <button id="settings"  title="设置与使用说明" aria-label="设置与使用说明"><i data-i="Ellipsis"></i></button>
+</header>
+<div id="tools" role="group" aria-label="悬浮笔盒">
+ <button id="penGrip"  title="拖动笔盒，双击复位" aria-label="拖动笔盒，双击复位"><i data-i="GripVertical"></i></button>
+ <div class="penRow">
+  <button data-tool="pen" class="nib" title="钢笔" aria-label="钢笔"><svg viewBox="0 0 38 50" fill="none" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path fill="#202c3b" d="M10 55V32h18v23"/><path fill="#4976de" d="M10 35h18v5H10z"/><path fill="#f8faff" stroke="#212f42" stroke-width="1.7" d="m11 31 1-7-1-5L19 3l8 16-1 5 1 7Z"/><path fill="none" stroke="#242e3e" stroke-width="1.65" d="M19 4v14M11.5 25h15"/><circle cx="19" cy="18.5" r="2.2" fill="#292f3d"/><path d="M13 22h12l-1 3H14z" fill="#95b4f5"/></svg></button>
+  <button data-tool="pencil" class="nib" title="铅笔" aria-label="铅笔"><svg viewBox="0 0 38 50" fill="none" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 57V22l7-18 7 18v35Z" fill="#e5b987" stroke="#604d38" stroke-width="1.4"/><path d="m16 13 3-9 3 9z" fill="#414449"/><path fill="#edaa48" d="M13 54V23l3-2 3 2 3-2 3 2v31"/><path d="M15 53V23h3v30" fill="#ffdb80"/><path d="M23 53V23" stroke="#b27c31" stroke-width="1.7"/></svg></button>
+  <button data-tool="highlighter" class="nib" title="荧光批注" aria-label="荧光批注"><svg viewBox="0 0 38 50" fill="none" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M13 21V10l12-5v16Z" fill="#f5c648" stroke="#b08b23" stroke-width="1.5"/><path d="m12 18 14 0 3 13v24H9V31z" fill="#fff" stroke="#596372" stroke-width="1.6"/><path d="M9.7 31h18.6v23H9.7Z" fill="#ffe27d"/><path stroke="#b0932e" stroke-width="1" d="M10 33h18"/><path d="M13 49V35" stroke="#fff6bc" stroke-width="2"/></svg></button>
+  <button data-tool="erase" class="nib" title="橡皮" aria-label="橡皮"><svg viewBox="0 0 38 50" fill="none" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><g transform="rotate(29 19 25)"><rect x="9" y="8" width="20" height="34" rx="5" fill="#f7afaa" stroke="#5a606c" stroke-width="1.6"/><path d="M9 24h20v13a5 5 0 0 1-5 5H14a5 5 0 0 1-5-5z" fill="#f1f3f5" stroke="#576172" stroke-width="1.65"/><path d="M13 12v9" stroke="#fdd1cb" stroke-width="2"/></g></svg></button>
+  <button data-tool="red" title="红笔批注" aria-label="红笔批注"><i data-i="FilePenLine"></i></button>
+  <button id="box" data-tool="box" title="框选提问" aria-label="框选提问"><i data-i="Scan"></i></button>
+  <button data-tool="pan" title="移动纸面" aria-label="移动纸面"><i data-i="Hand"></i></button>
+ </div>
+ <span class="divider"></span>
+ <div class="penInks"><div id="colors"></div><button id="moreInks"  title="更多颜色" aria-label="更多颜色"><i data-i="Plus"></i></button></div>
+ <span class="divider"></span>
+ <div class="penWeights">
+  <button title="细笔" aria-label="细笔" data-stroke="1.8"><i></i></button>
+  <button id="width" title="笔画粗细" aria-label="笔画粗细"><span id="weight"></span></button>
+  <button title="粗笔" aria-label="粗笔" data-stroke="7"><i></i></button>
+ </div>
+</div>
+<main id="split">
+ <section id="sourcePane">
+  <div class="bar"><button id="sourceTitle" title="切换题目资料"><i data-i="BookOpenText"></i><b id="sourceName">题目资料</b><i data-i="ChevronDown"></i></button>
+   <div class="space"></div><button id="import"><i data-i="FolderOpen"></i><span>打开资料</span></button></div>
+  <div id="left" class="viewport"><div class="sheet"><canvas id="reference"></canvas><canvas class="overlay"></canvas></div></div>
+  <div id="leftPager" class="pager"></div>
+  <div id="reading" hidden><i data-i="LoaderCircle"></i>正在打开资料</div>
+  <button id="warning" title="查看显示限制" hidden><i data-i="Info"></i>简化预览</button>
+ </section>
+ <div id="rail"><span></span></div>
+ <section id="paperPane">
+  <div class="bar">
+   <button id="layout"><i data-i="NotebookPen"></i><b>答题纸</b><i data-i="ChevronDown"></i></button>
+   <span id="layer"></span><div class="space"></div>
+   <button id="eye" title="隐藏批注" hidden><i data-i="Eye"></i><span>批注</span></button>
+   <button id="add" title="加页"><i data-i="Plus"></i><span>加页</span></button>
+   <button id="pages" title="管理答题页"><i data-i="LayoutGrid"></i></button>
+  </div>
+  <div id="right" class="viewport"><div class="sheet"><canvas id="page"></canvas><canvas class="overlay"></canvas></div></div>
+  <div id="rightPager" class="pager"></div>
+ </section>
+</main>
+<div id="guide" hidden><span></span><button title="取消"><i data-i="X"></i></button></div>
+<div id="modal" hidden><article><div class="dialogTop"><h2></h2><button title="关闭" id="close"><i data-i="X"></i></button></div><div id="content"></div></article></div>
+<aside id="tutor" hidden>
+ <div id="handle"><span class="bot"><i data-i="Sparkles"></i></span><strong id="tutorTitle">问阿蓝</strong><i data-i="GripHorizontal"></i><button id="min" title="收起"><i data-i="Minus"></i></button><button id="bye" title="关闭提问"><i data-i="X"></i></button></div>
+ <div id="query">
+  <div id="previews"></div>
+  <div id="actions"></div>
+  <div id="talk"></div>
+  <div id="compose">
+   <textarea id="prompt" rows="2" placeholder="输入问题，或选上方的快捷提问"></textarea>
+   <div class="row"><button id="aiInfo"></button><span class="space"></span><button id="ask" class="primary"><i data-i="ArrowUp"></i>发送</button></div>
+  </div>
+ </div>
+ <span id="resize"><i data-i="GripVertical"></i></span>
+</aside>
+<aside id="explain" aria-label="错题讲解悬浮窗" hidden>
+ <div id="exHandle">
+  <span id="exNumber"></span><strong>错题讲解</strong><i data-i="GripHorizontal"></i>
+  <button id="correctionPrev" title="上一处"><i data-i="ChevronLeft"></i></button>
+  <button id="correctionNext" title="下一处"><i data-i="ChevronRight"></i></button>
+  <button id="exMin" title="收起"><i data-i="Minus"></i></button>
+  <button id="exClose" title="关闭讲解"><i data-i="X"></i></button>
+ </div>
+ <div id="exBody" tabindex="0">
+  <div id="exLinked" hidden>原笔迹已改动，以下是之前的讲解。</div>
+  <div class="exPair">
+   <div class="exRow"><b>订正</b><div id="correctionCorrect"></div><button id="exOriginal" aria-expanded="false">原式<i data-i="ChevronDown"></i></button></div>
+   <div class="exRow" id="exSource" hidden><b>原式</b><div id="correctionWrong"></div></div>
+  </div>
+  <div class="exLabel">错因</div><div id="correctionReason"></div>
+  <div class="exLabel">正确解法</div><div id="correctionSolution"></div>
+  <div id="exTurns" aria-live="polite"></div>
+ </div>
+ <div id="exBottom">
+  <div id="exOptions">
+   <button id="exRecheck" title="预览这一步的当前手写内容"><i data-i="ScanLine"></i>看看我改得对不对</button>
+   <button id="exSteps">分步推导</button><button id="exCheck">换个方法</button>
+   <button id="exTop" hidden>回看订正</button><span class="space"></span>
+   <button id="correctionRemove" title="移除此圈"><i data-i="Trash2"></i></button>
+  </div>
+  <div id="exInput"><textarea id="exQuestion" rows="1" maxlength="1000" aria-label="追问这处错误" placeholder="追问这一处…" spellcheck="false"></textarea>
+   <button id="exSend" class="primary" title="发送追问"><i data-i="ArrowUp"></i>发送</button>
+  </div>
+ </div>
+ <span id="exResize" title="拖动调整大小"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 16 16 5M11 16 16 11"/></svg></span>
+</aside>
+<div id="hub" hidden>
+ <aside id="hubSide">
+  <div class="hubBrand"><svg width="33" height="33" viewBox="0 0 40 40" fill="none"><rect width="40" height="40" rx="12" fill="#3265d7"/><path d="M7.5 10.9c4.2-.8 8.1.1 11.4 2.8v17a16 16 0 0 0-11.4-3.1z" fill="white"/><path d="M21 13.7c2.5-2.2 6.3-3.4 10.9-2.8v16.7A15 15 0 0 0 21 30.7z" fill="#bddeff"/><path d="m23 24 9-16" stroke="#3265d7" stroke-width="6.8" stroke-linecap="round"/><path d="m23.4 23.6 8.9-15.5" stroke="#fff" stroke-width="3.05" stroke-linecap="round"/></svg>
+  <b>阿蓝作业本</b><button id="hubFold" title="收起导航"><i data-i="PanelLeftClose"></i></button></div>
+  <nav aria-label="学习空间">
+   <button data-hub="chat" title="阿蓝"><i data-i="MessageSquareText"></i><span>阿蓝</span></button>
+   <button data-hub="courses" title="我的课程"><i data-i="BookOpen"></i><span>我的课程</span></button>
+   <button data-hub="tasks" title="我的作业"><i data-i="NotebookPen"></i><span>我的作业</span></button>
+   <button data-hub="growth" title="学习成长"><svg class="ico" viewBox="0 0 24 24"><path d="M3 3v15a3 3 0 0 0 3 3h15M7 14l4-4 3.5 3L21 6m-5 0h5v5"/></svg><span>学习成长</span></button>
+  </nav>
+  <button id="hubSettings" title="设置"><i data-i="Settings"></i><span>设置</span></button>
+ </aside>
+ <main id="hubMain" aria-label="学习内容"></main>
+</div>
+<div id="toast" hidden></div>
+</body></html>

@@ -1,0 +1,97 @@
+.scChat{
+ display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden;
+ container-type:inline-size;background:#fff;color:#212b38;--sc-blue:#2459c4
+}
+.scBar,.scTools,.scLinks,.scAnswer,.scDate,.scRefRow,.scAuto,#scFind,#scRefTabs{display:flex;align-items:center}
+.scBar{padding:0 30px 0 36px;min-height:76px;gap:13px;flex:none}
+.scBar h1{font-size:21px;font-weight:620;margin:0;letter-spacing:.35px}
+.scBar button{font-size:16px;font-weight:480;color:#53637d}
+.scBar i{height:19px;width:1px;background:#e2e6ee}
+#scResume{border-radius:24px;background:#eff4ff;color:var(--sc-blue);padding:0 16px;font-weight:545}
+#scFind{flex:none;align-self:center;width:min(790px,95%);gap:10px;margin:0 0 10px}
+#scFind small{white-space:nowrap;color:#748397}
+#scFind input,#scRefQuery,#scNote{min-width:0;flex:1;border:1px solid #dce4ef;font-size:16px;border-radius:13px;padding:9px 14px;background:#fafbfd}
+#scRefQuery,#scNote{width:100%;resize:vertical}
+.scFeed{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none}
+.scList{max-width:844px;padding:6px 27px 14px;margin:auto;line-height:1.73;font-size:18px}
+.scDate{justify-content:center;color:#798599;font-size:14px;gap:15px;margin:0 0 19px}
+.scDate:before,.scDate:after{content:'';height:1px;width:65px;background:#e5e9ef}
+.scPair{margin:0 0 25px}
+.scPair:last-child{margin-bottom:0}
+.scBrand{display:block;flex:none;width:32px;height:32px;margin-top:1px}
+.scBrand svg{display:block;width:100%;height:100%}
+.scQuestion,.scResponse,.scExcerpt{white-space:pre-wrap;word-break:normal;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.scQuestion{width:fit-content;max-width:91%;border-radius:25px 25px 6px 25px;background:#edf3fd;margin-left:auto;padding:10px 19px;overflow-x:auto}
+.scQuestion small{font-size:14px;color:#55709a}
+.scAnswer{align-items:flex-start;gap:15px;margin-top:18px}
+.scAnswerBody{min-width:0;flex:1}
+.scResponse{overflow-x:auto;line-height:1.74}
+.scChat .katex{font-size:1.13em}
+.scChat .katex-display{margin:.52em 0;overflow-x:auto;overflow-y:hidden;padding:5px 0}
+.scChat .katex-display>.katex{font-size:1.2em}
+.scLinks{flex-wrap:wrap;gap:4px 9px;margin-top:9px;color:#708098;font-size:13px}
+.scLinks button{font-weight:465;font-size:14px;min-height:34px;max-width:100%}
+.scLinks button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.scLinks button svg.ico{width:16px;height:16px}
+.scLinks .scOrigin{background:#f5f7fa;color:#526174;padding:4px 10px}
+.scOrigin svg:first-child{color:#426cc3}
+.scLinks small{font-size:12px}
+.scWhen{color:#738198}
+.scEarlier{display:flex;margin:0 auto 15px;color:#4771b2;font-size:14px}
+.scEmpty{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:54vh;gap:12px}
+.scEmpty .scBrand{width:46px;height:46px}
+.scEmpty strong{font-weight:590;font-size:25px}
+.scEmpty p{margin:0;max-width:385px;color:#65758f;font-size:16px}
+.scDock{flex:none;width:min(820px,95%);align-self:center;padding-top:8px;position:relative;background:#fff}
+.scComposer{border:1px solid #dce2eb;border-radius:26px;padding:15px 13px 10px 14px;box-shadow:0 3px 16px #1934580c,0 1px 3px #243b5908}
+.scComposer:focus-within{border-color:#aabfdf}
+#scInput{display:block;color:#212b38;outline:none;width:100%;font-size:17px;background:none;resize:none;line-height:1.45;margin:0;padding:0 7px;min-height:26px;max-height:min(120px,22vh);border:0;user-select:text;-webkit-user-select:text}
+#scInput::placeholder{color:#8794a8}
+.scTools{gap:8px;margin-top:12px}
+.scTools button{border-radius:21px;font-weight:490;font-size:15px;flex:none}
+#scCircle,#scContext{background:#f3f6fa;color:#3c4c64;min-height:36px;padding:0 13px}
+#scContext{color:#697995;background:none;font-size:14px}
+#scContext.linked{color:#315fba;background:#f1f6ff}
+#scCircle svg,#scContext svg{width:17px;height:17px}
+#scSend{color:white;background:#3062cd;width:41px;height:41px;padding:0}
+#scSend:disabled{opacity:.54}
+#scHint{display:flex;margin:3px auto 6px;min-height:29px;font-size:13px;font-weight:420;color:#768398;white-space:normal}
+.scAuto{gap:9px;margin:5px 0 12px;color:#405676}
+.scExcerpt{padding:12px;margin:8px 0;border-radius:14px;background:#f4f7fb;font-size:15px}
+.scExcerpt button{float:right;font-size:14px;min-height:30px;color:#365889}
+#scRefTabs{gap:5px;margin:8px 0}
+#scRefTabs button{font-size:15px}
+.scRefRow{border-bottom:1px solid #eef1f6;gap:5px}
+.scRefRow button{font-size:14px;padding:10px 5px;white-space:normal}
+.scRefItem{flex:1;text-align:left;justify-content:flex-start;gap:12px;overflow-wrap:anywhere;min-width:0}
+.scRefItem span{min-width:0}
+.scRefItem small{display:block;font-weight:400;color:#65748e;margin-top:4px;font-size:13px}
+@container (max-width:720px){
+ .scBar{min-height:60px;padding:0 14px;gap:6px}
+ .scBar h1{font-size:19px}
+ .scBar button{font-size:14px}
+ .scList{padding:5px 16px 12px;font-size:16px}
+ .scAnswer{gap:10px}
+ .scBrand{width:27px;height:27px}
+ .scDock{padding-top:5px}
+ .scComposer{padding:12px 8px 8px}
+ .scTools{gap:4px;margin-top:7px}
+ .scTools button,#scCircle,#scContext{font-size:13px;padding:0 8px;gap:5px}
+ #scHint{font-size:12px;margin:1px auto 3px}
+}
+@container (max-width:475px){
+ #scSearch span,.scBar i,#scContext svg,#scCircle svg{display:none}
+ #scResume{padding:0 10px}
+ .scBar h1{font-size:17px}
+ .scEmpty strong{font-size:21px}
+ .scEmpty p{font-size:14px}
+ .scTools button,#scCircle,#scContext{padding:0 6px}
+ .scQuestion{padding:8px 14px}
+}
+@media(max-height:520px){
+ .scBar{min-height:45px}
+ .scEmpty{min-height:120px}
+ .scComposer{padding:7px 10px}
+ .scTools{margin-top:2px}
+ #scHint{display:none}
+}

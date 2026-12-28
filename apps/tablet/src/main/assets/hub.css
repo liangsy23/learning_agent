@@ -1,0 +1,91 @@
+body.hub-open :is(#top,#tools,#split){visibility:hidden;pointer-events:none}
+#hub{position:fixed;z-index:39;inset:0;display:flex;color:#222b38;background:white;--ink:#202835;--quiet:#798397}
+#hubSide{display:flex;flex:none;flex-direction:column;width:clamp(203px,17.4vw,246px);padding:0 14px 18px;background:#f6f8fb;border-right:1px solid #ebeff4}
+.hubBrand{display:flex;align-items:center;gap:10px;padding:0 0 0 8px;height:86px;font-size:clamp(17px,1.45vw,20px);white-space:nowrap}
+.hubBrand b{font-weight:640}
+.hubBrand>svg{flex:none}
+#hubFold{margin-left:auto;color:#737e8c;padding:0 5px}
+#hubSide nav{display:flex;flex-direction:column;gap:7px;margin-top:22px}
+#hubSide nav button,#hubSettings{gap:15px;height:50px;display:flex;align-items:center;border-radius:13px;font-size:17px;font-weight:470;justify-content:flex-start;padding:0 17px;color:#404c5d}
+#hubSide nav .ico,#hubSettings .ico{width:22px;height:22px;stroke-width:1.75}
+#hubSide nav button[aria-current]{background:#e4edff;color:#2358c1;font-weight:585}
+#hubSettings{margin-top:auto;color:#617087;font-size:16px;position:relative}
+#hubSettings:before{content:"";position:absolute;bottom:60px;left:10px;right:10px;height:1px;background:#e1e6ed}
+#hubMain{flex:1;min-width:0;min-height:0;overflow:auto;background:white;position:relative;overscroll-behavior:contain}
+.hubView{height:100%;min-height:0}
+.hubView[aria-busy]:empty:after,.scList:empty:after{display:block;content:"正在读取本机记录…";color:#77859c;text-align:center;padding:18vh 0;font-size:15px;animation:showHint .3s .35s both}
+.hubError{padding:15vh 20px;text-align:center}
+#hub.fold #hubSide{width:78px;padding:0 12px 18px}
+#hub.fold #hubSide nav button,#hub.fold #hubSettings,#hub.fold .hubBrand{justify-content:center;padding:0}
+#hub.fold #hubSide span,#hub.fold .hubBrand>b,#hub.fold .hubBrand>svg,#hub.fold #hubSettings:before{display:none}
+#hub.fold #hubFold{margin:0}
+.growthPanel{max-width:1160px;margin:0 auto;padding:clamp(25px,4vw,55px) 6% 70px}
+.growthTop{display:flex;gap:13px;align-items:center;flex-wrap:wrap;margin-bottom:34px}
+.growthTop h1{font-size:27px;font-weight:620;margin:0}
+.growthTop select{width:auto;font-size:15px;max-width:min(34%,16em);padding:0 12px;height:42px;border-radius:13px;border:1px solid #e0e6ee;background:#fff;color:#42516a}
+.growthHero{display:flex;align-items:center;justify-content:space-between;gap:28px;padding:30px 36px;background:#f3f7ff;border-radius:22px}
+.growthHero>div{min-width:0;overflow-wrap:anywhere}
+.growthHero small{color:#315eaf;font-weight:530;font-size:15px}
+.growthHero h2{margin:9px 0 5px;font-size:23px;font-weight:600;line-height:1.5}
+.growthHero p{margin:0;color:#65718a;font-size:15px}
+.growthProof{display:flex;align-items:center;gap:16px;font-size:19px;max-width:61%;color:#8093af}
+.growthProof>span{padding:12px 16px;background:#fff;border-radius:13px;overflow:auto;max-height:160px;min-width:44px;color:#2151a4}
+.growthProof>span:first-child{color:#b84b4b}
+.growthList{margin-top:42px}
+.growthEvt{display:grid;grid-template-columns:clamp(112px,15%,165px) 44px 1fr;column-gap:20px}
+.grWhen{padding-top:6px;color:#34425a;font-weight:535;overflow-wrap:anywhere;font-size:16px}
+.grWhen small{display:block;color:#7b8598;font-size:14px;font-weight:420;margin-top:6px}
+.grTrack{text-align:center;position:relative}
+.grTrack:before{content:"";position:absolute;top:35px;bottom:0;width:1px;background:#dce4f1;left:50%}
+.growthEvt:last-of-type .grTrack:before{display:none}
+.grTrack span{position:relative;display:inline-grid;place-items:center;border-radius:50%;width:39px;height:39px;background:#eff4ff;color:#3563bb}
+.passed .grTrack span{background:#e4f5ef;color:#258165}
+.grInfo{min-width:0;padding:4px 0 32px}
+.grInfo b{font-size:18px;font-weight:595}
+.grText{font-size:16px;line-height:1.75;color:#506079;margin-top:8px;overflow-wrap:anywhere;overflow:auto}
+.grInfo button{color:#2f60bf;padding:0;font-size:15px;font-weight:510;margin-top:3px}
+.grInfo button svg.ico{width:18px;height:18px}
+.grMore{margin:0 auto;display:flex}
+@media(max-width:970px){
+ #hub #hubSide,#hub.fold #hubSide{width:68px;padding:0 8px 12px}
+ #hub #hubSide nav button,#hub #hubSettings,#hub .hubBrand{justify-content:center;padding:0}
+ #hub #hubSide span,#hub .hubBrand>b,#hubFold,#hub #hubSettings:before{display:none}
+ #hub.fold .hubBrand>svg{display:block}
+ #hubSide nav{margin-top:10px}
+ .growthPanel{padding:30px 4% 50px}
+}
+@media(max-width:805px){
+ .growthHero{align-items:flex-start;flex-direction:column;gap:16px;padding:23px}
+ .growthProof{max-width:100%;gap:8px}
+ .growthEvt{column-gap:10px;grid-template-columns:100px 40px 1fr}
+ .grWhen{font-size:14px}
+}
+@media(max-width:590px){
+ #hub{flex-direction:column-reverse}
+ #hub #hubSide,#hub.fold #hubSide{width:auto;height:56px;padding:3px 5px;flex-direction:row;border:0;border-top:1px solid #e5ebf2}
+ #hub #hubSide nav{flex:1;display:flex;flex-direction:row;margin:0;gap:0}
+ #hub #hubSide nav button{flex:1;flex-direction:column;gap:1px}
+ #hub #hubSide nav span,#hub.fold #hubSide nav span{display:block;font-size:11px}
+ #hub #hubSettings{width:45px}
+ #hub #hubSide .hubBrand{display:none}
+ .growthPanel{padding:20px 16px 40px}
+ .growthTop{gap:8px;margin-bottom:20px}
+ .growthTop select{font-size:14px;padding:0 6px;max-width:48%}
+ .growthTop h1{font-size:23px;width:100%}
+ .growthTop .space{display:none}
+ .growthHero h2,.grInfo b{font-size:17px}
+ .growthProof{font-size:15px}
+ .growthProof>span{padding:9px}
+ .growthList{margin-top:26px}
+ .growthEvt{grid-template-columns:40px 1fr}
+ .grWhen{grid-column:2;font-size:13px;display:flex;gap:7px;flex-wrap:wrap}
+ .grWhen small{display:inline;margin:0;font-size:13px}
+ .grTrack{grid-area:1/1/3/2}
+ .grText{font-size:15px}
+}
+@media(max-height:500px) and (min-width:591px){
+ #hubSide{overflow-y:auto}
+ .hubBrand{height:58px;flex:none}
+ #hubSide nav{margin-top:0;gap:1px}
+ #hubSettings:before{display:none}
+}
