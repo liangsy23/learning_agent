@@ -32,6 +32,9 @@ services:
       LEARNING_SHARED_MEMORY: ${LEARNING_SHARED_MEMORY:-false}
       SPEECH_API_KEY: ${SPEECH_API_KEY:-}
       SPEECH_RESOURCE_ID: ${SPEECH_RESOURCE_ID:-}
+      ALAN_VISION_URL: ${ALAN_VISION_URL:-}
+      ALAN_VISION_MODEL: ${ALAN_VISION_MODEL:-}
+      ALAN_VISION_KEY: ${ALAN_VISION_KEY:-}
     depends_on:
       db: {condition: service_healthy}
     volumes: [files:/files]
@@ -77,6 +80,7 @@ services:
       FILE_ROOT: /files
       DEEPTUTOR_BRIDGE_KEY: ${DEEPTUTOR_BRIDGE_KEY:-}
       LEARNING_SHARED_MEMORY: ${LEARNING_SHARED_MEMORY:-false}
+      ALAN_SLIDE_OCR: ${ALAN_SLIDE_OCR:-0}
     volumes: [files:/files]
     networks: [data, clients, integrations]
   web:

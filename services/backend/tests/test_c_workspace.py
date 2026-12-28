@@ -150,9 +150,13 @@ class WorkspaceTests(TestCase):
             self.assertTrue(reply.json()["checked"])
             self.assertEqual(reply.json()["reasoning"], 6)
             self.assertEqual(reply.json()["output"], 22)
+            self.assertNotIn("max_tokens", post.call_args.kwargs["json"])
             sent = post.call_args.kwargs["json"]["messages"][1]["content"]
             self.assertEqual([item["type"] for item in sent], ["image_url", "text"])
             self.assertEqual(sent[1]["text"], body["question"])
+            with patch.dict(os.environ, ALAN_VISION_URL="http://127.0.0.1:18086/v1/chat/completions"):
+                self.assertEqual(self.client.post(path.format(self.asset), json=body).status_code, 200)
+                self.assertEqual(post.call_args.kwargs["json"]["max_tokens"], 800)
             post.return_value.json.return_value["choices"][0]["finish_reason"] = "length"
             self.assertEqual(self.client.post(path.format(self.asset), json=body).status_code, 502)
 
