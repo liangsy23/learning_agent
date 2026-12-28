@@ -175,6 +175,57 @@ async function shelves(p,saved) {
   assert.deepEqual(await ink(p),saved);
 }
 
+async function embeddedWorkbook(browser,failures) {
+  const p=await createPage(browser,failures);
+  await p.setViewportSize({width:360,height:720});
+  await p.addInitScript(()=>{
+    window.AlanNative={call(raw){
+      const {id,method,params}=JSON.parse(raw);
+      let value;
+      if(method==='config')value={enabled:true};
+      else if(method==='listBooks')value=[];
+      else if(method==='availableSources')value={files:[{asset_id:'course-18',name:'讲义.pdf'}],recordings:[]};
+      else if(method==='saveBook'){window.lastSave=params;value={revision:params.revision+1}}
+      else if(method==='ask'&&params.book_id){window.verify=params;value={text:'离线核对测试'}}
+      else if(method==='listRequirements')value=[{id:'a',created:new Date().toISOString(),text:'离线核对测试',sources:window.verify.sources}];
+      else window.unexpectedNative(method);
+      queueMicrotask(()=>window.alanResult(id,value!==undefined,value||'离线测试'));
+    }};
+  });
+  const entry=origin+'/assets/index.html?embedded=1&client=android&scope=';
+  await p.goto(entry+'student1');await ready(p,'tasks');
+  assert.equal(await p.locator('#hubSide').isVisible(),false);
+  assert.equal(await p.locator('[data-book]').count(),0);
+  await p.click('[data-sh=new]');
+  await p.waitForFunction(()=>AlanHub.is('write')&&!openBusy);
+  assert.ok((await p.locator('#right').boundingBox()).height>400);
+  await draw(p,.3,.5);
+  assert.equal((await ink(p)).length,1);
+  await p.click('#bookSources button');
+  await p.fill('#pageNumber','18');
+  await p.click('#bindSource');
+  await p.waitForFunction(()=>window.lastSave?.book.sources[0]?.page===18);
+  assert.equal(await p.evaluate(()=>lastSave.book.pages[0].strokes.length),1);
+  await p.click('#verifySources');
+  await p.waitForFunction(()=>document.querySelector('#requirementResult').textContent==='离线核对测试');
+  assert.equal(await p.evaluate(()=>window.verify.sources[0].page),18);
+  await p.click('#requirementArchive summary');
+  await p.click('#requirementRows summary');
+  assert.match(await p.locator('#requirementRows button').innerText(),/第 18 页/);
+  assert.equal(await p.evaluate(()=>window.alanBack()),true);
+  await p.reload();
+  await p.waitForFunction(()=>window.AlanHub?.is('write')&&typeof book!=='undefined'&&book?.pages[0].strokes.length===1&&!openBusy);
+  assert.equal(await p.evaluate(()=>book.sources[0].page),18);
+  assert.equal(await p.evaluate(()=>window.alanBack()),true);
+  await ready(p,'tasks');
+  assert.equal(await p.evaluate(()=>window.alanBack()),false);
+  await p.goto(entry+'student2');await ready(p,'tasks');
+  assert.equal(await p.locator('[data-book]').count(),0);
+  await p.goto(entry+'student1');await ready(p,'tasks');
+  assert.equal(await p.locator('[data-book]').count(),1);
+  await p.close();
+}
+
 async function main() {
   const edge = ['ProgramFiles(x86)','ProgramFiles','LOCALAPPDATA'].map(key=>process.env[key])
     .filter(Boolean).map(root=>path.join(root,'Microsoft','Edge','Application','msedge.exe'));
@@ -197,6 +248,8 @@ async function main() {
     const chatPage = await createPage(browser,failures);
     await chatPage.goto(origin + '/assets/index.html');
     await require('./single-chat.cjs')(chatPage);
+    await embeddedWorkbook(browser,failures);
+    console.log('PASS embedded phone writing, scoped storage, source binding, synchronization request and back');
     assert.deepEqual(failures,[]);
     console.log('PASS no external requests, unexpected native calls or page errors');
   } finally {
