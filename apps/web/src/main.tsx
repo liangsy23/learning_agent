@@ -676,6 +676,46 @@ function Workspace() {
   const [loginError, setLoginError] = useState("");
   const [signingIn, setSigningIn] = useState(false);
 
+  const account=useRef<BroadcastChannel|null>(null);
+  function clearWorkspace(){
+    history.replaceState(null,'','/');
+    setUser(null);
+    setLoginError('');
+  }
+  useEffect(()=>{
+    if(typeof BroadcastChannel==='undefined')return;
+    const channel=new BroadcastChannel('alan.account');
+    account.current=channel;
+    channel.onmessage=event=>{
+      if(user&&event.data!==user.id)clearWorkspace();
+    };
+    return()=>{channel.close();account.current=null};
+  },[user?.id]);
+
+  // A background tab can be suspended during another tab's login/logout.
+  // Revalidate its cookie independently of the live account event.
+  useEffect(()=>{
+    if(!user)return;
+    const controller=new AbortController(),signal=controller.signal;
+    async function verifySession(){
+      if(document.hidden)return;
+      try{
+        const current=await request('me',{signal,cache:'no-store'});
+        if(!signal.aborted&&current.id!==user!.id)clearWorkspace();
+      }catch(e){
+        if(!signal.aborted&&e instanceof ApiError&&e.status===401)clearWorkspace();
+      }
+    }
+    const resume=(event:PageTransitionEvent)=>{if(event.persisted)void verifySession()};
+    window.addEventListener('pageshow',resume);
+    document.addEventListener('visibilitychange',verifySession);
+    return()=>{
+      controller.abort();
+      window.removeEventListener('pageshow',resume);
+      document.removeEventListener('visibilitychange',verifySession);
+    };
+  },[user?.id]);
+
   async function connect(signal?: AbortSignal) {
     setConnecting(true);
     setConnectionError("");
@@ -704,13 +744,13 @@ function Workspace() {
     setLoginError("");
     const data = new FormData(event.currentTarget);
     try {
-      setUser(
-        await request("login", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(Object.fromEntries(data)),
-        }),
-      );
+      const signedIn:User=await request("login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(Object.fromEntries(data)),
+      });
+      account.current?.postMessage(signedIn.id);
+      setUser(signedIn);
     } catch (error) {
       setLoginError(errorMessage(error));
     } finally {
@@ -721,7 +761,7 @@ function Workspace() {
   if (user) {
     const grant=new URLSearchParams(location.search).get('sharedReport');
     if(grant)return <SharedReport key={user.id+grant} grant={grant}/>;
-    return <SignedIn key={user.id} user={user} leave={() => setUser(null)} />;
+    return <SignedIn key={user.id} user={user} leave={() => {account.current?.postMessage(null);clearWorkspace()}} />;
   }
   return (
     <main className="login-screen">

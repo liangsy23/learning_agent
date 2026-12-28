@@ -107,6 +107,12 @@ const AlanGrowth=(()=>{
     '<select aria-label="筛选课程" id="growthCourse"><option value="">全部课程</option></select>'+
     '<select aria-label="筛选时间" id="growthPeriod"><option value="0">全部时间</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option></select></div>'+
     '<div class="growthHero"></div><div class="growthList"></div></div>';
+  if(embedded){
+   const back=document.createElement('button');
+   back.innerHTML=glyph('ChevronLeft')+'作业本';
+   back.onclick=()=>AlanHub.go('tasks');
+   host.querySelector('.growthTop h1').replaceWith(back)
+  }
   const channel=host.querySelector('#growthCourse'),range=host.querySelector('#growthPeriod');
   for(const c of AlanHub.courses)channel.add(new Option(c.name,c.id));
   channel.value=subject;range.value=period;

@@ -242,6 +242,7 @@ class Recorder : Service() {
                     .build(),
             )
             val dir = c.directory(identity)
+            if (dir.usableSpace < 8L * 1024 * 1024) throw IOException("空间不足")
             RecordingStore(dir).save(row)
             open(dir, row)
         } catch (_: Exception) {
@@ -328,6 +329,10 @@ class Recorder : Service() {
                     val n = mic.read(buf, 0, bytes)
                     check(n > 0)
                     out.write(buf, 0, n)
+                    if ((total shr 20) != ((total + n) shr 20) && f.usableSpace < 4L * 1024 * 1024) {
+                        // Preserve enough space to close the WAV and commit its metadata.
+                        throw IOException("空间不足")
+                    }
                     total += n
                 }
             }

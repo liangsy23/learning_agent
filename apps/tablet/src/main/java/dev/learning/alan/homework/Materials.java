@@ -28,7 +28,6 @@ import java.util.LinkedHashMap;
 import java.util.UUID;
 import java.util.zip.ZipFile;
 
-import dev.learning.alan.homework.MainActivity.Problem;
 
 final class Materials {
     private static final long LIMIT = 128L * 1024 * 1024;
@@ -38,8 +37,12 @@ final class Materials {
     private final LinkedHashMap<String, byte[]> previews = new LinkedHashMap<>();
 
     Materials(Context app) {
+        this(app, new File(app.getFilesDir(), "materials"));
+    }
+
+    Materials(Context app, File location) {
         resolver = app.getContentResolver();
-        dir = new File(app.getFilesDir(), "materials");
+        dir = location;
     }
 
     private String name(Uri uri, String fallback) {

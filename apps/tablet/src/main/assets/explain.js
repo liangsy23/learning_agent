@@ -124,7 +124,7 @@
   }
   updateReviews();
   if(current.busy){
-   const busy=document.createElement('div');busy.className='msg spin';busy.innerHTML=glyph('LoaderCircle')+' 等待确认与回答…';messages.append(busy)
+   const busy=document.createElement('div');busy.className='msg spin';busy.innerHTML=glyph('LoaderCircle')+' 正在回答…';messages.append(busy)
   }
   $('#exTop').hidden=!current.data.turns.length;
   updateSend();

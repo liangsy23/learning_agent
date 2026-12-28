@@ -6,6 +6,12 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.util.LruCache
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -103,6 +109,19 @@ private class PdfSession private constructor(
     }
 }
 
+internal data class PdfRegion(val page: Int, val x: Float, val y: Float, val w: Float, val h: Float) {
+    fun selection() = JSONObject().put("kind","region").put("rects",
+        JSONArray().put(JSONArray().put(x.toDouble()).put(y.toDouble()).put(w.toDouble()).put(h.toDouble())))
+
+    companion object {
+        fun from(snapshot: JSONObject?): PdfRegion? {
+            val rect = snapshot?.optJSONObject("selection")?.optJSONArray("rects")?.optJSONArray(0) ?: return null
+            return PdfRegion(snapshot.getJSONObject("target").getInt("page"), rect.getDouble(0).toFloat(),
+                rect.getDouble(1).toFloat(), rect.getDouble(2).toFloat(), rect.getDouble(3).toFloat())
+        }
+    }
+}
+
 @Composable
 internal fun ContinuousPdfView(
     client: Client,
@@ -112,6 +131,10 @@ internal fun ContinuousPdfView(
     onPageChanged: (page: Int, rendered: Boolean) -> Unit,
     onTotalPages: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    selecting: Boolean = false,
+    region: PdfRegion? = null,
+    onSelect: (PdfRegion) -> Unit = {},
+    onRevision: (String?) -> Unit = {},
 ) {
     var session by remember(assetId) { mutableStateOf<PdfSession?>(null) }
     var loading by remember(assetId) { mutableStateOf(true) }
@@ -132,6 +155,10 @@ internal fun ContinuousPdfView(
                     withContext(Dispatchers.IO) {
                         opened = PdfSession.open(file, jumpRequest?.first ?: initialPage)
                     }
+                    val stamp = withContext(Dispatchers.IO) {
+                        java.io.File(file.parentFile, file.name + ".revision").takeIf { it.isFile }?.readText()
+                    }
+                    onRevision(stamp)
                     break
                 } catch (e: java.io.IOException) {
                     if (e is SessionRejected || (e is ApiRequestRejected && e.status < 500) || attempt > 0) throw e
@@ -211,7 +238,8 @@ internal fun ContinuousPdfView(
             .fillMaxSize()
             .background(Color(0xFFEEF1F5))
             .clipToBounds()
-            .pointerInput(active, jumpRequest) {
+            .pointerInput(active, jumpRequest, selecting) {
+                if (selecting) return@pointerInput
                 detectTapGestures(onTap = { tap ->
                     if (scale <= 1.05f) {
                         val info = listState.layoutInfo
@@ -228,7 +256,8 @@ internal fun ContinuousPdfView(
                     }
                 })
             }
-            .pointerInput(assetId) {
+            .pointerInput(assetId, selecting) {
+                if (selecting) return@pointerInput
                 detectTransformGestures { _, pan, zoom, _ ->
                     val nextScale = (scale * zoom).coerceIn(1f, 3.5f)
                     if (nextScale > 1.02f || zoom != 1f) {
@@ -247,7 +276,7 @@ internal fun ContinuousPdfView(
         val renderWidth = maxOf(960, constraints.maxWidth)
         LazyColumn(
             state = listState,
-            userScrollEnabled = scale <= 1.05f,
+            userScrollEnabled = scale <= 1.05f && !selecting,
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y),
@@ -294,6 +323,35 @@ internal fun ContinuousPdfView(
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize(),
                         )
+                        var preview by remember(index, selecting) { mutableStateOf<PdfRegion?>(null) }
+                        val overlay = preview ?: region?.takeIf { it.page == index + 1 }
+                        val input = if (!selecting) Modifier else Modifier.pointerInput(index, selecting) {
+                            var start = Offset.Zero
+                            detectDragGestures(
+                                onDragStart = { start = it },
+                                onDragCancel = { preview = null },
+                                onDragEnd = {
+                                    preview?.takeIf { it.w >= .01f && it.h >= .01f }?.let { onSelect(it) }
+                                    preview = null
+                                },
+                            ) { change, _ ->
+                                change.consume()
+                                val end = change.position
+                                val x1 = (minOf(start.x,end.x) / size.width).coerceIn(0f,1f)
+                                val y1 = (minOf(start.y,end.y) / size.height).coerceIn(0f,1f)
+                                val x2 = (maxOf(start.x,end.x) / size.width).coerceIn(0f,1f)
+                                val y2 = (maxOf(start.y,end.y) / size.height).coerceIn(0f,1f)
+                                preview = PdfRegion(index+1,x1,y1,x2-x1,y2-y1)
+                            }
+                        }
+                        Canvas(Modifier.fillMaxSize().then(input)) {
+                            if (overlay != null) {
+                                val origin = Offset(size.width * overlay.x, size.height * overlay.y)
+                                val extent = Size(size.width * overlay.w, size.height * overlay.h)
+                                drawRect(CalmBlue.copy(alpha=.14f), origin, extent)
+                                drawRect(CalmBlue, origin, extent, style=Stroke(2.dp.toPx()))
+                            }
+                        }
                     } else {
                         Box(Modifier.fillMaxSize().background(Color(0xFFFAFAFC)), contentAlignment = Alignment.Center) {
                             if (failed) TextButton(onClick = { attempt++ }) { Text("重新读取第 ${index + 1} 页") }

@@ -59,21 +59,24 @@ internal fun AgentResearchOutline(client: Client, message: ChatMessage, outline:
     val original = outline.optJSONArray("sub_topics")?.objects().orEmpty()
     val titles = remember(message.id) { mutableStateListOf(*original.map { it.optString("title") }.toTypedArray()) }
     var editing by remember { mutableStateOf(false) }
-    val disabled = client.chatBusy || client.chatWaiting || client.chatSubmitting || client.chatNeedsRefresh
+    val disabled = client.chatBusy || client.chatWaiting || client.chatSubmitting || client.chatNeedsRefresh ||
+        client.researchRun != null
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("研究范围", style = MaterialTheme.typography.titleMedium)
         original.forEachIndexed { i, item ->
             if (editing) OutlinedTextField(titles[i], { titles[i] = it },label = { Text("方向 ${i+1}") },modifier = Modifier.fillMaxWidth())
-            else Text("${i+1}. ${item.optString("title")}")
+            else Text("${i+1}. ${titles[i]}")
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 val confirmed = JSONArray()
                 original.forEachIndexed { i, item -> confirmed.put(JSONObject().put("title", titles[i]).put("overview", item.optString("overview"))) }
                 val config = JSONObject(outline.optJSONObject("research_config")?.toString() ?: "{}").put("confirmed_outline", confirmed)
-                client.chatDraft = "按这个范围开始研究"
-                client.ask(JSONObject().put("engine", "deeptutor").put("capability", "deep_research").put("research_from", message.id).put("config", config))
-            }, enabled = !disabled && titles.isNotEmpty() && titles.none(String::isBlank)) { Text("开始研究") }
+                config.put("background_research", true)
+                client.ask(JSONObject().put("engine", "deeptutor").put("capability", "deep_research")
+                    .put("knowledge_ids", JSONArray()).put("research_from", message.id).put("config", config),
+                    utterance = "按这个范围开始研究")
+            }, enabled = !disabled && titles.isNotEmpty() && titles.none(String::isBlank)) { Text("后台开始研究") }
             TextButton(onClick = { editing = !editing }, enabled = !disabled) { Text(if (editing) "收起编辑" else "调整范围") }
         }
     }

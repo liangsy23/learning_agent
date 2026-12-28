@@ -67,6 +67,10 @@
  const sourceBar=$('#sourcePane .bar'),paperBar=$('#paperPane .bar');
  $('#import').innerHTML=glyph('FolderOpen');$('#import').title='打开资料';$('#import').setAttribute('aria-label','打开资料');
  $('#layout').title='设置答题纸';$('#layout').setAttribute('aria-label','设置答题纸');
+ if(embedded){
+  const open=iconButton('FolderOpen','打开题目资料','open-question',()=>book.docs.length?$('#sourceTitle').click():importFile());
+  paperBar.prepend(open)
+ }
  const focusButtons=[];
  function focus(v){
   split.classList.toggle('focusLeft',v===left);split.classList.toggle('focusRight',v===right);
@@ -115,7 +119,7 @@
  }
  function back(){
   if(closeZoom(null))return true;
-  if(split.classList.contains('focusLeft')||split.classList.contains('focusRight')){focus(null);return true}
+  if(split.classList.contains('focusLeft')||split.classList.contains('focusRight')&&(!embedded||source().kind!=='blank')){focus(null);return true}
   return false
  }
  window.AlanWriter={sync,back,reset,focus};

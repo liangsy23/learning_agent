@@ -1,13 +1,13 @@
 {
   "name": "learning-workspace",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "scripts": {
     "benchmark:chat": "node scripts/benchmark-chat.mjs",
     "build:report": "node scripts/build-report.mjs",
-    "prebuild": "npm run build:report && node scripts/prepare-pdf.mjs",
-    "predev": "npm run build:report && node scripts/prepare-pdf.mjs",
+    "prebuild": "npm run build:report && node scripts/prepare-pdf.mjs && node scripts/prepare-workbook.mjs",
+    "predev": "npm run build:report && node scripts/prepare-pdf.mjs && node scripts/prepare-workbook.mjs",
     "dev": "vite",
     "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
     "typecheck": "tsc --noEmit",

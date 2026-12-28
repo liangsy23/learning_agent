@@ -1,5 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {StudySource} from './StudyWorkspace';
+import type {MethodState} from './WorkspaceMethods';
+import type {WorkspaceAction,WorkspaceRef} from './workspaceReferences';
 import type {Activity} from './desktopData';
 
 export type StudyPage = StudySource & {index?:number; marks?:string[]; role?:'topic'|'scope'|'lesson'};
@@ -12,7 +14,7 @@ export type Product = {mastery_question?:MasteryCard; mastery_grade?:MasteryGrad
 export type ChatFile = {id:string; name:string; size:number; preparation?:string};
 export type AgentMessage = {id:string; ordinal?:number; role:string; text:string; run_id?:string; data:{
   products?:Product[]; kind?:string;title?:string;state?:string;
-  context?:{knowledge_ids?:string[];knowledge_titles?:string[];source?:StudySource;note_id?:string};
+  context?:{method?:LearningMethod;method_state?:MethodState;workspace_unavailable?:boolean;workspace_ref?:string;workspace?:WorkspaceRef;quoted_message_id?:string;knowledge_ids?:string[];knowledge_titles?:string[];source?:StudySource;note_id?:string};
   files?:ChatFile[]; mastery_answer?:{question_id:string;text:string}; completed_skip?:{question_id:string}; receipts?:any[];
   study_skill?:string; activities?:Activity[]; study_source?:StudySource; study_receipt?:string;
   study_now?:{id:string;action:string;anchor?:string};
@@ -38,9 +40,10 @@ export type AgentMessage = {id:string; ordinal?:number; role:string; text:string
   study_resumed?:string;
 }};
 export type ReminderView = {goal_id:string; title?:string; remind_at?:number; notify_at?:number; timezone?:string; delivery:string};
-export type AgentRun = {id:string; conversation_id:string; engine:string; capability:string; state:string; answer:string; waiting?:{text:string; questions:Question[]}|null; error:string};
-export type Conversation = {id:string; before?:number|null; title:string; updated:number; messages:AgentMessage[]; active_run:AgentRun|null};
-export type TurnOptions = {attachment_ids?:string[];engine?:string; capability?:string; config?:Record<string,unknown>; source?:Record<string,unknown>; note_id?:string;knowledge_ids?:string[];research_from?:string; mastery_answer?:{question_id:string; text:string; answers?:Record<string,string>}; mastery_skip?:{question_id:string}};
+export type AgentRun = {id:string; conversation_id:string; engine:string; capability:string; state:string; answer:string; background_research?:boolean;waiting?:{text:string; questions:Question[]}|null; error:string};
+export type Conversation = {id:string; before?:number|null; title:string; updated:number; messages:AgentMessage[]; active_run:AgentRun|null;research_run?:AgentRun|null};
+export type LearningMethod='visual'|'research'|'exam'|'socratic'|'feynman';
+export type TurnOptions = {help_level?:'light'|'medium'|'deep';reasoning_effort?:'auto'|'high';method?:LearningMethod;method_state?:MethodState;workspace_ref?:string;quoted_message_id?:string;attachment_ids?:string[];engine?:string; capability?:string; config?:Record<string,unknown>; source?:Record<string,unknown>; note_id?:string;knowledge_ids?:string[];research_from?:string; mastery_answer?:{question_id:string; text:string; answers?:Record<string,string>}; mastery_skip?:{question_id:string}};
 export const terminal = (state:string) => ['completed','failed','cancelled','interrupted'].includes(state);
 
 export class AgentError extends Error { constructor(message:string, readonly status=0) {super(message);} }
@@ -53,7 +56,9 @@ const post=(body:unknown)=>({method:'POST',body:JSON.stringify(body)});
 const errorText=(error:unknown)=>error instanceof AgentError?error.message:'连接中断，执行记录会保留';
 
 /** The reader can detach; only the explicit cancel command stops native work. */
-export function useAgentConversation(active:boolean, initialConversationId?:string) {
+export function useAgentConversation(active:boolean, initialConversationId?:string, onAction?:(value:WorkspaceAction)=>void) {
+  const actionHandler=useRef(onAction);
+  actionHandler.current=onAction;
   const [conversation,setConversation]=useState<Conversation|null>(null);
   const [run,setRun]=useState<AgentRun|null>(null);
   const [partial,setPartial]=useState('');
@@ -65,9 +70,13 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
   const [reading,setReading]=useState<{key:string;pages:StudyPage[]}>({key:'',pages:[]});
   const phase=progress.key===run?.id?progress.phase:'';
   const readingPages=reading.key===run?.id&&run&&!terminal(run.state)?reading.pages:[];
+  // Keep the stream position when the same conversation moves between the
+  // side panel and full-screen chat. Derived snapshots have no event ID.
+  const cursors=useRef(new Map<string,number>());
   const selected=useRef<string|null>(initialConversationId ?? null), alive=useRef(true), epoch=useRef(0),running=useRef<AgentRun|null>(null);
   running.current=run;
-  const pending=useRef<{conversation:string; body:Record<string,unknown>}|null>(null);
+  type PendingTurn={conversation:string; body:Record<string,unknown>;accepted?:()=>void};
+  const pending=useRef<PendingTurn|null>(null);
   const lastCommand=useRef<{run:string; kind:string; body:Record<string,unknown>}|null>(null);
 
   const apply=useCallback((value:Conversation,replace=false)=>{
@@ -87,6 +96,26 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
     }catch(e){if(alive.current&&token===epoch.current){setError(errorText(e));setConnecting(false);}}
   },[apply]);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;epoch.current++;};},[]);
+  // A confirmed report has its own run and native session. Poll its durable
+  // state without consuming the foreground stream or replacing a local draft.
+  const research=conversation?.research_run;
+  useEffect(()=>{
+    if(!active||!research)return;
+    const abort=new AbortController();
+    let polling=false;
+    const timer=window.setInterval(async()=>{
+      if(polling||document.hidden||pending.current)return;
+      polling=true;
+      try{
+        const next=await agentCall<AgentRun>('runs/'+research.id,{},abort.signal);
+        if(abort.signal.aborted||pending.current)return;
+        if(terminal(next.state)){await reload();return;}
+        setConversation(old=>old?.research_run?.id===next.id?{...old,research_run:next}:old);
+      }catch{ /* A transient network error must not cancel either run. */ }
+      finally{polling=false}
+    },2500);
+    return()=>{abort.abort();window.clearInterval(timer)};
+  },[active,research?.id,reload]);
   useEffect(()=>{
     if(!active)return;
     void reload();
@@ -99,7 +128,7 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
   useEffect(()=>{
     if(!active||!run||terminal(run.state))return;
     const controller=new AbortController(), key=run.id;
-    let cursor=0, failures=0;
+    let cursor=cursors.current.get(key)||0, failures=0;
     const watch=async()=>{
       while(!controller.signal.aborted){
         let reader:ReadableStreamDefaultReader<string>|undefined;
@@ -115,8 +144,14 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
             while((newline=buffer.indexOf('\n'))>=0){
               const line=buffer.slice(0,newline);buffer=buffer.slice(newline+1);if(!line.trim())continue;
               const event=JSON.parse(line), data=event.data||{};
-              if(event.id)cursor=Math.max(cursor,event.id);
+              if(controller.signal.aborted)return;
+              if(Number.isSafeInteger(event.id)&&event.id>0){
+                if(event.id<=cursor)continue;
+                cursor=event.id;
+                cursors.current.set(key,cursor);
+              }
               failures=0;setConnecting(false);
+              if(event.event==='workspace_action'&&data.run_id===key)actionHandler.current?.(data);
               if(event.event==='answer')setPartial(data.text||'');
               if(event.event==='status')setProgress({key,phase:data.phase||''});
               if(event.event==='study_start')setReading({key,pages:data.pages||[]});
@@ -132,7 +167,7 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
               if(event.event==='terminal'){if(data.error)setError(data.error);ended=true;}
             }
           }
-          if(ended){await reload();return;}
+          if(ended){await reload();cursors.current.delete(key);return;}
           throw new Error('回复流中断');
         }catch(e){
           if(controller.signal.aborted)return;
@@ -140,7 +175,7 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
           setConnecting(true);failures++;
           // Re-read a durable snapshot before attaching to the cursor again.
           try{const current=await agentCall<AgentRun>('runs/'+key,{},controller.signal);setRun(current);
-            if(terminal(current.state)){if(current.error)setError(current.error);await reload();return;}
+            if(terminal(current.state)){cursors.current.delete(key);if(current.error)setError(current.error);await reload();return;}
           }catch{ /* The existing task stays intact while the connection recovers. */ }
           await new Promise<void>(resolve=>{const timer=window.setTimeout(resolve,Math.min(3000,failures*500));controller.signal.addEventListener('abort',()=>{clearTimeout(timer);resolve();},{once:true});});
         }finally{await reader?.cancel().catch(()=>{});reader?.releaseLock();}
@@ -149,12 +184,15 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
     void watch();return()=>controller.abort();
   },[active,run?.id,reload]);
 
-  const submit=async(request:{conversation:string; body:Record<string,unknown>})=>{
+  const submit=async(request:PendingTurn)=>{
     setSubmitting(true);setRetryable(false);setError('');lastCommand.current=null;
     try{
       const value=await agentCall<AgentRun>(`conversations/${request.conversation}/turns`,post(request.body));
       if(!alive.current||selected.current!==request.conversation)return;
-      pending.current=null;setRun(value);setPartial(value.answer);await reload();
+      pending.current=null;
+      if(value.background_research)setConversation(old=>old?{...old,research_run:value}:old);
+      else{setRun(value);setPartial(value.answer)}
+      request.accepted?.();await reload();
     }catch(e){
       if(!alive.current)return;
       if(e instanceof AgentError&&e.status){pending.current=null;setRetryable(false);await reload();}
@@ -162,10 +200,10 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
       setError(errorText(e));throw e;
     }finally{if(alive.current)setSubmitting(false);}
   };
-  const send=async(text:string,options:TurnOptions={},files:ChatFile[]=[])=>{
+  const send=async(text:string,options:TurnOptions={},files:ChatFile[]=[],accepted?:()=>void)=>{
     if(!conversation||submitting||pending.current||run&&!terminal(run.state))return false;
     const id=crypto.randomUUID();
-    const request={conversation:conversation.id,body:{id,text,engine:'qwenpaw',capability:'chat',...options}};
+    const request={conversation:conversation.id,accepted,body:{id,text,engine:'qwenpaw',capability:'chat',...options}};
     pending.current=request;
     setConversation(value=>value?{...value,messages:[...value.messages,{id,role:'user',text,data:{files}}]}:value);
     await submit(request);return true;

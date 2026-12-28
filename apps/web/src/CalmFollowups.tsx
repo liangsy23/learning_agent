@@ -1,4 +1,5 @@
 import {SavedExperiments} from './ExperimentCard';
+import {MethodFollowups,type MethodState} from './WorkspaceMethods';
 import {useEffect,useState} from 'react';
 import {type Api,jsonBody} from './CalmApp';
 import type {StudySource} from './StudyWorkspace';
@@ -10,7 +11,7 @@ import {FollowPractice, Recommendations, type Practice} from './FollowPractice';
 import './FollowPractice.css';
 import {StudyNow} from './StudyNow';
 
-export function CalmFollowups({request,onMenu,onAsk,openStudy,settingsOnly=false}:{request:Api;onMenu:()=>void;onAsk:(s:string,conversation?:string)=>void;openStudy?:(source:StudySource)=>void;settingsOnly?:boolean}){
+export function CalmFollowups({request,onMenu,onAsk,openStudy,settingsOnly=false}:{request:Api;onMenu:()=>void;onAsk:(s:string,conversation?:string,state?:MethodState)=>void;openStudy?:(source:StudySource)=>void;settingsOnly?:boolean}){
  const [line,setLine]=useState(''),[preview,setPreview]=useState<Intent|null>(null),[checking,setChecking]=useState(false)
  const [sentence,setSentence]=useState(false),[scheduleRevision,setScheduleRevision]=useState(0);
  const [practice, setPractice] = useState<Practice | null>(null);
@@ -44,6 +45,7 @@ export function CalmFollowups({request,onMenu,onAsk,openStudy,settingsOnly=false
  }}><input aria-label="一句话创建任务" placeholder="例如，明晚八点提醒我复习信道容量" maxLength={1000} value={line} disabled={checking} onChange={e=>setLine(e.target.value)}/><button aria-label="查看安排" disabled={!line.trim()||checking}><CalmIcon name={checking?'more':'up'}/></button></form>
  {openStudy&&<StudyNow placement="follow" open={openStudy} compose={onAsk} active={!sentence&&!form&&!selected}/>}
  {openStudy&&<SavedExperiments open={openStudy} onChat={id=>onAsk('',id)}/>}
+ <MethodFollowups onAsk={onAsk}/>
  <Recommendations request={request} open={setPractice} onScheduled={() => void load()}/>
  <h2 className="calm-page-title">已安排</h2>
  <AgentTasks onOpen={id=>onAsk('',id)} revision={scheduleRevision}>

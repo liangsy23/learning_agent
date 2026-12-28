@@ -106,6 +106,66 @@ function setOutline(open) {
 }
 outlineButton.onclick = () => setOutline(outline.hidden);
 links.setViewer(viewer);
+const askPassage=document.querySelector('#ask-passage');
+document.addEventListener('selectionchange',()=>{
+  askPassage.hidden=!params.has('ink')||!getSelection()?.toString().trim();
+});
+askPassage.onmousedown=e=>e.preventDefault();
+askPassage.onclick=()=>parent.postMessage({type:'course-pdf-ask',page:viewer.currentPageNumber},location.origin);
+
+// A return anchor is separate from the page shown in a sent question. Save
+// offsets relative to this page so changing the sidebar width does not move it.
+let restore,focus;
+function position(){
+  if(!ready||restore)return;
+  const page=viewer.currentPageNumber,el=viewer.getPageView(page-1)?.div;
+  if(!el?.clientHeight)return;
+  const box=el.getBoundingClientRect(),host=container.getBoundingClientRect();
+  const zoom=viewer.currentScaleValue==='page-width'?'page-width':viewer.currentScale;
+  parent.postMessage({type:'course-pdf-position',page,zoom,top:(host.top-box.top)/box.height,
+    left:(host.left-box.left)/box.width},location.origin);
+}
+bus.on('updateviewarea',position);
+function showTarget(page){
+  if(!ready||viewer.currentPageNumber!==page||!rendered.has(page))return;
+  const view=viewer.getPageView(page-1),el=view?.div;
+  if(!el?.clientHeight||!view.pdfPage)return;
+  el.querySelector('.reference-focus')?.remove();
+  let first;
+  if(focus?.page===page&&focus.selection?.rects?.length){
+    const layer=document.createElement('div');
+    layer.className='reference-focus';layer.setAttribute('aria-hidden','true');
+    for(const [x,y,w,h] of focus.selection.rects){
+      const box=document.createElement('span');
+      const [left,top,width,height]=view.viewport.rotation===90?[1-y-h,x,h,w]:
+        view.viewport.rotation===180?[1-x-w,1-y-h,w,h]:view.viewport.rotation===270?[y,1-x-w,h,w]:[x,y,w,h];
+      Object.assign(box.style,{left:left*100+'%',top:top*100+'%',width:width*100+'%',height:height*100+'%'});
+      first??=box;layer.append(box);
+    }
+    el.append(layer);
+  }
+  if(restore?.page!==page)return;
+  const target=restore;restore=null;
+  if(target.position){
+    const box=el.getBoundingClientRect(),host=container.getBoundingClientRect();
+    container.scrollBy(box.left-host.left+target.position.left*box.width,box.top-host.top+target.position.top*box.height);
+  }else if(first){
+    const bounds=first.getBoundingClientRect(),host=container.getBoundingClientRect();
+    if(bounds.top<host.top||bounds.bottom>host.bottom||bounds.left<host.left||bounds.right>host.right)
+      first.scrollIntoView({block:'center',inline:'nearest'});
+  }
+  position();
+  parent.postMessage({type:'course-pdf-restored',page,key:target.key},location.origin);
+}
+function restoreTarget(target){
+  if(!ready||!Number.isInteger(target.page)||target.page<1||target.page>viewer.pagesCount)return;
+  document.querySelectorAll('.reference-focus').forEach(el=>el.remove());
+  focus=target;restore=target;
+  const zoom=target.position?.zoom;
+  if(zoom==='page-width'||Number.isFinite(zoom)&&zoom>0)viewer.currentScaleValue=zoom;
+  go(target.page);
+  requestAnimationFrame(()=>showTarget(target.page));
+}
 function go(page) {
   if (Number.isInteger(page) && page > 0) {
     desired = page;
@@ -118,7 +178,9 @@ function go(page) {
   input.value = String(viewer.currentPageNumber || desired);
 }
 window.addEventListener('message', event => {
-  if(event.origin === location.origin && event.source === parent && event.data?.type === 'course-pdf-go') go(event.data.page);
+  if(event.origin!==location.origin||event.source!==parent)return;
+  if(event.data?.type==='course-pdf-go')go(event.data.page);
+  if(event.data?.type==='course-pdf-restore')restoreTarget(event.data);
 });
 input.addEventListener('change', () => go(input.valueAsNumber));
 input.addEventListener('keydown', e => {if(e.key === 'Enter') input.blur();});
@@ -135,7 +197,9 @@ bus.on('pagechanging', e => {
 bus.on('pagerendered', event => {
   if (event.error && event.pageNumber === viewer.currentPageNumber) showFailure();
   if (!event.error) {
+    event.source.div.dataset.pdfRotation=String(event.source.viewport.rotation);
     rendered.add(event.pageNumber);
+    showTarget(event.pageNumber);
     if(ready && event.pageNumber === viewer.currentPageNumber)reportReady(event.pageNumber);
   } else rendered.delete(event.pageNumber);
 });
@@ -143,6 +207,7 @@ bus.on('pagesinit', () => {
   viewer.currentScaleValue = 'page-width';
   ready = true;
   go(desired);
+  parent.postMessage({type:'course-pdf-init',page:viewer.currentPageNumber},location.origin);
   input.max = document.querySelector('#total').textContent = String(viewer.pagesCount);
   status.hidden = true;
 });

@@ -186,12 +186,6 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** Only explicit, locally written messages reach the UI, never stack traces or API response bodies. */
-    static final class Problem extends IOException {
-        private static final long serialVersionUID = 1L;
-        Problem(String text) { super(text); }
-    }
-
     interface Task { JSONObject run() throws Exception; }
 
     private void submit(String id, String fallback, Task task) {

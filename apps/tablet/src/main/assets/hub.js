@@ -17,6 +17,10 @@
  function visible(){return !hub.hidden}
  function displayHub(value){
   hub.hidden=!value;document.body.classList.toggle('hub-open',value);
+  if(embedded){
+   window.dispatchEvent(new CustomEvent('alan-workbook-view',{detail:{view}}));
+   if(value)cache.write('prefs',{id:'workspace',view:'tasks'}).catch(fail)
+  }
   for(const s of ['#top','#tools','#split'])if($(s))$(s).inert=value;
   for(const b of nav.querySelectorAll('[data-hub]')){
    if(b.dataset.hub===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')
@@ -27,6 +31,7 @@
  }
  async function show(name){
   if(loading)return;
+  if(embedded&&name==='chat')name='tasks';
   if(name==='write')return openWork(book?.id);
   if(!['chat','courses','tasks','growth'].includes(name))return;
   const id=++generation;
@@ -67,6 +72,7 @@
   if(delta.done!==undefined)delta.doneAt=delta.done?Date.now():0;
   const next={...books[at],...delta,updated:Date.now()};
   await cache.write('books',next);
+  if(embedded)window.AlanSync?.schedule(id);
   const current=books.findIndex(b=>b.id===id);
   if(current!==-1)books[current]=next;
   books.sort((a,b)=>b.updated-a.updated);
@@ -95,6 +101,10 @@
     else notify('原答题页已移除，已打开作业。')
    }
    if(db)await cache.write('prefs',{id:'current',key:book.id,stylus,width,color});
+   if(embedded){
+    AlanWriter.focus(source().kind==='blank'?right:null);
+    await cache.write('prefs',{id:'workspace',view:'write',book:book.id})
+   }
    main.replaceChildren();applySplit();position(left);position(right);updateBar();
    if(record)await AlanChat.openRecord(record);
    return true
@@ -115,12 +125,20 @@
  }
  function back(){
   if(document.activeElement?.matches('input,textarea')){document.activeElement.blur();return true}
+  if(embedded){
+   if(view==='tasks')return false;
+   show('tasks');return true
+  }
   if(view!=='chat'){show('chat');return true}
   return false
  }
  async function start(){
   try{setFold(localStorage.getItem('alan.hub.fold')==='yes')}catch(_){}
-  await show('chat')
+  const last=embedded&&await cache.read('prefs','workspace');
+  if(last?.view==='write'&&books.some(b=>b.id===last.book)){
+   if(await openWork(last.book))return
+  }
+  await show(embedded?'tasks':'chat')
  }
  for(const btn of nav.querySelectorAll('[data-hub]'))btn.onclick=()=>show(btn.dataset.hub);
  window.AlanHub={start,back,visible,go:show,is,openWork,newWork,patchBook,

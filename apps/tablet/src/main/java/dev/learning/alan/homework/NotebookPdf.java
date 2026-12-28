@@ -13,7 +13,6 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.util.Locale;
 
-import dev.learning.alan.homework.MainActivity.Problem;
 
 /** Draw the submitted pages directly in PDF coordinates. No screenshots, UI or question panes. */
 final class NotebookPdf {

@@ -20,6 +20,9 @@ window.alanResult=(id,ok,result)=>{
  if(ok) task.resolve(result);else task.reject(new Error(typeof result==='string'?result:'操作未完成'))
 };
 function native(method,params={}){
+ if(embedded && method==='ask' && !params.mainChat && book?.sources?.length){
+  params={...params,sources:book.sources}
+ }
  return new Promise((resolve,reject)=>{
   if(!window.AlanNative){reject(new Error('请在安卓安装包内使用此功能'));return}
   const id=uid();pending.set(id,{resolve,reject});
@@ -30,9 +33,13 @@ function native(method,params={}){
   }catch(e){pending.delete(id);reject(new Error('本机接口未就绪，请重试'))}
  })
 }
-const demo={id:'sample',name:'数学练习 · 示例',kind:'sample',count:2};
+const workbookParams=new URLSearchParams(location.search);
+const embedded=workbookParams.get('embedded')==='1';
+const scopeId=workbookParams.get('scope')||'';
+if(embedded)document.documentElement.classList.add('embedded');
+const demo=embedded?{id:'blank',name:'题目资料',kind:'blank',count:1}:{id:'sample',name:'数学练习 · 示例',kind:'sample',count:2};
 const sheet=()=>({id:uid(),strokes:[],paper:'dots'});
-function blank(name){return {id:uid(),name,pages:[sheet()],at:0,docs:[],active:'sample',locations:{},updated:Date.now(),split:45}}
+function blank(name){return {id:uid(),name,pages:[sheet()],at:0,docs:[],active:demo.id,locations:{},updated:Date.now(),split:45}}
 let db,book,books=[],busy=false,loadCode=0,slideDoc,tool='pen',color='#182c4a',width=3.6,showMark=true,stylus=false;
 let currentApi={enabled:false},saveNo=0,openBusy=false;
 const page=()=>book.pages[book.at],source=()=>book.docs.find(d=>d.id===book.active)||demo;
@@ -40,7 +47,10 @@ const srcNo=()=>clamp(book.locations[book.active]||1,1,source().count);
 const penColors=['#182c4a','#245bd5','#da3d45','#10806c'];
 const cache={
  open(){return new Promise((resolve,reject)=>{
-  const req=indexedDB.open('alan-exercise',2);
+  if(embedded&&!/^[A-Za-z0-9_-]{1,128}$/.test(scopeId)){
+   reject(Error('无法识别当前账号，请重新登录。'));return
+  }
+  const req=indexedDB.open(embedded?'alan-exercise:'+scopeId:'alan-exercise',2);
   req.onupgradeneeded=()=>{for(const t of ['books','notes','chats','prefs','courses'])if(!req.result.objectStoreNames.contains(t))req.result.createObjectStore(t,{keyPath:'id'})};
   req.onblocked=()=>notify('请关闭旧版作业本，再打开此页面。',6000);
   req.onsuccess=()=>{db=req.result;db.onversionchange=()=>db.close();resolve()};req.onerror=()=>reject(req.error)
@@ -64,7 +74,10 @@ function save(removedPageId=null){
   tx.objectStore('notes').put(page());
   if(typeof removedPageId==='string')tx.objectStore('notes').delete(removedPageId);
   tx.objectStore('prefs').put({id:'current',key:book.id,stylus,width,color});
-  tx.oncomplete=()=>{if(revision===saveNo)saveStatus('已保存')};
+  tx.oncomplete=()=>{
+    if(revision===saveNo)saveStatus('已保存');
+    if(embedded)window.AlanSync?.schedule(meta.id)
+  };
   tx.onabort=()=>{saveStatus('保存失败',true);notify('存储空间不足或写入失败，请先导出 PDF',6000)};
   saveStatus('保存中')
  }catch(e){saveStatus('未保存',true);notify('本机保存失败，请先导出 PDF')}
@@ -79,17 +92,20 @@ async function openBook(meta){
   book={...meta,pages};delete book.pageIds;
   book.at=clamp(book.at,0,pages.length-1);closeDialog();undo.length=redo.length=0;
   showMark=true;tool='pen';applySplit();resetView(right);drawInk();updateBar();
-  if(!meta.pageIds)save();
+  if(!meta.pageIds&&!meta.unsaved)save();
   await loadSource();return true
  }catch(e){fail(e)}finally{openBusy=false}
 }
 async function setup(){
  try{
-  await cache.open();books=await cache.read('books');books.sort((a,b)=>b.updated-a.updated);
+  await cache.open();
+  if(embedded)await window.AlanSync?.pull();
+  books=await cache.read('books');books.sort((a,b)=>b.updated-a.updated);
   const pref=await cache.read('prefs','current');if(pref){stylus=!!pref.stylus;width=pref.width||width;color=pref.color||color}
-  const initial=books.find(b=>b.id===pref?.key)||books[0]||blank('我的作业');
+  const initial=books.find(b=>b.id===pref?.key)||books[0]||{...blank('我的作业'),unsaved:embedded};
   if(!await openBook(initial))await openBook(blank('临时作业'));
   await AlanHub.start();
+  if(embedded)window.AlanSync?.resume();
   if(window.AlanNative)await refreshConfig()
  }catch(e){
   fail(e);
@@ -154,7 +170,12 @@ async function loadSource(){
  const token=++loadCode,doc=source(),num=srcNo();
  busy=true;$('#reading').hidden=false;$('#warning').hidden=true;updateBar();
  try{
-  if(doc.kind==='sample'){
+  if(doc.kind==='blank'){
+   const canvas=left.canvas;canvas.width=840;canvas.height=500;
+   const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,840,500);
+   ctx.fillStyle='#64748b';ctx.font='32px sans-serif';ctx.textAlign='center';
+   ctx.fillText('从本机打开题目、图片或课件',420,240)
+  }else if(doc.kind==='sample'){
    samplePage(left.canvas,num)
   }else{
    let image;
@@ -184,7 +205,9 @@ async function loadSource(){
  }finally{if(token===loadCode){busy=false;$('#reading').hidden=true;updateBar()}}
 }
 function useSource(id){
- if(source().id!==id)slideDoc=null;book.active=id;closeDialog();save();loadSource()
+ if(source().id!==id)slideDoc=null;book.active=id;closeDialog();save();
+ if(embedded)AlanWriter.focus(null);
+ loadSource()
 }
 async function importFile(){
  closeDialog();if(importFile.lock)return;importFile.lock=true;
@@ -206,8 +229,8 @@ on('#title',()=>titleForm());
 on('#books',()=>AlanHub.go('tasks'));
 on('#import',importFile);
 on('#sourceTitle',()=>{
- const list=[...book.docs,demo];
- dialog('题目资料','<button id="pick" class="wide tint">'+glyph('FolderOpen')+'从平板打开</button><p>支持 PDF、图片和 PowerPoint。老师发来的题目截图也可以直接打开。导入的文件会复制到应用内。</p>'+
+ const list=embedded?book.docs:[...book.docs,demo];
+ dialog('题目资料','<button id="pick" class="wide tint">'+glyph('FolderOpen')+'从本机打开</button><p>支持 PDF、图片和 PowerPoint。老师发来的题目截图也可以直接打开。导入的文件会复制到应用内。</p>'+
  list.map((d,i)=>'<button class="wide ref-link" data-ix="'+i+'">'+glyph(d.kind==='image'?'FileImage':'FileText')+'<div><b>'+escapeHTML(d.name)+'</b><small>第 '+(book.locations[d.id]||1)+' 页 / '+d.count+' 页</small></div>'+(source().id===d.id?glyph('Check'):'')+'</button>').join(''));
  on('#pick',importFile);$$('.ref-link').forEach(b=>b.onclick=()=>useSource(list[b.dataset.ix].id))
 });
@@ -260,7 +283,7 @@ on('#export',()=>{
 });
 let configRequest=null,settingsOpen=false;
 function apiStatus(){
- return currentApi.enabled?'已登录 · DeepSeek Flash':'登录阿蓝 · 可离线验算'
+ return currentApi.enabled?'已登录阿蓝':'登录阿蓝 · 可离线验算'
 }
 function refreshConfig(){
  if(!configRequest)configRequest=native('config').catch(()=>({connected:false,enabled:false})).then(status=>{
@@ -279,23 +302,23 @@ async function apiSettings(){
  try{await refreshConfig();await native('settings');await refreshConfig();notify(apiStatus())}catch(e){fail(e)}finally{settingsOpen=false}
 }
 on('#settings',()=>{
- dialog('设置与帮助','<button class="wide tint" id="setApi">'+glyph('Settings')+'<div><b>阿蓝账号 · DeepSeek</b><small>'+apiStatus()+'</small></div>'+glyph('ChevronRight')+'</button>'+
- '<p>使用阿蓝账号登录。识图和批改由阿蓝服务器调用 DeepSeek Flash，无需配置密钥。</p>'+
- '<p>主对话可调整引用的历史文字。原始文件留在本机，只有确认发送的文字和截图会通过服务器提交给 DeepSeek。</p>'+
- '<h3>怎样使用作业本？</h3><p>在「我的课程」整理教材，到「我的作业」新建或切换作业。左边打开题目，右边手写。拖动中间的分隔条可改变宽度，双指移动和缩放。拖动笔盒左侧的手柄可调整位置，双击手柄复位。钢笔和铅笔写正文，红笔与荧光笔写批注。</p>'+
+ dialog('设置与帮助','<button class="wide tint" id="setApi">'+glyph('Settings')+'<div><b>阿蓝账号</b><small>'+apiStatus()+'</small></div>'+glyph('ChevronRight')+'</button>'+
+ '<p>识图和批改使用当前阿蓝账号。</p>'+
+ '<p>导入的本机题目文件不会随笔迹上传。提问时发送预览中的文字、截图和作业依据。</p>'+
+ '<h3>怎样使用作业本？</h3><p>在作业列表新建或切换作业。左边打开题目，右边手写。拖动中间的分隔条可改变宽度，双指移动和缩放。拖动笔盒左侧的手柄可调整位置，双击手柄复位。钢笔和铅笔写正文，红笔与荧光笔写批注。</p>'+
  '<p>点错题红圈看讲解。拖标题栏移动，拖右下角调大小。追问只发送这处讲解、本次问题及最近一轮追问节选，不重复上传截图。</p><p>点「圈选提问」后，在任一侧围住内容。拖动浮窗顶部移动，拖动右下角调整大小。点「批改」可检查作答，也可离线复核手动转录的一元一次方程。</p>'+
  '<p>手动批注单独保存，隐藏批注即可看原稿。导出 PDF 时可以选择是否附上批注。请在清除应用数据或卸载前先导出。</p>'+
- '<h3>本机存储</h3><p>本机一个学习空间，所有课程共用一条对话。资料、作业、笔迹和学习记录保存在本机。不随账号同步。复杂课件建议另存为 PDF 后导入。</p><small>阿蓝作业本 · 1.2.0</small>');
+ '<h3>本机存储</h3><p>资料、作业、笔迹和学习记录保存在本机。复杂课件可另存为 PDF 后导入。</p>');
  refreshConfig();
  on('#setApi',()=>{closeDialog();apiSettings()})
 });
 window.alanBack=()=>{
  if(!$('#modal').hidden){closeDialog();return true}
  if(window.AlanHub?.visible())return AlanHub.back();
- if(window.AlanWriter?.back())return true;
  if(['select','box'].includes(tool)){cancelSelection();return true}
  if(closeCorrection())return true;
  if(!$('#tutor').hidden){closeTutor();return true}
+ if(window.AlanWriter?.back())return true;
  if(tool!=='pen'){setTool('pen');return true}AlanHub.go('tasks');return true
 };
 window.addEventListener('keydown',e=>{

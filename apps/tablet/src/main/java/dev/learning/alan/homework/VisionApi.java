@@ -17,7 +17,6 @@ import org.json.JSONObject;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import dev.learning.alan.homework.MainActivity.Problem;
 
 /** Confirm exactly the text and crops that leave the device. */
 final class VisionApi {

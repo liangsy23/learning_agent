@@ -129,6 +129,9 @@ internal fun CalmReader(
     }
 
     var shownPdfPage by remember(asset) { mutableIntStateOf(0) }
+    var selecting by remember { mutableStateOf(false) }
+    var selectedRegion by remember(asset) { mutableStateOf(PdfRegion.from(initial.optJSONObject("workspace"))) }
+    var pdfRevision by remember(asset) { mutableStateOf<String?>(null) }
     var positionPending by remember { mutableStateOf(false) }
     val canRemember = when {
         noteKey.isNotBlank() -> note?.optionalText("id") != null
@@ -283,6 +286,9 @@ internal fun CalmReader(
         }
 
         CalmHeader(headerTitle, ::leave) {
+            if (isPdfAsset) TextButton(onClick = { selecting = !selecting }, enabled = !busy) {
+                Text(if (selecting) "取消框选" else "框选")
+            }
             if (noteKey.isNotBlank()) {
                 if (note != null && !editing) CalmIcon("more", "笔记选项") { tools = true }
                 TextButton(
@@ -292,6 +298,14 @@ internal fun CalmReader(
             }
         }
 
+        if (selecting) Text("拖动框出要问的内容，选好后可以继续翻页。", color = CalmBlue, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+        else selectedRegion?.let { region ->
+            Row(Modifier.padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
+                Text("已选第 ${region.page} 页的一处内容", Modifier.weight(1f), fontSize=13.sp, color=CalmBlue)
+                TextButton(onClick={ jumpSeq++; jumpRequest=region.page to jumpSeq }){Text("定位")}
+                CalmIcon("close","移除选区"){ selectedRegion=null }
+            }
+        }
         if (positionPending && canRemember) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("阅读位置还没同步。", Modifier.weight(1f), color = CalmMuted, fontSize = 13.sp)
@@ -383,6 +397,9 @@ internal fun CalmReader(
                     if (!scrubbing) scrubValue = p.toFloat()
                 },
                 onTotalPages = { total -> totalPages = total },
+                selecting = selecting, region = selectedRegion,
+                onSelect = { selectedRegion = it; selecting = false },
+                onRevision = { pdfRevision = it },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
         } else if (isImageAsset) {
@@ -485,7 +502,20 @@ internal fun CalmReader(
                             s.put("note_title", note!!.getString("title"))
                         }
                         if (asset.isNotBlank()) s.put("asset_name", material?.optString("name") ?: initialName)
-                        ask(s)
+                        if (isPdfAsset || noteKey.isBlank() && ext in setOf("txt", "md")) {
+                            val selected = selectedRegion
+                            val target = selected?.page ?: page
+                            val at = page
+                            val version = pdfRevision
+                            update {
+                                val snapshot = client.snapshot(asset, target, version, selected?.selection())
+                                s.put("page",target).put("workspace_ref",snapshot.getString("workspace_ref"))
+                                    .put("workspace",snapshot).put("resume_page",at)
+                                s.remove("recording_id")
+                                s.remove("segment")
+                                ask(s)
+                            }
+                        } else ask(s)
                     }) { Text("问阿蓝 ↗", fontSize = 14.sp, fontWeight = FontWeight.Medium) }
                 }
             }

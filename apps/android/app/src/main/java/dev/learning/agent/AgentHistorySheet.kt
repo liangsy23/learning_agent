@@ -13,8 +13,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-internal val agentModes = linkedMapOf("chat" to "对话", "deep_solve" to "深入解题", "mastery_path" to "引导学习", "deep_question" to "练习", "deep_research" to "研究", "visualize" to "可视化")
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AgentHistorySheet(client: Client) {

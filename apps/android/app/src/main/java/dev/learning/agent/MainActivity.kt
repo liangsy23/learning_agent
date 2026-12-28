@@ -267,12 +267,25 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         val file = java.io.File(getApplication<android.app.Application>().cacheDir, "study-$cacheKey.pdf")
         val req = request("workspace/materials/" + UUID.fromString(key) + "/pdf")
         pdfDownloads[cacheKey.first().code % pdfDownloads.size].withLock {
-            if (!refresh && file.isFile && file.length() > 5L) return@withLock file
+            val stamp = File(file.parentFile, file.name + ".revision")
+            if (!refresh && file.isFile && file.length() > 5L && stamp.isFile) {
+                val valid = try {
+                    val current = workspace("materials/$key/revision") as JSONObject
+                    stamp.readText() == current.getString("revision")
+                } catch (e: SessionRejected) { throw e }
+                catch (e: ApiRequestRejected) {
+                    if (e.status in listOf(403, 404, 410)) { stamp.delete(); file.delete(); throw e }
+                    throw e
+                } catch (_: IOException) { true } // Offline copy, verified again at send time.
+                if (valid) return@withLock file
+            }
+            var revision: String? = null
             val staged = java.io.File.createTempFile("study-", ".part", file.parentFile)
             try {
                 workspaceHttp.newCall(req).execute().use { r ->
                     if (r.code == 401) throw SessionRejected()
                     if (!r.isSuccessful) throw ApiRequestRejected("课件暂不可用（HTTP ${r.code}）", r.code)
+                    revision = r.header("X-Workspace-Revision")
                     val body = r.body ?: throw IOException("课件内容为空")
                     val bytes = try {
                         staged.outputStream().use { out -> body.byteStream().copyTo(out) }
@@ -284,7 +297,9 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                         throw IOException("课件没有下载完整")
                     }
                 }
+                stamp.delete()
                 if (!staged.renameTo(file)) throw IOException("课件缓存没有写入")
+                revision?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }?.let { stamp.writeText(it) }
                 file
             } finally { staged.delete() }
         }
@@ -581,7 +596,66 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         private set
     var activeAgentRun by mutableStateOf<JSONObject?>(null)
         private set
-    var chatMode by mutableStateOf("chat")
+    internal var mode by mutableStateOf(LearningMode.Auto)
+        private set
+    internal var teaching by mutableStateOf<TeachingSession?>(null)
+        private set
+    internal var researchRun by mutableStateOf<JSONObject?>(null)
+        private set
+
+    internal fun chooseMode(value: LearningMode, resume: TeachingSession? = null) {
+        require(value != LearningMode.Exam)
+        mode = value
+        teaching = if (value.teaching) {
+            resume?.takeIf { it.kind == value.method } ?: TeachingSession(requireNotNull(value.method))
+        } else null
+    }
+
+    internal val methodError: String?
+        get() {
+            if (chatWaiting) return null
+            val selection = chatContext?.optJSONObject("workspace")?.optJSONObject("selection")
+            return mode.inputError(researchRun != null, selection != null &&
+                selection.optionalText("text").isNullOrBlank(), quote != null)
+        }
+
+    private fun recordTeachingTurn(state: JSONObject?, text: String) {
+        val current = teaching ?: return
+        if (state?.optString("kind") != current.kind) return
+        teaching = current.recorded(state.optString("session_id"), state.optInt("step"), text)
+    }
+    internal var quote by mutableStateOf<ChatMessage?>(null)
+    internal var helpLevel by mutableStateOf("medium")
+        private set
+    internal var reasoningEffort by mutableStateOf("auto")
+        private set
+
+    private val userOptions get() = getApplication<android.app.Application>()
+        .getSharedPreferences("learning-options", android.content.Context.MODE_PRIVATE)
+    internal fun changeHelp(level: String = helpLevel, effort: String = reasoningEffort) {
+        if (!signedIn || classes.identity.isEmpty()) return
+        helpLevel = level
+        reasoningEffort = effort
+        val scope = classes.identity
+        userOptions.edit().putString("$scope.help", level).putString("$scope.effort", effort).apply()
+    }
+    private val workspaceWindow = UUID.randomUUID().toString()
+    private var focusSequence = 0L
+
+    internal suspend fun snapshot(asset: String, page: Int, revision: String?, selection: JSONObject?): JSONObject {
+        val target = JSONObject().put("kind", "material").put("id", asset).put("page", page)
+        if (!revision.isNullOrEmpty()) target.put("revision", revision)
+        val body = JSONObject().put("target", target).put("view_id", workspaceWindow)
+            .put("focus_epoch", ++focusSequence).put("selection", selection)
+        return workspace("context-snapshots", "POST", body) as JSONObject
+    }
+
+    internal suspend fun openSnapshot(ref: String): JSONObject {
+        val value = workspace("context-snapshots/" + UUID.fromString(ref)) as JSONObject
+        val target = value.getJSONObject("target")
+        return JSONObject().put("asset_id", target.getString("id")).put("name", value.getString("title"))
+            .put("page", target.getInt("page")).put("workspace", value)
+    }
     var chatHistoryOpen by mutableStateOf(false)
     var chatKnowledgeOpen by mutableStateOf(false)
     var knowledgeIds by mutableStateOf(emptyList<String>())
@@ -640,6 +714,10 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             lastReminderSignature = changes
             refreshReminders()
         }
+        researchRun = value.optJSONObject("research_run")
+        if (teaching != null) incoming.filter { it.role == "user" }.forEach { message ->
+            recordTeachingTurn(message.data.optJSONObject("context")?.optJSONObject("method_state"), message.text)
+        }
         val nextRun = value.optJSONObject("active_run")
         if (nextRun == null || nextRun.optString("id") != activeAgentRun?.optString("id") ||
             nextRun.optString("state") == "waiting_input" || partial.isBlank()
@@ -685,6 +763,12 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         if (!chatBusy && !chatWaiting && !chatNeedsRefresh && chatNotice.isBlank() &&
             !agentSubmitting && pendingTurn == null && pendingCommand == null &&
             messages.takeLast(60).any { it.data.has("page_wait") }) loadChat()
+    }
+
+    // Poll the canonical conversation for background status without replaying a pending submission.
+    internal fun refreshIdleChat() {
+        if (!chatBusy && activeAgentRun == null && !chatNeedsRefresh && !agentSubmitting &&
+            pendingTurn == null && pendingCommand == null) loadChat()
     }
 
     fun loadChat() {
@@ -790,7 +874,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         val chosen = id ?: (apiCall("agent/conversations", "POST", JSONObject().put("id", UUID.randomUUID().toString())) as JSONObject).getString("id")
         val result = apiCall("agent/current", "POST", JSONObject().put("id", chosen), query="limit" to "60") as JSONObject
         chatEpoch++; chatCall?.cancel(); chatJob?.cancel(); watchingRun = null
-        chatNotice = ""; chatDraft = ""; chatMode = "chat"; applyConversation(result)
+        chatNotice = ""; chatDraft = ""; chooseMode(LearningMode.Auto); researchRun = null; chatContext = null; quote = null; applyConversation(result)
         activeAgentRun?.let { watchAgentRun(it.getString("id")) }
     }
 
@@ -803,13 +887,25 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                 val ids = List(sent.length()) { index -> sent.getString(index) }.toSet()
                 attachmentDrafts = attachmentDrafts + (conversationId to chatAttachmentIds.filterNot { it in ids })
             }
-            pendingTurn = null; chatNeedsRefresh = false; activeAgentRun = result
-            watchAgentRun(result.getString("id"))
+            if (payload.optionalText("quoted_message_id") == quote?.id) quote = null
+            if (payload.has("workspace_ref") && payload.optionalText("workspace_ref") == chatContext?.optionalText("workspace_ref")) {
+                chatContext = null
+            }
+            recordTeachingTurn(payload.optJSONObject("method_state"), payload.optString("text"))
+            pendingTurn = null; chatNeedsRefresh = false
+            if (result.optBoolean("background_research")) {
+                researchRun = result
+                if (mode == LearningMode.Research) chooseMode(LearningMode.Auto)
+            } else {
+                activeAgentRun = result
+                watchAgentRun(result.getString("id"))
+            }
         } catch (e: Exception) {
             // The same causal ID is retained for a deliberate retry. We never
             // fabricate a completed response or issue a new execution identity.
             if (e is ApiRequestRejected) {
-                pendingTurn = null; chatNeedsRefresh = false; chatDraft = payload.optString("text")
+                pendingTurn = null; chatNeedsRefresh = false
+                if (chatDraft.isBlank() && payload.has("help_level")) chatDraft = payload.optString("text")
                 syncAgentConversation()
             } else chatNeedsRefresh = true
             throw e
@@ -828,20 +924,31 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     fun ask(extra: JSONObject? = null, utterance: String? = null) {
         if (!signedIn || !chatLoaded || chatBusy || agentSubmitting || chatNeedsRefresh) return
         val filesToSend = if (utterance == null && extra == null && !chatWaiting) {
-            if (!canSendChatDraft) return
+            if (!canSendChatDraft || methodError != null) return
             chatAttachmentIds.mapNotNull { key -> files.firstOrNull { it.id == key } }
         } else emptyList()
         val text = (utterance ?: chatDraft).trim().ifBlank {
             if (filesToSend.isEmpty()) return
             "请帮我看一下这些附件。"
         }
-        if (utterance == null) chatDraft = ""
+        if (utterance == null && extra == null) chatDraft = ""
         if (chatWaiting && extra == null) { replyAgent(text); return }
         val payload = JSONObject().put("id", UUID.randomUUID().toString()).put("text", text)
-            .put("engine", if (chatMode == "chat") "qwenpaw" else "deeptutor").put("capability", chatMode)
+            .put("engine", mode.engine).put("capability", mode.capability)
             .put("knowledge_ids", JSONArray(knowledgeIds))
-        if(chatMode=="chat"&&extra==null)payload.put("config",JSONObject().put("auto_route",true))
-        chatContext?.let { context ->
+        if (mode == LearningMode.Auto && extra == null)
+            payload.put("config", JSONObject().put("auto_route", true))
+        if (extra == null && utterance == null) {
+            payload.put("help_level", helpLevel).put("reasoning_effort", reasoningEffort)
+            mode.method?.let { payload.put("method", it) }
+            teaching?.let { session ->
+                payload.put("method_state", JSONObject().put("kind", session.kind)
+                    .put("session_id", session.id).put("step", session.step + 1))
+            }
+            quote?.let { payload.put("quoted_message_id", it.id) }
+        }
+        chatContext?.takeIf { extra == null && utterance == null }?.let { context ->
+            context.optionalText("workspace_ref")?.let { payload.put("workspace_ref", it) }
             val source = JSONObject()
             for (name in listOf("asset_id", "recording_id", "course_id", "page", "segment"))
                 if (context.has(name) && !context.isNull(name)) source.put(name, context.get(name))
@@ -937,14 +1044,19 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                 request(
                     "classroom/recordings/" + java.util.UUID.fromString(ref.recording) + "/audio"
                 )
-            player.setDataSource(
+            val key = classes.identity
+            val local = if (key.isBlank()) null else RecordingStore(classes.directory(key)).original(ref.recording)
+            if (local != null) player.setDataSource(local.absolutePath) else player.setDataSource(
                 getApplication<android.app.Application>(),
                 Uri.parse(req.url.toString()),
                 mapOf("Authorization" to requireNotNull(req.header("Authorization"))),
             )
             player.setOnPreparedListener {
-                it.seekTo(ref.milliseconds, android.media.MediaPlayer.SEEK_CLOSEST)
-                it.start()
+                if (ref.milliseconds <= 0L) it.start()
+                else {
+                    it.setOnSeekCompleteListener { ready -> ready.start() }
+                    it.seekTo(ref.milliseconds, android.media.MediaPlayer.SEEK_CLOSEST)
+                }
             }
             player.setOnErrorListener { _, _, _ ->
                 onFailure()
@@ -1053,7 +1165,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         lastReminderSignature = ""
         chatEpoch++; chatLoadJob?.cancel(); pendingTurn = null; pendingCommand = null
         conversationId = ""; readingRun = null; activeAgentRun = null; watchingRun = null; agentSubmitting = false
-        chatBusy = false; chatMode = "chat"; chatHistoryOpen = false
+        chatBusy = false; chooseMode(LearningMode.Auto); researchRun = null; quote = null; chatHistoryOpen = false
         chatKnowledgeOpen=false;knowledgeIds=emptyList();knowledgeTitles=emptyList()
         chatJob?.cancel()
         chatCall?.cancel()
@@ -1255,6 +1367,120 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         filesNotice = "文件已保存"
     }
 
+    internal val workbookOwner get() = if (signedIn) classes.identity else ""
+
+    internal suspend fun workbookSources(): JSONObject {
+        val assets = files.filterNot { it.isAttachment() }.filter {
+            it.name.substringAfterLast('.', "").lowercase() in setOf("pdf", "ppt", "pptx", "md", "txt")
+        }
+        val lessons = timetable.associateBy { it.optString("id") }
+        val local = recordingItems().associateBy { it.id }
+        val remote = try {
+            (apiCall("classroom/recordings") as JSONArray).objects().filter { it.optLong("received") == it.optLong("size") }
+        } catch (e: CancellationException) { throw e }
+        catch (_: IOException) { emptyList() }
+        val recordings = JSONArray()
+        for (item in remote) {
+            val lesson = lessons[item.optString("lesson_id")]
+            val row = local[item.getString("id")]
+            val segments = item.optJSONArray("segments")?.objects().orEmpty()
+            val points = JSONArray()
+            segments.forEachIndexed { index, segment ->
+                points.put(JSONObject().put("segment",index).put("start_ms",segment.optLong("start_ms"))
+                    .put("text",segment.optString("text").take(80)))
+            }
+            recordings.put(JSONObject().put("recording_id",item.getString("id"))
+                .put("name",lesson?.optionalText("course") ?: row?.course ?: "课堂录音")
+                .put("course_id",lesson?.optionalText("course_id")).put("segments",points)
+                .put("marks",JSONArray(row?.offsets.orEmpty())))
+        }
+        return JSONObject().put("files", JSONArray(assets.map { file -> JSONObject()
+            .put("asset_id",file.id).put("name",file.name).put("course_id",file.courseId) }))
+            .put("recordings",recordings)
+    }
+
+    internal suspend fun syncWorkbook(owner: String, op: String, params: JSONObject): Any {
+        if (owner.isBlank() || owner != workbookOwner) throw SessionRejected()
+        val list = op == "listBooks"
+        val save = op == "saveBook"
+        val path = if (list) "workbook/books" else {
+            val id = params.getString("id")
+            require(id.matches(Regex("[a-zA-Z0-9_-]{1,120}")))
+            if (op == "listRequirements") "workbook/requirements/$id" else "workbook/books/$id"
+        }
+        val body = if (save) withContext(Dispatchers.Default) {
+            params.toString().toRequestBody("application/json".toMediaType())
+        } else null
+        if (owner != workbookOwner) throw SessionRejected()
+        val req = request(path).newBuilder().method(if (save) "PUT" else "GET", body).build()
+        return withContext(Dispatchers.IO) {
+            uploadHttp.newCall(req).execute().use { response ->
+                when (response.code) {
+                    401 -> throw SessionRejected()
+                    409 -> throw ApiRequestRejected("revision_conflict", 409)
+                }
+                if (!response.isSuccessful) throw ApiRequestRejected("作业本暂时无法同步。", response.code)
+                val result = response.body?.string().orEmpty()
+                if (list || op == "listRequirements") JSONArray(result) else JSONObject(result)
+            }
+        }
+    }
+
+    internal suspend fun askWorkbook(owner: String, params: JSONObject): JSONObject {
+        if (owner.isBlank() || owner != workbookOwner) throw SessionRejected()
+        val mode = when {
+            params.optBoolean("grade") -> "grade"
+            params.optBoolean("recheck") -> "recheck"
+            else -> "ask"
+        }
+        val value = JSONObject().put("mode", mode).put("prompt", params.getString("prompt").trim())
+            .put("images", params.optJSONArray("images") ?: JSONArray())
+            .put("sources", params.optJSONArray("sources") ?: JSONArray())
+        if (params.has("book_id")) {
+            val id = params.getString("book_id")
+            require(mode == "ask" && id.matches(Regex("[A-Za-z0-9_-]{1,120}")) &&
+                value.getJSONArray("images").length() == 0 && value.getJSONArray("sources").length() > 0)
+            value.put("book_id", id)
+        }
+        val body = withContext(Dispatchers.Default) { value.toString().toRequestBody("application/json".toMediaType()) }
+        if (owner != workbookOwner) throw SessionRejected()
+        val req = request("workbook/ask", body)
+        return withContext(Dispatchers.IO) {
+            workspaceHttp.newCall(req).execute().use { response ->
+                if (response.code == 401) throw SessionRejected()
+                val json = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val message = runCatching { JSONObject(json).getString("detail") }.getOrNull()?.takeIf { it.length <= 200 }
+                    throw ApiRequestRejected(message ?: "作业答疑暂时不可用，请稍后重试。", response.code)
+                }
+                JSONObject(json)
+            }
+        }
+    }
+
+    internal suspend fun restoreRecording(row: LocalRecording, hash: String) {
+        val key = classes.identity
+        require(key.isNotBlank() && signedIn && hash.matches(Regex("[0-9a-f]{64}")))
+        val req = request("classroom/recordings/${UUID.fromString(row.id)}/audio")
+        withContext(Dispatchers.IO) {
+            val dir = classes.directory(key)
+            check(dir.usableSpace > row.size + 8L * 1024 * 1024) { "本机空间不足，暂时无法下载。" }
+            val temp = File.createTempFile("audio-", ".download", dir)
+            try {
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                execute(req, uploadHttp) { body ->
+                    java.security.DigestInputStream(body.byteStream(), digest).use { input ->
+                        temp.outputStream().use { output -> input.copyTo(output); output.fd.sync() }
+                    }
+                }
+                check(temp.length() == row.size && digest.digest().joinToString("") { "%02x".format(it) } == hash) {
+                    "下载内容与原声不符，请重新下载。"
+                }
+                if (key == classes.identity) RecordingStore(dir).restore(row, temp)
+            } finally { temp.delete() }
+        }
+    }
+
     internal suspend fun recordingItems() = withContext(Dispatchers.IO) { classes.recordingItems() }
 
     internal suspend fun associateRecording(id: String, lessonId: String) =
@@ -1272,6 +1498,9 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
 
     private fun activateSession(received: String) {
         token = received
+        val owner = classes.identity
+        helpLevel = userOptions.getString("$owner.help", "medium") ?: "medium"
+        reasoningEffort = userOptions.getString("$owner.effort", "auto") ?: "auto"
         signedIn = true
         // The foreground already refreshes the classroom. Starting a second
         // immediate JobService at the same time contends for the same sync lock.

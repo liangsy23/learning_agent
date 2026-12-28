@@ -75,7 +75,7 @@ export function DesktopTools({notes,localModel,request,assets,courses,courseId,a
      if(asset){params.set('asset',asset);params.set('page',String(page))}
      if(courseId)params.set('course',courseId);
    }
-   history.replaceState(null,'','/tools?'+params);
+   history.replaceState(history.state,'','/tools?'+params);
  },[active?.id,busy,asset,page,courseId,kind]);
  async function run(f:()=>Promise<void>){
    if(busy)return;

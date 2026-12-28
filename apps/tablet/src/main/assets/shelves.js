@@ -160,16 +160,23 @@ window.AlanShelves=(()=>{
   else rows.sort(newest);
   const tabs=states.filter(s=>s!=='已订正'||filter===s||books.some(b=>status(b)===s)).map(s=>
    '<button data-sh="filter" aria-pressed="'+(s===filter)+'">'+s+'</button>').join('');
-  const root=mount(host,`<div class="sh-heading sh-head"><h1>我的作业</h1>${action('new','新建作业','Plus','cta')}</div>
+  const root=mount(host,`<div class="sh-heading sh-head"><h1>${embedded?'作业本':'我的作业'}</h1>${action('new','新建作业','Plus','cta')}</div>
     <div class="sh-filters"><div class="sh-tabs">${tabs}</div>
      <div class="sh-sort"><select aria-label="作业排序"><option value="updated">按最近编辑</option><option value="name">按作业名称</option><option value="course">按所属课程</option></select>${glyph('ChevronDown')}</div>
     </div>
     <div class="sh-rows">${rows.map(b=>taskRow(b,list)).join('')||'<p class="sh-empty">'+(filter==='全部'?'还没有作业。':'没有「'+filter+'」的作业。')+'</p>'}</div>
     <div class="sh-hint">${action('growth','查看订正记录'+glyph('ChevronRight'),'ClipboardCheck')}</div>`,(act,b)=>{
-     if(act==='new')workForm();
+     if(act==='new'){
+      if(!embedded)return workForm();
+      filter='全部';
+      return run(()=>hub().newWork('作业 '+(books.length+1)))
+     }
      if(act==='growth')hub().go('growth');
      if(act==='filter'){filter=b.textContent;tasks(host)}
     });
+  if(embedded){
+   root.querySelector('.sh-hint').prepend(Object.assign(document.createElement('span'),{textContent:'本机自动保存 · 联网同步笔迹'}));
+  }
   const picker=root.querySelector('select');
   picker.value=order;picker.onchange=()=>{order=picker.value;tasks(host)};
   return root

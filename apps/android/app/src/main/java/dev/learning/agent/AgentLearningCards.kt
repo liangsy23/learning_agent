@@ -11,9 +11,17 @@ import org.json.JSONObject
 
 @Composable
 internal fun AgentClarification(client: Client) {
-    val waiting = client.activeAgentRun?.optJSONObject("waiting") ?: return
+    val run = client.activeAgentRun ?: return
+    ClarificationFields(run, client.chatSubmitting, separate = false, client::replyAgent)
+}
+
+@Composable
+internal fun ClarificationFields(
+    run: JSONObject, busy: Boolean, separate: Boolean, submit: (String, JSONArray) -> Unit,
+) {
+    val waiting = run.optJSONObject("waiting") ?: return
     val questions = waiting.optJSONArray("questions")?.objects().orEmpty()
-    val values = remember(client.activeAgentRun?.optString("id")) { mutableStateMapOf<String, String>() }
+    val values = remember(run.optString("id"), waiting.toString()) { mutableStateMapOf<String, String>() }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         questions.forEach { question ->
             val id = question.getString("id")
@@ -25,19 +33,24 @@ internal fun AgentClarification(client: Client) {
                         val old = values[id].orEmpty().split("；").filter(String::isNotBlank)
                         (if (label in old) old - label else old + label).joinToString("；")
                     } else label
-                }, enabled = !client.chatSubmitting, modifier = Modifier.fillMaxWidth()) { Text(label) }
+                }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(label) }
             }
             OutlinedTextField(values[id].orEmpty(), { values[id] = it }, placeholder = { Text("也可以直接写…") },
-                enabled = !client.chatSubmitting, modifier = Modifier.fillMaxWidth())
+                enabled = !busy, modifier = Modifier.fillMaxWidth())
         }
-        if (questions.isEmpty()) LearningText(waiting.optString("text"))
+        if (questions.isEmpty()) {
+            LearningText(waiting.optString("text"))
+            if (separate) OutlinedTextField(values["reply"].orEmpty(), { values["reply"] = it.take(16000) },
+                label = { Text("补充研究范围") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+        }
         Button(onClick = {
             val answers = JSONArray()
             questions.forEach { q -> answers.put(JSONObject().put("questionId", q.getString("id")).put("text", values[q.getString("id")])) }
             val text = questions.joinToString("\n") { "${it.optString("header", it.optString("prompt"))}：${values[it.getString("id")]}" }
-            client.replyAgent(text, answers)
-        }, enabled = questions.isNotEmpty() && questions.all { !values[it.getString("id")].isNullOrBlank() } && !client.chatSubmitting) { Text("继续") }
-        Text("也可以在下方直接回复。", color = CalmMuted)
+            submit(if (questions.isEmpty()) values["reply"].orEmpty() else text, answers)
+        }, enabled = !busy && (if (questions.isEmpty()) separate && !values["reply"].isNullOrBlank()
+            else questions.all { !values[it.getString("id")].isNullOrBlank() })) { Text("继续") }
+        if (!separate) Text("也可以在下方直接回复。", color = CalmMuted)
     }
 }
 
@@ -47,8 +60,7 @@ internal fun AgentMasteryCard(client: Client, card: JSONObject) {
         card, client.messages,
         disabled = client.chatBusy || client.chatWaiting || client.chatSubmitting || client.chatNeedsRefresh,
     ) { text, payload ->
-        client.chatDraft = text
-        client.ask(payload)
+        client.ask(payload, utterance = text)
     }
 }
 

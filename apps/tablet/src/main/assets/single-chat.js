@@ -312,7 +312,7 @@ window.AlanChat=(()=>{
  function state(v){
   v.send.disabled=posting||!v.input.value.trim();
   v.send.innerHTML=glyph(posting?'LoaderCircle':'ArrowUp');
-  v.hint.textContent=posting?'等待确认与回答…':currentApi.enabled?'阿蓝可能会出错，请核对重要步骤。':'点此登录阿蓝，开启在线答疑。草稿保留在本机。'
+  v.hint.textContent=posting?'正在回答…':currentApi.enabled?'阿蓝可能会出错，请核对重要步骤。':'点此登录阿蓝，开启在线答疑。草稿保留在本机。'
  }
  function fit(v){
   v.input.style.height='auto';v.input.style.height=Math.min(120,v.input.scrollHeight)+'px';state(v)

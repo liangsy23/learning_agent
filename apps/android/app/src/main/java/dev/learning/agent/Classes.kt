@@ -410,10 +410,8 @@ internal class ClassSync(val c: Classes) {
             for (file in store.audio()) {
                 if (c.identity != identity) return
                 val row = store.row(file) ?: continue
-                if (row.state == RecordingUploadState.UPLOADED) {
-                    file.delete()
-                    continue
-                }
+                // The WAV is an offline original. An upload receipt only stops repeat uploads.
+                if (row.state == RecordingUploadState.UPLOADED) continue
                 if (row.lessonId == null) continue
                 store.uploading(file) {
                     var progress = row.copy(state = RecordingUploadState.UPLOADING, message = null)
@@ -423,8 +421,7 @@ internal class ClassSync(val c: Classes) {
                             progress = progress.copy(sent = sent)
                             store.save(progress)
                         }
-                        store.save(progress.copy(state = RecordingUploadState.UPLOADED))
-                        file.delete()
+                        store.save(progress.copy(state = RecordingUploadState.UPLOADED, uploadedAt = System.currentTimeMillis()))
                     } catch (e: Exception) {
                         val sessionOrNetworkBlocked = e is ConnectionFailed ||
                             e is RequestFailed && (e.status == 401 || e.status == 429)

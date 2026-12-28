@@ -355,7 +355,7 @@ export function ink(asset,user,bus,viewer) {
     if(!image?.startsWith('data:image/png;base64,')||image.length>2500000){
       tip.textContent='请重新选择较小且完整的区域';return;
     }
-    parent.postMessage({type:'course-crop',page,image,strokes,selection:{tool,points}},location.origin);
+    parent.postMessage({type:'course-crop',page,image,rotation:viewer.getPageView(page-1)?.viewport?.rotation,strokes,selection:{tool,points}},location.origin);
     tip.textContent=wholePage?'已生成第 '+page+' 页快照，可点「同步现场」':'右侧为选区快照，修改后请重新圈选';
   }
   ask.onclick=()=>capture(selection,false);

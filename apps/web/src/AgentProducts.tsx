@@ -2,16 +2,25 @@ import {useState,useRef,useEffect} from 'react';
 import {CalmIcon} from './CalmIcon';
 import ChatMarkdown from './ChatMarkdown';
 import {agentCall,type MasteryCard,type MasteryGrade,type Question,type ResearchOutline,type Visualization} from './AgentClient';
+import type {StudySource} from './StudyWorkspace';
 import {ReportFrame,ReportSharing} from './ReportSharing';
 
-export function NativeReport({conversation,message,collect}:{conversation:string;message:string;collect?:()=>void}){
+export function NativeReport({conversation,message,collect,navigation,origin,onSource}:{conversation:string;message:string;collect?:()=>void;
+ navigation?:{id:string;show:(id:string)=>void;close:()=>void};origin?:StudySource;onSource?:(s:StudySource)=>void}){
  const [open,setOpen]=useState(false),[document,setDocument]=useState<unknown>(null),[error,setError]=useState('');
  const dialog=useRef<HTMLDialogElement>(null),[sharing,setSharing]=useState(false);
  const [fileId,setFileId]=useState(''),[revision,setRevision]=useState<{id:string;document:unknown}|null>(null);
  const [previewError,setPreviewError]=useState('');
  const route=`conversations/${conversation}/messages/${message}/report`;
- async function show(){try{setError('');setSharing(false);setFileId('');setDocument(await agentCall(route));setOpen(true);}catch(e){setError((e as Error).message);}}
- useEffect(()=>{if(open)dialog.current?.showModal();else dialog.current?.close();},[open]);
+ const visible=open&&(!navigation||navigation.id===message);
+ function close(){if(navigation)navigation.close();else setOpen(false);}
+ async function show(){
+   setError('');setSharing(false);setFileId('');setDocument(null);
+   // A slow response must not reopen a report after the student has left it.
+   if(!visible){setOpen(true);navigation?.show(message);}
+   try{setDocument(await agentCall(route));}catch(e){setError((e as Error).message);}
+ }
+ useEffect(()=>{if(visible)dialog.current?.showModal();else dialog.current?.close();},[visible]);
  useEffect(()=>{
    setPreviewError('');
    if(!open||!fileId)return;
@@ -22,10 +31,12 @@ export function NativeReport({conversation,message,collect}:{conversation:string
    return()=>controller.abort();
  },[route,fileId,open]);
  const preview=fileId?(revision?.id===fileId?revision.document:null):document;
- return <section className="agent-visual"><button type="button" className="agent-visual-open" onClick={()=>void show()}><CalmIcon name="book"/><span><strong>研究报告</strong><small>打开完整报告</small></span><span aria-hidden="true">↗</span></button>{collect&&<button type="button" className="desktop-save-answer" onClick={collect}>收进资料库</button>}{error&&<p role="alert">{error}</p>}
-  <dialog ref={dialog} className="agent-visual-dialog" onCancel={()=>setOpen(false)}><header><strong>研究报告</strong><button type="button" aria-expanded={sharing} onClick={()=>{setSharing(!sharing);setFileId('')}}>分享</button><a href={fileId?'/api/files/'+encodeURIComponent(fileId):'/api/agent/'+route+'?download=true'} download>保存</a><button type="button" onClick={()=>setOpen(false)}>关闭</button></header>
+ return <section className="agent-visual"><button type="button" className="agent-visual-open" onClick={()=>void show()}><CalmIcon name="book"/><span><strong>研究报告</strong><small>打开完整报告</small></span><span aria-hidden="true">↗</span></button>{collect&&<button type="button" className="desktop-save-answer" onClick={collect}>收进资料库</button>}
+  <dialog ref={dialog} className="agent-visual-dialog" onCancel={e=>{e.preventDefault();close()}}><header><strong>研究报告</strong>
+    {onSource&&origin&&(origin.asset_id||origin.note_id||origin.recording_id)&&!origin.unavailable&&
+      <button type="button" onClick={()=>{if(!navigation)setOpen(false);onSource(origin)}}>查看原始依据</button>}<button type="button" aria-expanded={sharing} onClick={()=>{setSharing(!sharing);setFileId('')}}>分享</button><a href={fileId?'/api/files/'+encodeURIComponent(fileId):'/api/agent/'+route+'?download=true'} download>保存</a><button type="button" onClick={close}>返回对话</button></header>
    {open&&sharing&&<ReportSharing key={route} route={route} selected={fileId} onSelect={setFileId} previewReady={!!preview}/>}
-   {open&&(preview?<ReportFrame key={fileId} document={preview}/>:<p role="status">{previewError||'正在打开所选版本…'}</p>)}</dialog></section>;
+   {open&&(error?<p role="alert">{error} <button type="button" onClick={()=>void show()}>重试</button></p>:preview?<ReportFrame key={fileId} document={preview}/>:<p role="status">{previewError||'正在打开所选版本…'}</p>)}</dialog></section>;
 }
 
 export function Clarification({questions,disabled,onReply}:{questions:Question[];disabled:boolean;onReply:(text:string,answers:{questionId:string;text:string}[])=>void}){

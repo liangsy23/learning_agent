@@ -2,7 +2,7 @@ import {CompanionNote} from './CompanionNote';
 import {SelectionEdit} from './SelectionEdit';
 import {useReadingProgress} from './useReadingProgress';
 import {usePageAnnotation} from './usePageAnnotation';
-import {CoursePdf, selectedPassage,type Crop} from './CoursePdf';
+import {CoursePdf, selectedPassage,type Crop,type ReaderSelection,type PdfPosition,type ReaderTarget} from './CoursePdf';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {type Api,jsonBody} from './CalmApp';
 import type {StudySource} from './StudyWorkspace';
@@ -14,6 +14,11 @@ import ChatMarkdown from './ChatMarkdown';
 
 type Props={
   onCrop:(crop:Crop)=>void;
+  returnLabel:string;
+  target?:ReaderTarget;
+  onPosition:(p:PdfPosition)=>void;
+  onTargetReady:(key:string)=>void;
+  onOpenSource:(s:StudySource)=>void;
   onReturnCrop?:()=>void;
   relatedAssets:CourseAsset[];
   relatedNotes:Note[];
@@ -37,7 +42,7 @@ type Props={
   sync:number;
   onChange:(s:StudySource)=>void;
   onSaved:()=>void;
-  onAsk:(s:StudySource,text?:string,study?:Record<string,unknown>)=>void;
+  onAsk:(s:StudySource,text?:string,study?:Record<string,unknown>,selection?:ReaderSelection)=>void;
 };
 
 import {LinkedStudy} from './StudySheet';
@@ -58,7 +63,7 @@ function stripDuplicateH1(content:string,title:string){
 }
 
 export function DesktopReader({
-  onCrop,onReturnCrop,relatedAssets,relatedNotes,linkedNotes,onManage,courseName,assistant,initialCompanion=false,
+  returnLabel,target,onPosition,onTargetReady,onOpenSource,onCrop,onReturnCrop,relatedAssets,relatedNotes,linkedNotes,onManage,courseName,assistant,initialCompanion=false,
   onCloseAssistant,onLibrary,onLearn,onReplay,onOpenAsset,onOpenNote,onDoubt,onRecord,onResume,
   request,source,userKey,sync,onChange,onSaved,onAsk,
 }:Props){
@@ -182,7 +187,28 @@ export function DesktopReader({
     setContent((v:string)=>v.slice(0,s)+before+v.slice(s,e)+after+v.slice(e));
     requestAnimationFrame(()=>{el.focus();el.setSelectionRange(s+before.length,e+before.length);});
   }
-  function ask(){remember();const selected=selectedPassage(scroll.current);onAsk({...source,page:selected.page||page,name:material?.name||source.name},selected.text?'请解释这里：'+selected.text:undefined);}
+  function ask(){
+    const selected=selectedPassage(scroll.current);
+    if(selected.error){setError(selected.error);return;}
+    remember();setError('');setCompanionOpen(false);
+    const selection:ReaderSelection|undefined=selected.text?{kind:'text',text:selected.text,rects:selected.rects}:undefined;
+    onAsk({...source,page:selected.page||page,name:material?.name||source.name},undefined,undefined,selection);
+  }
+  useEffect(()=>{
+    if(!target||target.page!==page||pdf||!ready)return;
+    const text=target.selection?.text;
+    if(text&&scroll.current){
+      const walker=document.createTreeWalker(scroll.current,NodeFilter.SHOW_TEXT);
+      while(walker.nextNode()){
+        const node=walker.currentNode,at=node.textContent?.indexOf(text)??-1;
+        if(at<0)continue;
+        const range=document.createRange();range.setStart(node,at);range.setEnd(node,at+text.length);
+        const selection=window.getSelection();selection?.removeAllRanges();selection?.addRange(range);
+        node.parentElement?.scrollIntoView({block:'center'});break;
+      }
+    }
+    onTargetReady(target.key);
+  },[ready,pdf,target?.key,page]);
   async function latest(){await run(async()=>{const n=await request('workspace/notes/'+source.note_id);setNote(n);setTitle(n.title);setContent(n.content);setEditing(false);setRemoteChanged(false);removeDraft();});}
 
   const renderedNoteBody=useMemo(()=>note?stripDuplicateH1(note.content||'',note.title):'',[note?.content,note?.title]);
@@ -202,7 +228,7 @@ export function DesktopReader({
     {/* Unified Clean Single-Row 48px Reader Bar (Eliminates 79-option <select>!) */}
     <div className="desktop-reader-toolbar">
       <div className="desktop-reader-title">
-        <button className="reader-icon-btn" aria-label="返回" onClick={onLibrary}>‹</button>
+        <button className="workspace-back" onClick={onLibrary}><CalmIcon name="back"/>{returnLabel}</button>
         <button
           type="button"
           className={'reader-drawer-toggle'+(drawerOpen?' is-active':'')}
@@ -240,7 +266,7 @@ export function DesktopReader({
           {!image&&<button className="desktop-primary" disabled={!ready} onClick={()=>{remember();onLearn({...source,page})}}>学这一页</button>}
           {(pdf||textMode)&&<button type="button" className={companionOpen?'desktop-primary':'desktop-outline'} onClick={()=>{const next=!companionOpen;setCompanionOpen(next);if(next&&assistant)onCloseAssistant();}}>对照笔记</button>}
         </>}
-        {!editing&&<button className="desktop-link" onClick={()=>{if(!assistant&&companionOpen)setCompanionOpen(false);assistant?onCloseAssistant():ask();}}>{assistant?'收起助手':source.note_id?'问这篇笔记':'问这一页'}{!assistant&&' ↗'}</button>}
+        {!editing&&<button className="desktop-link" onMouseDown={e=>e.preventDefault()} onClick={()=>{assistant?onCloseAssistant():ask();}}>{assistant?'收起助手':source.note_id?'问这篇笔记':'问这一页'}{!assistant&&' ↗'}</button>}
       </div>
     </div>
 
@@ -323,16 +349,16 @@ export function DesktopReader({
               {linkedNotes.length>0&&<nav aria-label="关联笔记" className="note-links">关联笔记
                 {linkedNotes.map(n=><button key={n.id} onClick={()=>onOpenNote(n)}>{n.title}</button>)}
               </nav>}
-              {note.source.asset_id&&<a className="desktop-link" href={'/workspace?asset='+encodeURIComponent(note.source.asset_id)+'&page='+(note.source.page||1)}>
+              {note.source.asset_id&&<a className="desktop-link" onClick={e=>{if(!e.ctrlKey&&!e.metaKey){e.preventDefault();onOpenSource({...note.source,note_id:undefined});}}} href={'/workspace?asset='+encodeURIComponent(note.source.asset_id)+'&page='+(note.source.page||1)}>
                 查看原课件 · 第 {note.source.page||1} 页
               </a>}
-              <LinkedStudy key={note.id} source={note.source} open={s=>onChange(s)} ask={(text,hint)=>onAsk(note.source,text,hint)}/>
+              <LinkedStudy key={note.id} source={note.source} open={onOpenSource} ask={(text,hint)=>onAsk(note.source,text,hint)}/>
               <ChatMarkdown text={renderedNoteBody} note/>
             </article>
           ):<p className="desktop-muted">正在读取笔记…</p>
         ):source.asset_id?(
           image?<article className="desktop-image-preview"><img src={'/api/files/'+source.asset_id+'/image'} alt={source.name||'学习资料'}/></article>:
-          pdf?<CoursePdf userKey={userKey} onCrop={crop=>{setCompanionOpen(false);onCrop(crop)}} onFailure={slides?()=>setTextMode(true):undefined} onReady={setRenderedPage} asset={source.asset_id} page={page} onPage={p=>onChange({...source,page:p})}/>:
+          pdf?<CoursePdf userKey={userKey} target={target} onPosition={onPosition} onTargetReady={onTargetReady} onAskSelection={ask} onCrop={crop=>{setCompanionOpen(false);onCrop(crop)}} onFailure={slides?()=>setTextMode(true):undefined} onReady={setRenderedPage} asset={source.asset_id} page={page} onPage={p=>onChange({...source,page:p})}/>:
           material?.page===page?<article className="desktop-paper"><h1>{material.name}</h1><ChatMarkdown text={(textMode?material.text?.replace(/\n/g,'  \n'):material.text)||'本页没有可读取的文字。'} note/></article>:
           <div className="desktop-empty">{error?<a href={'/api/files/'+source.asset_id} download>下载原文件</a>:'正在打开资料…'}</div>
         ):null}

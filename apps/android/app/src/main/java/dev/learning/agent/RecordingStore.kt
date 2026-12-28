@@ -22,6 +22,9 @@ internal data class LocalRecording(
     val marksMs: List<Long> = emptyList(),
     val pageMarks: List<LessonTap> = emptyList(),
     val pagesPending: Boolean = false,
+    val uploadedAt: Long? = null,
+    // Derived from the actual file every time, never trusted from the metadata.
+    val localAudio: File? = null,
 ) {
     val markCount: Int get() = marksMs.size + pageMarks.size
     val offsets: List<Long> get() = (marksMs + pageMarks.map { it.offsetMs }).distinct().sorted()
@@ -59,6 +62,7 @@ internal class RecordingStore(private val directory: File) {
             size = json.optLong("size"),
             message = json.optString("message").takeIf(String::isNotEmpty),
             createdAt = json.getLong("createdAt"),
+            uploadedAt = json.optLong("uploadedAt").takeIf { it > 0 },
             marksMs = marks,
             pagesPending = json.optBoolean("pagesPending"),
             pageMarks = json.optJSONArray("marks")?.objects().orEmpty().mapNotNull { item ->
@@ -80,6 +84,7 @@ internal class RecordingStore(private val directory: File) {
                 .put("size", row.size)
                 .put("message", row.message)
                 .put("createdAt", row.createdAt)
+                .put("uploadedAt", row.uploadedAt)
                 .put("marksMs", marksArray)
                 .put("marks", row.pageMarks.payload())
                 .put("pagesPending", row.pagesPending)
@@ -133,6 +138,7 @@ internal class RecordingStore(private val directory: File) {
             } else stored.state
             return stored.copy(
                 state = state,
+                localAudio = file.takeIf { length > 44 },
                 size = if (state == RecordingUploadState.UPLOADED) stored.size else length,
             )
         }
@@ -143,8 +149,23 @@ internal class RecordingStore(private val directory: File) {
             course = null,
             state = if (lesson == null) RecordingUploadState.UNASSIGNED else RecordingUploadState.SAVED,
             size = length,
+            localAudio = file.takeIf { length > 44 },
             createdAt = file.lastModified(),
         )
+    }
+
+    fun original(id: String): File? {
+        if (!validId(id)) return null
+        return audio().firstOrNull { it.name.endsWith("_$id.wav") && it.length() > 44 }
+    }
+
+    fun restore(row: LocalRecording, file: File) = synchronized(lock) {
+        require(validId(row.id) && row.state == RecordingUploadState.UPLOADED && row.size == file.length())
+        if (original(row.id) == null) {
+            val target = File(directory, "cloud_${row.id}.wav")
+            check(file.renameTo(target))
+            updated()
+        }
     }
 
     fun items(): List<LocalRecording> = synchronized(lock) {

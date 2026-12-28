@@ -18,8 +18,8 @@ export function latest(user:string):Snapshot|null{
   }catch{return null}
 }
 const levels=['检查思路','指出疑点','只给提示','补一步','完整讲解'];
-export function VisualStudy({snapshot,user,request,close,review,update,note,learn}:{
-  snapshot:Snapshot;user:string;request:Api;close:()=>void;review:()=>void;update:(s:Snapshot)=>void;
+export function VisualStudy({snapshot,user,request,close,review,update,note,learn,reference}:{
+  reference?:()=>void;snapshot:Snapshot;user:string;request:Api;close:()=>void;review:()=>void;update:(s:Snapshot)=>void;
   note:(text:string,source:StudySource)=>void;learn:()=>void;
 }){
   const pref='alan-help:'+user;
@@ -161,6 +161,7 @@ export function VisualStudy({snapshot,user,request,close,review,update,note,lear
           onSave={fix=>{persist({events:[...events,stamp('个人校订 · '+fix.kind,fix.original+' → '+fix.revision)]});notify('已保存。公式校订将在服务端复核。')}}/>
       </>:<>
       <figure><img alt="即将发送的课件与手写选区" src={image}/><figcaption>{area}快照 · 改写后请重新截取</figcaption></figure>
+      {reference&&<button className="ink-review-link" type="button" disabled={busy} onClick={reference}>引用原页区域到对话（不含手写）</button>}
       <button type="button" className="ink-review-link" onClick={review} disabled={busy}>手写批改</button>
       {!last&&provider&&<p>确认{area}内容后，写下问题或先记录思路。</p>}
       {visionWarning&&<div className="ink-offline" role="status">

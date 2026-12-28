@@ -1,5 +1,10 @@
 name: learning-foundation
+x-terra: &terra
+  ALAN_TERRA_USERS: ${ALAN_TERRA_USERS:-}
+  ALAN_TERRA_BASE_URL: ${ALAN_TERRA_BASE_URL:-}
+  ALAN_TERRA_TOKEN_FILE: ${ALAN_TERRA_TOKEN_FILE:-}
 x-study-settings: &study-settings
+  <<: *terra
   ALAN_STUDY_AUTO: ${ALAN_STUDY_AUTO:-true}
   ALAN_STUDY_QUIZ: ${ALAN_STUDY_QUIZ:-true}
   ALAN_STUDY_SKILLS: ${ALAN_STUDY_SKILLS:-true}
@@ -52,6 +57,7 @@ services:
     depends_on:
       backend: {condition: service_healthy}
     environment:
+      <<: *terra
       DATABASE_URL: postgresql+psycopg://learning:${POSTGRES_PASSWORD}@db/learning
       FILE_ROOT: /files
       SPEECH_API_KEY: ${SPEECH_API_KEY:-}
@@ -90,6 +96,7 @@ services:
       context: ./apps/web
       additional_contexts:
         alan_shared: ./shared
+        alan_workbook: ./apps/tablet/src/main/assets
     depends_on:
       backend: {condition: service_healthy}
     ports: ["${BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-8080}:8080"]

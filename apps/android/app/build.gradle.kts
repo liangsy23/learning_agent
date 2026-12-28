@@ -11,6 +11,20 @@ val mathAssets = tasks.register<Sync>("prepareMathAssets") {
     from("../../web/node_modules/katex/LICENSE")
     into(layout.buildDirectory.dir("generated/mathAssets/math"))
 }
+// Package the same offline editor used on the web. Deliberately omit the old
+// launcher, login and networking classes. All API requests use the signed-in app.
+val workbookAssets = tasks.register<Sync>("prepareWorkbookAssets") {
+    from("../../tablet/src/main/assets")
+    into(layout.buildDirectory.dir("generated/workbookAssets/workbook"))
+}
+val workbookFiles = tasks.register<Sync>("prepareWorkbookFiles") {
+    from("../../tablet/src/main/java") {
+        include("**/Materials.java", "**/NotebookPdf.java", "**/Problem.java")
+    }
+    into(layout.buildDirectory.dir("generated/workbookFiles"))
+}
+tasks.named("preBuild") { dependsOn(workbookFiles, workbookAssets) }
+
 val reportViewer = tasks.register<Exec>("prepareReportViewer") {
     workingDir("../../web")
     commandLine(providers.environmentVariable("ALAN_NODE").getOrElse("node"), "scripts/build-report.mjs")
@@ -19,14 +33,14 @@ val reportViewer = tasks.register<Exec>("prepareReportViewer") {
 }
 val reportAssets = tasks.register<Sync>("prepareReportAssets") {
     dependsOn(reportViewer)
-    from("../../web/public/report")
+    from("../../web/public/report") { exclude("workbook/**") }
     into(layout.buildDirectory.dir("generated/reportAssets/report"))
 }
 
 // Release lint reads the generated assets directly, before merging the APK.
 tasks.configureEach {
     if ((name.startsWith("merge") && name.endsWith("Assets")) || name.contains("lint", ignoreCase = true)) {
-        dependsOn(mathAssets, reportAssets)
+        dependsOn(mathAssets, reportAssets, workbookAssets)
     }
 }
 
@@ -37,13 +51,15 @@ android {
         applicationId = providers.gradleProperty("alanApplicationId").getOrElse("dev.learning.agent.lan")
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "0.8.0"
+        versionCode = 26
+        versionName = "0.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     sourceSets.getByName("main").assets.srcDir("../../../shared")
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/mathAssets"))
     sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/reportAssets"))
+    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/workbookAssets"))
+    sourceSets.getByName("main").java.srcDir(layout.buildDirectory.dir("generated/workbookFiles"))
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

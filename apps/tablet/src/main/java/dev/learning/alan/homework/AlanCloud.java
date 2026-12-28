@@ -20,7 +20,6 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.net.ssl.HttpsURLConnection;
 
-import dev.learning.alan.homework.MainActivity.Problem;
 
 /** Only the native client handles login. The WebView receives no tokens or passwords. */
 final class AlanCloud {

@@ -41,12 +41,12 @@ private fun examStatus(value: String) = when (value) {
 }
 
 @Composable
-internal fun TimedExams(client: Client, back: () -> Unit, status: @Composable () -> Unit, openStudy:(JSONObject)->Unit, ask:(String)->Unit) {
+internal fun TimedExams(client: Client, back: () -> Unit, status: @Composable () -> Unit, openStudy:(JSONObject)->Unit, initialTopic:String?, ask:(String)->Unit) {
     val scope = rememberCoroutineScope()
     var selected by rememberSaveable { mutableStateOf("") }
-    var topic by rememberSaveable { mutableStateOf("") }
+    var topic by rememberSaveable { mutableStateOf(initialTopic.orEmpty().trim()) }
     var minutes by rememberSaveable { mutableStateOf("30") }
-    var creating by rememberSaveable { mutableStateOf(false) }
+    var creating by rememberSaveable { mutableStateOf(initialTopic != null) }
     var createId by rememberSaveable(topic, minutes) { mutableStateOf(UUID.randomUUID().toString()) }
     var recent by remember { mutableStateOf(emptyList<JSONObject>()) }
     var loaded by remember { mutableStateOf(false) }
@@ -74,7 +74,7 @@ internal fun TimedExams(client: Client, back: () -> Unit, status: @Composable ()
         catch (e: Exception) { error = "试卷暂时无法读取，请重试。" }
     }
     fun leaveList() {
-        if (creating) { creating = false; error = "" } else back()
+        if (creating && initialTopic == null) { creating = false; error = "" } else back()
     }
     val detail = paper
     if (detail != null) {
@@ -84,7 +84,7 @@ internal fun TimedExams(client: Client, back: () -> Unit, status: @Composable ()
         return
     }
     BackHandler { if (selected.isNotEmpty()) selected = "" else leaveList() }
-    CalmSecondaryPage("限时自测", { if (selected.isNotEmpty()) selected = "" else leaveList() }, status,
+    CalmSecondaryPage(if (creating) "模拟考试" else "自测记录", { if (selected.isNotEmpty()) selected = "" else leaveList() }, status,
         actions = { if (!creating && selected.isEmpty()) TextButton(onClick = {
             creating = true; createId = UUID.randomUUID().toString(); error = ""
         }) { Text("新建") } },
@@ -95,12 +95,20 @@ internal fun TimedExams(client: Client, back: () -> Unit, status: @Composable ()
                 if (error.isEmpty()) Text("正在读取试卷…", color = CalmMuted)
             }
             else if (creating) {
-                OutlinedTextField(topic, { topic = it.take(1600) }, label = { Text("考查内容") },
+                if (initialTopic != null) {
+                    Text(if (client.chatAttachmentIds.isNotEmpty() || client.chatContext != null ||
+                            client.quote != null || client.knowledgeIds.isNotEmpty())
+                        "考试只使用下方的考查内容。原草稿、附件、引用和资料仍在对话中，请把必要条件写入考查内容。"
+                    else "确认考查内容与时长后开始。对话中的原草稿会保留。", color = CalmMuted)
+                }
+                OutlinedTextField(topic, { topic = it }, label = { Text("考查内容") },
+                    maxLines = 6, isError = topic.length > 1600,
+                    supportingText = { if (topic.length > 1600) Text("请将考查内容缩短至 1600 字以内。") },
                     placeholder = { Text("例如一阶 RC 电路的时间常数") }, modifier = Modifier.fillMaxWidth(), enabled = !busy)
                 OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit).take(3) },
                     label = { Text("时长（分钟）") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.width(160.dp), enabled = !busy)
-                Button(enabled = !busy && topic.isNotBlank() && minutes.toIntOrNull() in 1..180, onClick = {
+                Button(enabled = !busy && topic.isNotBlank() && topic.length <= 1600 && minutes.toIntOrNull() in 1..180, onClick = {
                     busy = true; error = ""
                     scope.launch {
                         try {
@@ -238,7 +246,7 @@ private fun ExamPaper(client: Client, initial: JSONObject, back: () -> Unit, sta
             if (result == null) {
                 if (editable) Text(if (dirty) "答案待同步" else "答案已同步", color = CalmMuted, fontSize = 13.sp)
                 Button(enabled = !busy && (!conflict || !editable), onClick = {
-                    if (editable) confirm = true else submit()
+                    if (editable && answers.any(String::isBlank)) confirm = true else submit()
                 }) { Text(if (busy) "处理中…" else if (editable) "交卷" else "查看批改") }
             } else {
                 Text("下一步", fontWeight = FontWeight.Medium)
@@ -283,9 +291,9 @@ private fun ExamPaper(client: Client, initial: JSONObject, back: () -> Unit, sta
         }
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false },
-        title = { Text(if (conflict) "放弃本机未同步的改动？" else "现在交卷？") },
-        text = { Text(if (conflict) "服务器将保留另一台设备的答案。" else "交卷后会开始批改。") },
+        title = { Text(if (conflict) "放弃本机未同步的改动？" else "还有未作答的题目") },
+        text = { Text(if (conflict) "服务器将保留另一台设备的答案。" else "第 ${answers.indices.filter { answers[it].isBlank() }.joinToString("、") { (it + 1).toString() }} 题未作答。可以返回补答，或按现有答案交卷。") },
         confirmButton = { TextButton(onClick = { confirm = false; if (conflict) back() else submit() }) {
-            Text(if (conflict) "放弃并返回" else "确认交卷")
-        } }, dismissButton = { TextButton(onClick = { confirm = false }) { Text("取消") } })
+            Text(if (conflict) "放弃并返回" else "仍然交卷")
+        } }, dismissButton = { TextButton(onClick = { confirm = false }) { Text(if (conflict) "取消" else "返回补答") } })
 }

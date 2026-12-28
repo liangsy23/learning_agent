@@ -71,9 +71,9 @@ function createSession(images,grade=false){
 function updateConfig(){
  const state=$('#setApi small'),hint=$('#talk .vaultHint');
  if(state)state.textContent=apiStatus();
- $('#aiInfo').textContent=currentApi.enabled?'DeepSeek Flash':'登录阿蓝';
+ $('#aiInfo').textContent=currentApi.enabled?'阿蓝':'登录阿蓝';
  $('#aiInfo').title=apiStatus();
- if(hint)hint.textContent=currentApi.enabled?(session?.grade?'蓝色编号只用于定位。确认后将预览内容发给 DeepSeek。批改后点纸上红圈看讲解。':'确认后将通过阿蓝服务器把问题和当前选区发给 DeepSeek。'):'截图留在本机。点「登录阿蓝」开启在线答疑，也可先离线验算。'
+ if(hint)hint.textContent=currentApi.enabled?(session?.grade?'蓝色编号只用于定位。发送预览后，点纸上红圈看讲解。':'将发送问题和当前预览中的选区，原件保留在本机。'):'截图留在本机。点「登录阿蓝」开启在线答疑，也可先离线验算。'
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshConfig()});
 window.addEventListener('focus',()=>{if(!panel.hidden||$('#setApi'))refreshConfig()});
@@ -136,7 +136,7 @@ function renderTutor(){
   }
   dialogue.append(div)
  }
- if(s.busy){const d=document.createElement('div');d.className='msg spin';d.innerHTML=glyph('LoaderCircle')+' 等待确认与回答…';dialogue.append(d)}
+ if(s.busy){const d=document.createElement('div');d.className='msg spin';d.innerHTML=glyph('LoaderCircle')+' 正在回答…';dialogue.append(d)}
  $('#ask').disabled=!!s.busy;
  requestAnimationFrame(()=>{dialogue.scrollTop=dialogue.scrollHeight})
 }
@@ -203,7 +203,7 @@ on('#review',()=>{
  if(!book)return;
  if(['box','select'].includes(tool))cancelSelection();
  const corrections=activeCorrections(page());
- dialog('批改作业','<p>批改后，点手写稿上的红圈查看错因与正确解法。仅在确认后发送给 DeepSeek。</p>'+
+ dialog('批改作业','<p>批改后，点手写稿上的红圈查看错因与正确解法。发送前可核对截图。</p>'+
  (corrections.length?'<button class="wide" id="readCorrections">'+glyph('FilePenLine')+'查看本页 '+corrections.length+' 处错题讲解</button>':'')+
  '<button class="wide tint" id="gradeWhole">'+glyph('ClipboardCheck')+'<div><b>批改当前答题页</b><small>预览第 '+(book.at+1)+' 页，可补充题目截图</small></div></button>'+
  '<button class="wide" id="gradePart">'+glyph('Lasso')+'只批改圈选部分</button>'+
@@ -217,6 +217,11 @@ on('#review',()=>{
 });
 on('#history',()=>{
  if(['select','box'].includes(tool))cancelSelection();
+ if(embedded){
+  if(session&&session.book===book.id){panel.hidden=false;collapse(false);renderTutor()}
+  else createSession([]);
+  return
+ }
  closeCorrection();closeTutor(true);window.AlanHub.go('chat')
 });
 window.addEventListener('pagehide',()=>storeSession());

@@ -9,7 +9,8 @@ COPY public public
 COPY src src
 COPY scripts scripts
 COPY --from=alan_shared / /shared
-ENV ALAN_SHARED_ROOT=/shared
+COPY --from=alan_workbook / /workbook-src
+ENV ALAN_SHARED_ROOT=/shared ALAN_WORKBOOK_ROOT=/workbook-src
 RUN npm run build
 FROM nginx:stable-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf

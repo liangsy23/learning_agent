@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import android.text.format.Formatter
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -234,9 +235,33 @@ internal fun RecordingDetails(client: Client, capture: CaptureState, recordings:
     var associationError by remember { mutableStateOf("") }
     val date = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
     val availableLessons = client.timetable.ifEmpty(client::cachedLessons).filterNot { it.optBoolean("cancelled") }
-    ModalBottomSheet(onDismissRequest = close, containerColor = MaterialTheme.colorScheme.surface) {
+    val player = rememberPlayback(client.workbookOwner)
+    var remote by remember { mutableStateOf<Map<String, JSONObject>?>(null) }
+    var cloudRevision by remember { mutableIntStateOf(0) }
+    var cloudNotice by remember { mutableStateOf("") }
+    val uploaded = recordings.filter { it.state == RecordingUploadState.UPLOADED }.map { it.id }
+    val context = LocalContext.current
+    val total = recordings.sumOf { it.localAudio?.length() ?: 0L }
+    LaunchedEffect(uploaded, cloudRevision) {
+        if (uploaded.isEmpty()) return@LaunchedEffect
+        try {
+            cloudNotice = "正在核对云端状态…"
+            remote = (client.apiCall("classroom/recordings") as org.json.JSONArray).objects()
+                .filter { it.optString("id") in uploaded }.associateBy { it.getString("id") }
+            cloudNotice = ""
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { cloudNotice = "云端状态暂不可用，本机原声仍可回听和导出。" }
+    }
+    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
-            Text("录音详情", style = MaterialTheme.typography.titleLarge)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("录音详情", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                if (uploaded.isNotEmpty()) TextButton(onClick = { cloudRevision++ }) { Text("刷新云端") }
+            }
+            Text("本机占用 " + Formatter.formatShortFileSize(context, total) + " · 上传后保留原声", style = MaterialTheme.typography.bodySmall)
+            if (cloudNotice.isNotEmpty()) Text(cloudNotice, style = MaterialTheme.typography.bodySmall)
+            if (player.notice.isNotEmpty()) Text(player.notice, color = CalmBlue)
             if (capture.phase == CapturePhase.RECORDING) {
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("正在录音 · ${capture.course ?: "临时课堂"}")
@@ -251,6 +276,7 @@ internal fun RecordingDetails(client: Client, capture: CaptureState, recordings:
                         Text(row.course ?: "临时录音", style = MaterialTheme.typography.titleMedium)
                         Text(date.format(Date(row.createdAt)), style = MaterialTheme.typography.bodySmall)
                         Text(row.label() + if (row.markCount > 0) " · 含 ${row.markCount} 处课中疑点" else "")
+                        RecordingActions(client, row, player, remote?.get(row.id), remote != null) { cloudRevision++ }
                         if (row.state == RecordingUploadState.UPLOADED && review != null && row.lessonId != null) {
                             TextButton(onClick = {
                                 review(ReviewStart(lesson = row.lessonId, mark = if (row.pagesPending) "" else row.pageMarks.firstOrNull()?.id.orEmpty()))

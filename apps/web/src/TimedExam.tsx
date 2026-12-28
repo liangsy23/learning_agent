@@ -1,3 +1,4 @@
+import {WaveBench} from './WorkspaceMethods';
 import {useEffect,useRef,useState} from 'react';
 import {jsonBody, type Api} from './CalmApp';
 import type {StudySource} from './StudyWorkspace';
@@ -10,9 +11,21 @@ type Exam = Summary & {source?:StudySource;revision:number;questions:{prompt:str
   result?:{total:number;max_points:number;items:Mark[];next_step:string};
   calibration?:{explanation:string;next_step:string;teacher?:{official_result:string}}};
 
-export function TimedExam({request,source,onOpen,onAsk}:{request:Api;source?:StudySource;onOpen?:(value:StudySource)=>void;onAsk?:(value:StudySource,text:string)=>void}) {
+// Offer the calculator only when the question itself states all three values.
+// Never borrow constants from a different exercise or substitute sample data.
+function waveOf(raw:string){
+  const text=raw.replace(/[_{}\\$]/g,'').replaceAll('₀','0').replaceAll('＋','+').replaceAll('−','-');
+  if(!/反射|传输线/.test(text))return;
+  const z0=Number(text.match(/(?:Z0|特性阻抗)\s*(?:为|是|=|：)?\s*(\d+(?:\.\d+)?)\s*(?:Ω|Omega|欧姆)/i)?.[1]);
+  const zl=Number(text.match(/(?:ZL|负载(?:阻抗)?)\s*(?:为|是|=|：)?\s*(\d+(?:\.\d+)?)\s*(?:Ω|Omega|欧姆)/i)?.[1]);
+  const voltage=Number(text.match(/(?:V\+|入射(?:波)?(?:电压|幅度)?)\s*(?:为|是|=|：)?\s*([+-]?\d+(?:\.\d+)?)\s*(?:V|伏)/i)?.[1]);
+  if(z0>0&&zl>=0&&Number.isFinite(voltage))return {kind:'wave' as const,z0,zl,voltage,phase:.74};
+}
+export function TimedExam({request,source,onOpen,onAsk,initialTopic}:{request:Api;initialTopic?:string;source?:StudySource;onOpen?:(value:StudySource)=>void;onAsk?:(value:StudySource,text:string)=>void}) {
   const [recent,setRecent] = useState<Summary[]>([]), [exam,setExam] = useState<Exam|null>(null);
-  const [topic,setTopic] = useState(''), [minutes,setMinutes] = useState('30'), [teacher,setTeacher] = useState('');
+  const [warnMissing,setWarnMissing]=useState(false);
+  const [topic,setTopic] = useState(initialTopic?.slice(0,1600)||''), [minutes,setMinutes] = useState('30'), [teacher,setTeacher] = useState('');
+  useEffect(()=>{if(!exam&&initialTopic)setTopic(initialTopic.slice(0,1600));},[initialTopic]);
   const [answers,setAnswers] = useState<string[]>([]), [busy,setBusy] = useState(false);
   const [error,setError] = useState(''), [saved,setSaved] = useState(''), [conflict,setConflict] = useState(false);
   const [now,setNow] = useState(()=>Date.now()/1000);
@@ -28,7 +41,7 @@ export function TimedExam({request,source,onOpen,onAsk}:{request:Api;source?:Stu
   }
   useEffect(()=>{if(exam?.state!=='active')return;const timer=setInterval(()=>setNow(clock.current.server+(performance.now()-clock.current.origin)/1000),300);return()=>clearInterval(timer);},[exam?.id,exam?.state]);
   function display(value:Exam, restore=false) {
-    current.current=value;setExam(value);setTeacher(value.calibration?.teacher?.official_result || '');
+    setWarnMissing(false);current.current=value;setExam(value);setTeacher(value.calibration?.teacher?.official_result || '');
     let local = value.answers;
     const key = 'alan-exam-draft:'+value.id;
     if (restore && value.state==='active') {
@@ -89,6 +102,7 @@ export function TimedExam({request,source,onOpen,onAsk}:{request:Api;source?:Stu
     const value=await request('workspace/exams/'+exam.id+'/submit',jsonBody({}));
     collision.current=false;display(value);
   }
+  const missing=exam?.questions.flatMap((_,i)=>answers[i]?.trim()?[]:[i+1])||[];
   const marked=exam?.result&&exam.questions.flatMap((q,i)=>{
     const grade=exam.result!.items[i];
     if(grade.points===grade.max_points)return [];
@@ -117,7 +131,7 @@ export function TimedExam({request,source,onOpen,onAsk}:{request:Api;source?:Stu
         <strong>{x.topic}</strong><small>{new Date((x.ends_at-x.minutes*60)*1000).toLocaleString('zh-CN')} · {x.state==='graded'?'查看批改':x.state==='active'?'继续自测':'查看试卷'}</small>
       </button>)}</section>}</>:<>
       <header><h3>{exam.topic}</h3><span>{editing?'剩余 '+Math.floor(remaining/60)+' 分 '+remaining%60+' 秒':exam.result?'已批改':'已封卷'}</span></header>
-      {exam.questions.map((q,i)=><section key={i} className="exam-question">
+      {exam.questions.map((q,i)=><section key={exam.id+'-'+i} className="exam-question">
         <small>第 {i+1} 题 · {q.points} 分</small><ChatMarkdown text={q.prompt}/>
         {editing?<textarea aria-label={'第 '+(i+1)+' 题答案'} rows={3} maxLength={12000} value={answers[i]||''}
           disabled={busy} onChange={e=>{const next=draft.current.slice();next[i]=e.target.value;draft.current=next;setAnswers(next);setSaved('草稿待保存');
@@ -125,6 +139,7 @@ export function TimedExam({request,source,onOpen,onAsk}:{request:Api;source?:Stu
           <p>你的作答 · {exam.answers[i]||'未作答'}</p>}
         {exam.result?.items[i]&&<div><strong>{exam.result.items[i].points} / {exam.result.items[i].max_points} 分</strong>
           <ChatMarkdown text={exam.result.items[i].feedback}/>
+          {waveOf(q.prompt)&&<details><summary>用本题的波形验证</summary><WaveBench initialWave={waveOf(q.prompt)!}/></details>}
           <details><summary>评分点</summary>{exam.result.items[i].criteria.map((v,j)=><p key={j}>{v.earned?'✓':'○'} {v.description}（{v.points} 分）</p>)}</details></div>}
       </section>)}
       {saved&&editing&&<p role="status">{saved}</p>}
@@ -132,7 +147,12 @@ export function TimedExam({request,source,onOpen,onAsk}:{request:Api;source?:Stu
         if(!confirm('用服务器草稿替换当前编辑区？'))return;
         const latest=await request('workspace/exams/'+exam.id);collision.current=false;display(latest);
       })}>读取服务器草稿</button>}
-      {!exam.result?<button className="desktop-primary" disabled={busy||(conflict&&editing)} onClick={()=>void action(submit)}>{busy?'正在处理…':editing?'交卷并批改':'批改已封存的作答'}</button>:
+      {editing&&warnMissing&&missing.length>0&&<div role="status" className="desktop-notice">
+        第 {missing.join('、')} 题还没作答。
+        <button type="button" onClick={()=>{setWarnMissing(false);document.querySelector<HTMLElement>('.timed-exam [aria-label="第 '+missing[0]+' 题答案"]')?.focus()}}>去补答</button>
+        <button type="button" disabled={busy||conflict} onClick={()=>void action(submit)}>仍然交卷</button>
+      </div>}
+      {!exam.result?<button className="desktop-primary" disabled={busy||(conflict&&editing)} onClick={()=>editing&&missing.length?setWarnMissing(true):void action(submit)}>{busy?'正在处理…':editing?'交卷并批改':'批改已封存的作答'}</button>:
         <><h3>{exam.result.total} / {exam.result.max_points} 分</h3><ChatMarkdown text={exam.result.next_step}/>
         <div className="desktop-actions">
           {marked&&onOpen&&<button className="desktop-outline" disabled={busy} onClick={()=>void action(saveReview)}>保存错题到笔记</button>}
@@ -141,7 +161,7 @@ export function TimedExam({request,source,onOpen,onAsk}:{request:Api;source?:Stu
         <details><summary>对照老师的批改</summary><label>老师的评分或评语<textarea value={teacher} maxLength={8000} onChange={e=>setTeacher(e.target.value)}/></label>
           <button disabled={busy||!teacher.trim()} onClick={()=>void action(async()=>display(await request('workspace/exams/'+exam.id+'/calibrate',jsonBody({official_result:teacher.trim()}))))}>核对差异</button></details>
         {exam.calibration&&<><ChatMarkdown text={exam.calibration.explanation}/><ChatMarkdown text={exam.calibration.next_step}/></>}</>}
-      <button disabled={busy} onClick={()=>void action(async()=>{if(editing&&(!window.confirm('返回列表后，倒计时会继续。现在返回吗？')||!await flush()))return;current.current=null;setExam(null);setSaved('');})}>返回自测列表</button>
+      <button disabled={busy} onClick={()=>void action(async()=>{if(editing&&!await flush())return;current.current=null;setExam(null);setSaved('');})}>返回自测列表</button>
     </>}
   </section>;
 }
