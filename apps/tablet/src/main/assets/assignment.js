@@ -62,7 +62,7 @@ window.Assignment=(()=>{
  function details(){
   const a=book.assignment||{};
   dialog('题面与要求','<div class="assignmentForm"><label>题号<input id="taskNo" maxlength="100" value="'+esc(a.number||'')+'"></label>'+
-   '<label>所属课程<select id="assignCourse"><option value="">未分科</option>'+AlanHub.courses.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('')+'</select></label>'+
+   '<label>所属课程<select id="assignCourse"></select></label>'+
    '<label>原题<textarea id="taskText" rows="3" maxlength="6000">'+esc(a.question||'')+'</textarea></label>'+
    '<label>本次要求及与原题的差异<textarea id="taskChange" rows="3" maxlength="6000">'+esc(a.requirement||'')+'</textarea></label>'+
    (a.previous||[]).map(item=>'<details><summary>旧条件 · '+new Date(item.at).toLocaleString()+'</summary>'+esc(item.text)+'<p>涉及 '+page().strokes.filter(s=>!s.mark&&(s.requirement||'')===item.version).length+' 笔</p></details>').join('')+
@@ -70,7 +70,7 @@ window.Assignment=(()=>{
    '<div class="row wrap"><button id="taskCopy">按本题另写</button><button id="taskPhoto">拍题</button><button id="taskLoad">导入题图</button><button id="taskPast">送审稿与帮助</button></div>'+
    '<div class="row wrap"><button id="reviewLayers">分层对照</button><button id="layers">'+(hideEdits?'显示订正':'隐藏订正')+'</button><button id="taskGuide">轻度提示</button><button id="taskPlot">波形试算</button><button id="taskOptions">更多批改方式</button></div></div>'+actions('保存'));
   if(a.image)$('#content img').src=a.image;
-  $('#assignCourse').value=book.courseId||'';
+  AlanHub.fillCoursePicker($('#assignCourse'),book.courseId);
   const commit=()=>{
    book.courseId=$('#assignCourse').value;
    book.assignment={...a,number:$('#taskNo').value.trim(),question:$('#taskText').value.trim()};
@@ -185,7 +185,12 @@ window.Assignment=(()=>{
     await cache.write('courses',{docs:[],...prior,id,name,main:true});changed=true
    }
   }
-  if(changed)await AlanHub.changed()
+  if(changed)await AlanHub.coursesChanged()
+ }
+ let loadingCourses;
+ function refreshCourses(){
+  if(!android||!ready||loadingCourses)return;
+  loadingCourses=native('bookCourses').then(courses).catch(()=>{}).finally(()=>{loadingCourses=null})
  }
  async function open(data){
   if(!ready){jump=data;return}
@@ -215,7 +220,7 @@ window.Assignment=(()=>{
  }
  function init(){
   ready=true;
-  if(android)native('bookCourses').then(courses).catch(()=>{});
+  if(android)refreshCourses();
   else if(embedded)parent.postMessage({type:'book-ready'},location.origin);
   if(jump)open(jump).catch(fail)
  }
@@ -235,5 +240,5 @@ window.Assignment=(()=>{
   })
  }
  on('#camera',()=>importFile(true));
- return {shelf,remember,restore,record,select,refresh,setRequirement,create,ready:init,open,cancel,plot,get initialized(){return ready},get hideEdits(){return hideEdits}}
+ return {shelf,remember,restore,record,select,refresh,refreshCourses,setRequirement,create,ready:init,open,cancel,plot,get initialized(){return ready},get hideEdits(){return hideEdits}}
 })();

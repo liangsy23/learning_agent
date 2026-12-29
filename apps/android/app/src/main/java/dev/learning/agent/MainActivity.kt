@@ -294,27 +294,42 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
 
     private val pdfDownloads = Array(8) { Mutex() }
 
-    internal suspend fun ensurePdfFile(key: String, refresh: Boolean = false): java.io.File = withContext(Dispatchers.IO) {
+    private fun cachedPdf(key: String): File {
         val cacheKey = java.security.MessageDigest.getInstance("SHA-256").digest((origin+"|"+account+"|"+key).toByteArray()).joinToString("") { "%02x".format(it) }
-        val file = java.io.File(getApplication<android.app.Application>().cacheDir, "study-$cacheKey.pdf")
+        return File(getApplication<android.app.Application>().cacheDir, "study-$cacheKey.pdf")
+    }
+
+    private fun invalidatePdf(file: File) {
+        File(file.parentFile, file.name + ".revision").delete()
+        file.delete()
+    }
+
+    internal suspend fun ensurePdfFile(key: String, refresh: Boolean = false): java.io.File = withContext(Dispatchers.IO) {
+        val file = cachedPdf(key)
+        val session = token
         val req = request("workspace/materials/" + UUID.fromString(key) + "/pdf")
-        pdfDownloads[cacheKey.first().code % pdfDownloads.size].withLock {
+        pdfDownloads[file.name.hashCode().mod(pdfDownloads.size)].withLock {
+            if (session != token || cachedPdf(key) != file) throw SessionRejected()
             val stamp = File(file.parentFile, file.name + ".revision")
             if (!refresh && file.isFile && file.length() > 5L && stamp.isFile) {
                 val valid = try {
                     val current = workspace("materials/$key/revision") as JSONObject
                     stamp.readText() == current.getString("revision")
-                } catch (e: SessionRejected) { throw e }
+                } catch (e: SessionRejected) { invalidatePdf(file); throw e }
                 catch (e: ApiRequestRejected) {
-                    if (e.status in listOf(403, 404, 410)) { stamp.delete(); file.delete(); throw e }
+                    if (e.status in listOf(403, 404, 410)) invalidatePdf(file)
                     throw e
                 } catch (_: IOException) { true } // Offline copy, verified again at send time.
+                if (session != token || cachedPdf(key) != file) throw SessionRejected()
                 if (valid) return@withLock file
+                // A known stale revision must never become an offline fallback.
+                invalidatePdf(file)
             }
             var revision: String? = null
             val staged = java.io.File.createTempFile("study-", ".part", file.parentFile)
             try {
                 workspaceHttp.newCall(req).execute().use { r ->
+                    if (r.code in listOf(401, 403, 404, 410)) invalidatePdf(file)
                     if (r.code == 401) throw SessionRejected()
                     if (!r.isSuccessful) throw ApiRequestRejected("课件暂不可用（HTTP ${r.code}）", r.code)
                     revision = r.header("X-Workspace-Revision")
@@ -329,6 +344,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                         throw IOException("课件没有下载完整")
                     }
                 }
+                if (session != token || cachedPdf(key) != file) throw SessionRejected()
                 stamp.delete()
                 if (!staged.renameTo(file)) throw IOException("课件缓存没有写入")
                 revision?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }?.let { stamp.writeText(it) }
@@ -343,7 +359,11 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         filesError = false
         filesNotice = ""
         try {
+            val cached = cachedPdf(id)
             apiCall("files/${java.util.UUID.fromString(id)}", "DELETE")
+            withContext(Dispatchers.IO) {
+                pdfDownloads[cached.name.hashCode().mod(pdfDownloads.size)].withLock { invalidatePdf(cached) }
+            }
             files = files.filterNot { it.id == id }
             filesNotice = "已删除资料"
         } catch (e: CancellationException) {
@@ -1697,24 +1717,60 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         }
     }
 
-    internal suspend fun exportCourseAudio(courseId: String, uri: android.net.Uri) {
-        val owner = workbookOwner
+    internal suspend fun exportCourseAudio(courseId: String, uri: android.net.Uri, owner: String) {
+        if (owner.isBlank() || owner != workbookOwner) throw SessionRejected()
         val req = request("classroom/courses/" + UUID.fromString(courseId) + "/audio.zip")
         withContext(Dispatchers.IO) {
             execute(req, uploadHttp) { body ->
-                check(owner.isNotBlank() && owner == workbookOwner)
+                check(owner == workbookOwner && body.contentType()?.subtype == "zip")
                 val out = getApplication<android.app.Application>().contentResolver.openOutputStream(uri, "wt") ?: error("无法写入文件")
-                out.use { dest -> body.byteStream().use { input -> check(input.copyTo(dest) > 0) } }
+                out.use { dest -> body.byteStream().use { input ->
+                    val block = ByteArray(65536)
+                    var written = 0L
+                    while (true) {
+                        val n = input.read(block)
+                        if (n < 0) break
+                        if (owner != workbookOwner) throw SessionRejected()
+                        dest.write(block, 0, n)
+                        written += n
+                    }
+                    check(written > 0 && (body.contentLength() < 0 || body.contentLength() == written))
+                } }
             }
+        }
+    }
+
+    internal suspend fun deleteCoursePreservingAudio(courseId: String, owner: String) {
+        if (owner.isBlank() || owner != workbookOwner) throw SessionRejected()
+        val lessons = timetable.filter { it.optString("course_id") == courseId }.map { it.getString("id") }.toSet()
+        check(lessons.isNotEmpty()) { "课表已变更，请刷新后再试。" }
+        withContext(Dispatchers.IO) {
+            val store = RecordingStore(classes.directory(owner))
+            val uploaded = store.uploadedForDeletion(lessons, Recorder.captureState.value.recordingId)
+            if (owner != workbookOwner) throw SessionRejected()
+            val result = apiCall("classroom/courses/${UUID.fromString(courseId)}", "DELETE") as JSONObject
+            check(result.getString("deleted") == courseId)
+            uploaded.forEach { store.detachArchived(it) }
+        }
+    }
+
+    internal suspend fun archiveRecording(row: LocalRecording) {
+        val owner = workbookOwner
+        require(owner.isNotBlank() && row.state == RecordingUploadState.UPLOADED)
+        val result = apiCall("classroom/recordings/${UUID.fromString(row.id)}/archive", "POST", JSONObject()) as JSONObject
+        check(result.getString("archived") == row.id)
+        withContext(Dispatchers.IO) {
+            RecordingStore(classes.directory(owner)).detachArchived(row.id)
         }
     }
 
     internal suspend fun purgeArchivedRecording(row: LocalRecording) {
         val key = classes.identity
         require(key.isNotBlank() && signedIn)
-        apiCall("classroom/recordings/" + UUID.fromString(row.id), "DELETE", query = "confirm" to row.id)
+        val result = apiCall("classroom/recordings/" + UUID.fromString(row.id), "DELETE", query = "confirm" to row.id) as JSONObject
+        check(result.getString("deleted") == row.id)
         withContext(Dispatchers.IO) {
-            if (key == classes.identity) RecordingStore(classes.directory(key)).forgetReleased(row.id)
+            RecordingStore(classes.directory(key)).detachArchived(row.id, purged = true)
         }
     }
 

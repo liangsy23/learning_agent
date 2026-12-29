@@ -568,6 +568,70 @@ test('M30 M31 M32 M33 M34 M35 · 不填默认条件，按本题复位并冻结�
   expect(turns).toHaveLength(1);expect(errors).toEqual([]);
 });
 
+test('M40 M42 · 研究期间普通答复独立，停止后从原提纲和两条材料继续',async({page})=>{
+  const {errors,conversation,turns}=await prepare(page);
+  const plan=randomUUID(),topics=[{title:'核对极性',overview:'对照两份讲义'}],cancelled=[];
+  const progress={scope:'course',stage:'核对材料',materials:['讲义甲','讲义乙'],
+    tools:['first.invalid','second.invalid'].map(host=>({host,status:'成功'}))};
+  const add=(role,run_id,text,data={})=>conversation.messages.push({id:randomUUID(),role,run_id,text,data});
+  const finish=(state,text)=>{
+    const run=conversation.research_run.id;
+    conversation.research_run=null;
+    add('assistant',run,text,{research_from:plan,research_state:state,research_progress:progress,research_outline_items:topics});
+  };
+  conversation.messages.push({id:plan,role:'assistant',text:'提纲',data:{products:[{research_outline:{
+    topic:'传输线',sub_topics:topics,progress:{scope:'course',stage:'提纲',tools:[]}}}]}});
+  await page.route('**/api/agent/conversations/*/turns',r=>{
+    const turn=r.request().postDataJSON();
+    turns.push(turn);add('user',turn.id,turn.text);
+    if(turn.config?.background_research){
+      conversation.research_run={id:turn.id,background_research:true,state:'running',research_progress:progress};
+      return r.fulfill({json:conversation.research_run});
+    }
+    add('assistant',turn.id,'普通问题的独立回答');
+    return r.fulfill({json:{id:turn.id,state:'completed',answer:''}});
+  });
+  await page.route('**/api/agent/runs/*',r=>r.fulfill({json:conversation.research_run||{state:'completed'}}));
+  await page.route('**/api/agent/runs/*/cancel',r=>{
+    cancelled.push(r.request().url().split('/').at(-2));
+    finish('cancelled','已核对第一段，第二段待核实');
+    return r.fulfill({json:{accepted:true}});
+  });
+  await page.goto('/');
+  await button(page,'开始研究').click();
+  await expect(button(page,'停止研究')).toBeEnabled();
+  await page.getByLabel('向阿蓝提问').fill('另问一句，驻波是什么？');
+  await button(page,'发送').click();
+  const answers=page.locator('article.chat-message--agent');
+  await expect(answers.filter({hasText:'普通问题的独立回答'})).toHaveCount(1);
+  expect(turns[0]).toMatchObject({research_from:plan,config:{background_research:true,research_scope:'course',confirmed_outline:topics}});
+  expect(turns[1].capability).toBe('chat');
+  expect(turns[1].id).not.toBe(turns[0].id);
+  await page.reload();
+  await button(page,'停止研究').click();
+  const partial=answers.filter({hasText:'已核对第一段，第二段待核实'});
+  await partial.locator('.research-progress summary').click();
+  await expect(partial).toContainText('讲义甲、讲义乙');
+  for(const item of progress.tools)await expect(partial).toContainText(item.host+' · 成功');
+  expect(cancelled).toEqual([turns[0].id]);
+  await page.reload();
+  const supplement='第二段沿用讲义乙的方向';
+  await page.getByLabel('补充研究材料与要求').fill(supplement);
+  await button(page,'按原提纲继续研究').click();
+  await expect(button(page,'停止研究')).toBeEnabled();
+  expect(turns[2]).toMatchObject({research_from:plan,config:{background_research:true,confirmed_outline:topics,
+    research_scope:'course',research_resume:turns[0].id,research_supplement:supplement}});
+  expect(turns[2].id).not.toBe(turns[0].id);
+  finish('completed','已按补充条件核对第二段');
+  await expect(button(page,'停止研究')).toHaveCount(0,{timeout:8000});
+  await page.reload();
+  for(const answer of ['普通问题的独立回答','已核对第一段，第二段待核实','已按补充条件核对第二段'])
+    await expect(answers.filter({hasText:answer})).toHaveCount(1);
+  expect(turns).toHaveLength(3);
+  expect(errors).toEqual([]);
+});
+
+
 test('M37 M38 M39 M41 M44 M45 · 提纲未确认、材料范围和报告试算',async({page})=>{
   const {errors,conversation,turns}=await prepare(page);
   const id=randomUUID(),run=randomUUID();
@@ -853,6 +917,76 @@ test('M13 · 12 份矢量旧稿和 1 份图稿逐本迁入，不覆盖原件',as
   await expect(f.locator('#right')).toBeVisible();
   expect(await f.locator('#right').evaluate(()=>page().strokes.length)).toBe(1);
   expect(errors).toEqual([]);
+});
+
+
+test('M03 · 空课表的两门课程跨浏览器存取，目录迟到和离线重开保留归属',async({page,browser,baseURL})=>{
+  const courses=[{id:randomUUID(),name:'光学'},{id:randomUUID(),name:'电路'}],saved=[];
+  const {errors}=await prepare(page);
+  await page.route('**/api/classroom/courses',r=>r.fulfill({json:courses}));
+  await page.route('**/api/workbook/books/*',r=>{
+    saved.push(r.request().postDataJSON().book);
+    return r.fulfill({json:{revision:1}});
+  });
+  await page.goto('/workbook');
+  const shelf=page.frameLocator('iframe[title="阿蓝作业本"]');
+  for(const [index,course] of courses.entries()){
+    await shelf.locator('#taskCourse').selectOption(course.id);
+    await shelf.locator('[data-sh=new]').click();
+    if(index)await shelf.locator('#emptyBook').click();
+    await expect(shelf.locator('#save span')).toHaveText('已同步');
+    expect(saved[index].courseId).toBe(course.id);
+    await shelf.locator('#books').click();
+  }
+  const second=await browser.newContext({baseURL});
+  let release;
+  const pending=new Promise(resolve=>{release=resolve});
+  try{
+    const other=await second.newPage();
+    const checked=await prepare(other);
+    let offline=false;
+    await other.route('**/api/classroom/courses',async r=>{
+      await pending;
+      return offline?r.abort():r.fulfill({json:courses});
+    });
+    await other.route('**/api/workbook/books',r=>r.fulfill({json:saved.map(({id})=>({id,revision:1}))}));
+    await other.route('**/api/workbook/books/*',r=>{
+      const book=saved.find(row=>r.request().url().endsWith('/'+row.id));
+      return r.fulfill({json:{book,revision:1}});
+    });
+    await other.goto('/workbook');
+    const f=other.frameLocator('iframe[title="阿蓝作业本"]'),rows=f.locator('[data-book]');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toHaveAttribute('data-book',saved[1].id);
+    await rows.first().locator('[data-sh=edit]').click();
+    await expect(f.locator('#shSubject')).toHaveValue(courses[1].id);
+    await f.locator('#shWorkName').fill('保留正在填写的名称');
+    release();
+    await expect(f.locator('#shSubject option:checked')).toHaveText('电路');
+    await expect(f.locator('#shWorkName')).toHaveValue('保留正在填写的名称');
+    await f.locator('#cancel').click();
+    for(const [index,course] of courses.entries()){
+      await f.locator('#taskCourse').selectOption(course.id);
+      await expect(rows).toHaveCount(1);
+      await expect(rows).toHaveAttribute('data-book',saved[index].id);
+      await expect(rows).toContainText(course.name);
+    }
+    await rows.locator('.sh-open').click();
+    await expect(f.locator('#assignmentTitle')).toBeVisible();
+    offline=true;
+    await other.reload();
+    await f.locator('#assignmentTitle').click();
+    await expect(f.locator('#assignCourse option:checked')).toHaveText('电路');
+    await f.locator('#taskNo').fill('第二题');
+    await f.locator('#submit').click();
+    await f.locator('#books').click();
+    await f.locator('#taskCourse').selectOption(courses[1].id);
+    await expect(rows).toHaveAttribute('data-book',saved[1].id);
+    expect([...errors,...checked.errors]).toEqual([]);
+  }finally{
+    release();
+    await second.close();
+  }
 });
 
 

@@ -111,7 +111,7 @@ internal fun CourseFiles(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                     CourseMenu(
-                        currentCourse?.name ?: if (filter == NO_COURSE) "未归类" else "全部课程",
+                        currentCourse?.label ?: if (filter == NO_COURSE) "未归类" else "全部课程",
                         courses,
                         listOf("全部课程" to null, "未归类" to NO_COURSE),
                     ) { filter = it }
@@ -163,7 +163,7 @@ internal fun CourseFiles(
         }
         grouped.forEach { (courseId, files) ->
             if (filter == null) item(key = "file-group:$courseId") {
-                val label = courses.find { it.id == courseId }?.name ?: "未归类"
+                val label = courses.find { it.id == courseId }?.label ?: "未归类"
                 CalmLabel(label)
             }
             items(files.sortedWith { a, b -> naturalCompare(a.name, b.name) }, key = { "asset:${it.id}" }) { file ->

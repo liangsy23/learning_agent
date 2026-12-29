@@ -57,3 +57,5 @@
 .passage-actions {display:flex;gap:6px;flex-wrap:wrap;padding:0 4px 8px}
 .calm-app .passage-actions button {cursor:pointer;font:inherit;font-size:.87rem;color:#2058bd;background:#f0f5ff;border:1px solid #d8e5ff;padding:7px 12px;min-height:36px;border-radius:16px}
 .calm-app .passage-actions button:hover {background:#e2edff}
+
+.calm-app .follow-receipt > span { display: block; margin-top: 4px; line-height: 1.45; }

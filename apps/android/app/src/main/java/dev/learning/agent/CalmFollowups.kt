@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -155,8 +156,23 @@ internal fun CalmFollowups(
     var checking by remember {mutableStateOf(false)}
     var checkError by remember {mutableStateOf("")}
     val previewScope=rememberCoroutineScope()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)) {
-        if (adding) item {
+    val listState = rememberLazyListState()
+    var newlySaved by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(newlySaved, goals, goalError) {
+        val id = newlySaved ?: return@LaunchedEffect
+        val index = goals.indexOfFirst { it.optString("id") == id }
+        if (goalError.isNotEmpty()) newlySaved = null
+        else if (index >= 0) {
+            // Goal rows form the tail. Let Compose apply the updated item provider first.
+            withFrameNanos { }
+            listState.scrollToItem((listState.layoutInfo.totalItemsCount - goals.size + index).coerceAtLeast(0))
+            newlySaved = null
+        }
+    }
+    // A keyed list keeps its first visible item when a new row is prepended.
+    // Keep the explicitly opened input outside it so it remains reachable at any scroll position.
+    Column(Modifier.fillMaxSize()) {
+        if (adding) Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(top = 10.dp)) {
             OutlinedTextField(line,{line=it.take(1000)},Modifier.fillMaxWidth().padding(bottom=14.dp),enabled=!checking,
                 shape=RoundedCornerShape(17.dp),maxLines=4,placeholder={Text("明晚八点提醒我复习信道容量",fontSize=14.sp)},
                 trailingIcon={IconButton(enabled=line.isNotBlank()&&!checking,modifier=Modifier.semantics { contentDescription="查看安排" },onClick={
@@ -170,77 +186,79 @@ internal fun CalmFollowups(
                 }){CalmGlyph(if(checking)"more" else "up")}})
             if(checkError.isNotBlank())Text(checkError,color=MaterialTheme.colorScheme.error)
         }
-        item(key="continuations"){ Column {FollowQueue(client,openStudy,openExam)} }
-        item(key = "next-step") {
-            StudyNow(client, NextPlace.Follow, openStudy, active = !quiet && !sentence &&
-                !editing && selectedGoal == null && scheduledReview == null, compose = ask, ask = askStudy)
-        }
-
-        if (recommendations.isNotEmpty() || history.isNotEmpty()) item {
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (recommendations.isNotEmpty()) Text("为你推荐", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.weight(1f))
-                if (history.isNotEmpty()) TextButton(onClick = { showHistory = true }) { Text("练过的题") }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)) {
+            item(key="continuations"){ Column {FollowQueue(client,openStudy,openExam)} }
+            item(key = "next-step") {
+                StudyNow(client, NextPlace.Follow, openStudy, active = !quiet && !sentence &&
+                    !editing && selectedGoal == null && scheduledReview == null, compose = ask, ask = askStudy)
             }
-        }
-        items(recommendations, key = { "review-" + it.getString("id") }) { item ->
-            val id = item.getString("id")
-            var menu by remember { mutableStateOf(false) }
-            val action = if (item.optString("state") == "practicing") "继续练习" else "练一题"
-            Surface(color = Color(0xFFF4F7FB), shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f).testTag("review-$id").clickable(enabled = !busy, onClickLabel = action) { startReview(id) }
-                        .padding(start = 18.dp, top = 15.dp, bottom = 14.dp)) {
-                        item.optionalText("course")?.let { Text(it, color = CalmMuted, fontSize = 13.sp) }
-                        Text(item.getString("title"), fontSize = 17.sp, fontWeight = FontWeight.Medium,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                        item.optionalText("reason")?.let {
-                            Text(it, fontSize = 14.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+
+            if (recommendations.isNotEmpty() || history.isNotEmpty()) item {
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (recommendations.isNotEmpty()) Text("为你推荐", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.weight(1f))
+                    if (history.isNotEmpty()) TextButton(onClick = { showHistory = true }) { Text("练过的题") }
+                }
+            }
+            items(recommendations, key = { "review-" + it.getString("id") }) { item ->
+                val id = item.getString("id")
+                var menu by remember { mutableStateOf(false) }
+                val action = if (item.optString("state") == "practicing") "继续练习" else "练一题"
+                Surface(color = Color(0xFFF4F7FB), shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Column(Modifier.weight(1f).testTag("review-$id").clickable(enabled = !busy, onClickLabel = action) { startReview(id) }
+                            .padding(start = 18.dp, top = 15.dp, bottom = 14.dp)) {
+                            item.optionalText("course")?.let { Text(it, color = CalmMuted, fontSize = 13.sp) }
+                            Text(item.getString("title"), fontSize = 17.sp, fontWeight = FontWeight.Medium,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                            item.optionalText("reason")?.let {
+                                Text(it, fontSize = 14.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+                            }
+                            Text("$action →", fontSize = 14.sp, color = CalmBlue, modifier = Modifier.padding(top = 10.dp))
                         }
-                        Text("$action →", fontSize = 14.sp, color = CalmBlue, modifier = Modifier.padding(top = 10.dp))
-                    }
-                    if (item.optString("state") in setOf("available","practicing")) Box {
-                        IconButton(enabled = !busy, onClick = { menu = true },
-                            modifier = Modifier.testTag("review-options-$id").semantics { contentDescription = "推荐选项" }) { CalmGlyph("more", Modifier.size(20.dp)) }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text("提醒我再练") }, onClick = { menu = false; beginSchedule(item) })
-                            DropdownMenuItem(text = { Text("忽略这条推荐") }, onClick = {
-                                menu = false
-                                perform { client.apiCall("advice/recommendations/$id/ignore", "POST", JSONObject()) }
-                            })
+                        if (item.optString("state") in setOf("available","practicing")) Box {
+                            IconButton(enabled = !busy, onClick = { menu = true },
+                                modifier = Modifier.testTag("review-options-$id").semantics { contentDescription = "推荐选项" }) { CalmGlyph("more", Modifier.size(20.dp)) }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text("提醒我再练") }, onClick = { menu = false; beginSchedule(item) })
+                                DropdownMenuItem(text = { Text("忽略这条推荐") }, onClick = {
+                                    menu = false
+                                    perform { client.apiCall("advice/recommendations/$id/ignore", "POST", JSONObject()) }
+                                })
+                            }
                         }
                     }
                 }
             }
-        }
-        if (reviewError.isNotEmpty() || actionError.isNotEmpty() && !editing && scheduledReview == null && selectedGoal == null) item {
-            TextButton(onClick = { actionError = ""; revision++ }) { Text(reviewError.ifEmpty { actionError } + " · 刷新") }
-        }
-        item {
-            if(goals.isNotEmpty()) Text("已安排", fontSize = 18.sp, fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(top = 24.dp, bottom = 7.dp))
-            if (goalError.isNotEmpty()) TextButton(onClick = { revision++ }) { Text("$goalError · 重试") }
-        }
-        item { AgentScheduledTasks(client, {task=it}, revision, goals.isEmpty()) }
-        items(goals, key = { "goal-" + it.getString("id") }) { goal ->
-            val tag = goal.optionalText("recommendation_id")?.let { Modifier.testTag("scheduled-review-$it") } ?: Modifier
-            Column(Modifier.fillMaxWidth().then(tag).clickable { actionError = ""; selectedGoal = goal }.padding(vertical = 15.dp)) {
-                Text(goal.getString("title"), fontSize = 17.sp, fontWeight = FontWeight.Medium)
-                val status = when {
-                    goal.optBoolean("completed") -> "已完成"
-                    goal.optBoolean("paused") -> "已暂停，不再提醒"
-                    goal.optLong("remind_at") > 0 -> reminderTime(goal.getLong("remind_at")) + " 提醒"
-                    else -> "已记录 · 未设置提醒时间"
-                }
-                Text("提醒我 · "+status, fontSize = 14.sp, color = CalmMuted, modifier = Modifier.padding(top = 6.dp))
+            if (reviewError.isNotEmpty() || actionError.isNotEmpty() && !editing && scheduledReview == null && selectedGoal == null) item {
+                TextButton(onClick = { actionError = ""; revision++ }) { Text(reviewError.ifEmpty { actionError } + " · 刷新") }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        }
+            item {
+                if(goals.isNotEmpty()) Text("已安排", fontSize = 18.sp, fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(top = 24.dp, bottom = 7.dp))
+                if (goalError.isNotEmpty()) TextButton(onClick = { revision++ }) { Text("$goalError · 重试") }
+            }
+            item { AgentScheduledTasks(client, {task=it}, revision, goals.isEmpty()) }
+            items(goals, key = { "goal-" + it.getString("id") }) { goal ->
+                val tag = goal.optionalText("recommendation_id")?.let { Modifier.testTag("scheduled-review-$it") } ?: Modifier
+                Column(Modifier.fillMaxWidth().then(tag).clickable { actionError = ""; selectedGoal = goal }.padding(vertical = 15.dp)) {
+                    Text(goal.getString("title"), fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                    val status = when {
+                        goal.optBoolean("completed") -> "已完成"
+                        goal.optBoolean("paused") -> "已暂停，不再提醒"
+                        goal.optLong("remind_at") > 0 -> reminderTime(goal.getLong("remind_at")) + " 提醒"
+                        else -> "已记录 · 未设置提醒时间"
+                    }
+                    Text("提醒我 · "+status, fontSize = 14.sp, color = CalmMuted, modifier = Modifier.padding(top = 6.dp))
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
 
+        }
     }
-    if (sentence) preview?.let{ScheduleSentence(client,line,it,{sentence=false}){line="";added();revision++}}
+    if (sentence) preview?.let{ScheduleSentence(client,line,it,{sentence=false}){id -> newlySaved=id;line="";added();revision++}}
     if (showHistory) ModalBottomSheet(onDismissRequest = { showHistory = false }) {
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {

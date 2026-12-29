@@ -101,7 +101,9 @@ export type LessonBrief = {
 };
 
 const learningMethods:Record<LearningMethod,string>={visual:'交互可视化',research:'深度研究',exam:'模拟考试',socratic:'苏格拉底式引导',feynman:'费曼学习'};
+export type AssistantSheet=''|'add'|'history'|'import'|'knowledge'|'speech'|'dictate'|'material';
 type Props = {
+  sheetControl?:{value:AssistantSheet;change:(value:AssistantSheet)=>void};
   userId?:string;
   onExam?:(context:ActiveContext|null|undefined,topic:string)=>void;
   report?:{id:string;show:(id:string)=>void;close:()=>void};
@@ -186,7 +188,8 @@ export function Assistant(props: Props) {
   currentDraft.current=draft;
   const [draftFiles,setDraftFiles]=useState<DraftFile[]>([]);
   const filePicker=useRef<HTMLInputElement>(null),camera=useRef<HTMLInputElement>(null);
-  const [sheet,setSheet]=useState<''|'add'|'history'|'import'|'knowledge'|'speech'|'dictate'|'material'>('');
+  const [localSheet,setLocalSheet]=useState<AssistantSheet>('');
+  const sheet=props.sheetControl?.value??localSheet,setSheet=props.sheetControl?.change??setLocalSheet;
   useEffect(()=>{
     if(!sheet)return;
     const escape=(event:globalThis.KeyboardEvent)=>{if(event.key==='Escape')setSheet('')};
@@ -835,7 +838,7 @@ export function Assistant(props: Props) {
       {sheet==='add'&&<button type="button" disabled={busy||waiting||!loaded} onClick={()=>setSheet('speech')}>英语口语</button>}
       {sheet==='add'&&<button type="button" onClick={()=>setSheet('knowledge')}>资料组</button>}
       {sheet==='knowledge'&&<AgentKnowledge selected={knowledgeIds} onChange={(ids,titles)=>{setKnowledgeIds(ids);setKnowledgeTitles(titles);}}/>}
-      {sheet==='add'&&<><button type="button" disabled={!canAttach||atLimit} onClick={()=>{setSheet('');camera.current?.click()}}><CalmIcon name="camera"/>拍照解题</button><button type="button" onClick={()=>{setSheet('');onRecord?.();}}><CalmIcon name="mic"/>课堂录音</button><button type="button" disabled={!canAttach||atLimit} onClick={()=>{setSheet('');filePicker.current?.click();}}><CalmIcon name="file"/>添加图片或文件</button>{waiting&&<button type="button" onClick={()=>{setSheet('');void client.command('cancel').catch(fail);}}>结束本次学习</button>}</>}
+      {sheet==='add'&&<><button type="button" disabled={!canAttach||atLimit} onClick={()=>{setSheet('');camera.current?.click()}}><CalmIcon name="camera"/>拍照解题</button><button type="button" onClick={()=>{if(!props.sheetControl)setSheet('');onRecord?.();}}><CalmIcon name="mic"/>课堂录音</button><button type="button" disabled={!canAttach||atLimit} onClick={()=>{setSheet('');filePicker.current?.click();}}><CalmIcon name="file"/>添加图片或文件</button>{waiting&&<button type="button" onClick={()=>{setSheet('');void client.command('cancel').catch(fail);}}>结束本次学习</button>}</>}
       {sheet==='history'&&<>
       <div className="history-quick">
        <button type="button" disabled={nextActions.disabled} onClick={()=>{setSheet('');setStudyOpen(true)}}>接着学</button>

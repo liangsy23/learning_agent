@@ -201,11 +201,28 @@ internal class RecordingStore(private val directory: File) {
         }
     }
 
-    fun forgetReleased(id: String) = synchronized(lock) {
+    // Capture in progress may still be a .part file and absent from items().
+    fun uploadedForDeletion(lessons: Set<String>, capturing: String?): List<String> = synchronized(lock) {
+        val rows = items().filter { it.lessonId in lessons }
+        check(capturing == null || read(capturing)?.lessonId !in lessons) {
+            "本课程正在录音，请先结束录音并上传原声。"
+        }
+        check(rows.all { it.state == RecordingUploadState.UPLOADED }) {
+            "本课程还有未上传的原声。请在录音详情中完成上传后再删除课程。"
+        }
+        rows.map { it.id }
+    }
+
+    fun detachArchived(id: String, purged: Boolean = false) = synchronized(lock) {
         check(validId(id))
-        if (read(id)?.state == RecordingUploadState.UPLOADED && original(id) == null) {
+        val current = read(id) ?: return@synchronized
+        if (current.state != RecordingUploadState.UPLOADED) return@synchronized
+        if (purged && original(id) == null) {
             metadata(id).delete()
             updated()
+        } else if (current.lessonId != null) {
+            // Keep the WAV, its title, marks and upload receipt. It must not be uploaded again.
+            save(current.copy(lessonId = null))
         }
     }
 

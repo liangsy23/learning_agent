@@ -18,7 +18,7 @@ import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ScheduleSentence(client:Client, initial:String, preview:JSONObject, close:()->Unit, saved:()->Unit) {
+internal fun ScheduleSentence(client:Client, initial:String, preview:JSONObject, close:()->Unit, saved:(String?)->Unit) {
     val scope=rememberCoroutineScope()
     var sentence by remember { mutableStateOf(initial) }
     var intent by remember { mutableStateOf<JSONObject?>(preview) }
@@ -63,7 +63,7 @@ internal fun ScheduleSentence(client:Client, initial:String, preview:JSONObject,
                             }
                             if(run!=null&&run.optString("state")!="completed")
                                 error=run.optString("error").ifBlank{"安排仍在确认中，请稍后查看。"}
-                            else {saved();close()}
+                            else {saved(result.optJSONObject("goal")?.optionalText("id"));close()}
                         }
                     }catch(e:CancellationException){throw e}
                     catch(e:Exception){error=if(e is ApiRequestRejected)e.message.orEmpty() else "这项安排暂未保存，请重试。"}

@@ -585,8 +585,9 @@ internal fun CalmReader(
                                             .put("selection",JSONObject().put("kind","text").put("text",raw))
                                     }
                                 }) { Text("选文字") }
-                                TextButton(enabled=!busy&&canRemember,onClick={
-                                    savePosition()
+                                // A draft belongs to its author even if the source has been withdrawn.
+                                TextButton(enabled=!busy && (canRemember || drafts.notes.containsKey(sideKey)),onClick={
+                                    if (canRemember) savePosition()
                                     drafts.notes.getOrPut(sideKey) {
                                         val target=JSONObject().put("asset_id",asset).put("page",page)
                                             .put("course_id",association().optionalText("course_id"))

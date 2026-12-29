@@ -11,9 +11,11 @@ import {AgentTasks} from './AgentTasks';
 import {FollowPractice, Recommendations, type Practice} from './FollowPractice';
 import './FollowPractice.css';
 import {FollowQueue} from './FollowQueue';
+import {ReminderStatus} from './ReminderReceipt';
 import {StudyNow} from './StudyNow';
 
 export function CalmFollowups({requestedGoal,onGoalOpened,request,onMenu,onAsk,openStudy,settingsOnly=false,adding=false,added,goBook,goExam}:{requestedGoal?:string;onGoalOpened?:()=>void;goBook?:(id:string,pageId?:string)=>void;goExam?:(id:string)=>void;adding?:boolean;added?:()=>void;request:Api;onMenu:()=>void;onAsk:(s:string,conversation?:string,state?:MethodState)=>void;openStudy?:(source:StudySource)=>void;settingsOnly?:boolean}){
+ const [confirmDelete,setConfirmDelete]=useState(false)
  const [loaded,setLoaded]=useState(false)
  const [receiptError,setReceiptError]=useState('')
  const [result,setResult]=useState<string|null>(null);
@@ -21,8 +23,18 @@ export function CalmFollowups({requestedGoal,onGoalOpened,request,onMenu,onAsk,o
  const [sentence,setSentence]=useState(false),[scheduleRevision,setScheduleRevision]=useState(0);
  const [practice, setPractice] = useState<Practice | null>(null);
  const [goals,setGoals]=useState<any[]>([]),[inbox,setInbox]=useState<any[]>([]),[error,setError]=useState(''),[selected,setSelected]=useState<any>(null),[form,setForm]=useState(false),[title,setTitle]=useState(''),[at,setAt]=useState(''),[prefs,setPrefs]=useState<any>(null),[busy,setBusy]=useState(false);
- async function load(){try{const [g,i,p]=await Promise.all([request('advice/goals'),request('advice/inbox'),request('advice/settings')]);setGoals(g);setInbox(i);setPrefs(p);setLoaded(true);setError('')}catch(e){setError((e as Error).message)}}
- useEffect(()=>{void load();const t=setInterval(load,30000);return()=>clearInterval(t)},[]);
+ async function load(){try{const [g,i,p]=await Promise.all([request('advice/goals?for_android=true'),request('advice/inbox'),request('advice/settings')]);setGoals(g);setSelected((prev:any)=>prev && (g.find((row:any)=>row.id===prev.id)??null));setInbox(i);setPrefs(p);setLoaded(true);setError('')}catch(e){setError((e as Error).message)}}
+ useEffect(()=>{
+   void load()
+   const refresh=()=>{if(!document.hidden)void load()}
+   const t=setInterval(refresh,30000)
+   document.addEventListener('visibilitychange',refresh)
+   return ()=>{clearInterval(t);document.removeEventListener('visibilitychange',refresh)}
+ },[])
+ useEffect(()=>setConfirmDelete(false),[selected?.id,form])
+ const receipt=(g:any)=>g.remind_at||g.delivery==='invalid'
+   ? <ReminderStatus goal={{...g,timezone:prefs?.timezone,delivery:g.completed?'completed':g.paused?'paused':g.delivery||(g.android_ack?'posted':'waiting')}}/>
+   : g.completed?'已完成':g.paused?'已暂停，不再提醒':'已记录 · 未设置提醒时间'
  useEffect(()=>{
    if (!loaded || !requestedGoal || settingsOnly) return
    const goal=goals.find(g=>g.id===requestedGoal)
@@ -62,7 +74,7 @@ export function CalmFollowups({requestedGoal,onGoalOpened,request,onMenu,onAsk,o
  <MethodFollowups onAsk={onAsk}/>
  <Recommendations request={request} open={setPractice} onScheduled={() => void load()}/>
  <AgentTasks hasGoals={!!goals.length} onOpen={setResult} revision={scheduleRevision}>
- {goals.map(g=><button className="calm-task" key={g.id} onClick={()=>setSelected(g)}><strong><i className={g.paused?'paused':''}/>{g.title}</strong><small>提醒我 · {g.completed?'已完成':g.paused?'已暂停，不再提醒':g.remind_at?(g.android_ack?'手机提醒已发出 · ':'')+new Date(g.remind_at*1000).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'已记录 · 未设置提醒时间'}</small></button>)}
+ {goals.map(g=><button className="calm-task" key={g.id} onClick={()=>setSelected(g)}><strong><i className={g.paused?'paused':''}/>{g.title}</strong><small className="follow-receipt">{receipt(g)}</small></button>)}
  </AgentTasks>
 
  {!!inbox.filter(i=>i.state!=='ignored').length&&<><p className="calm-section-label">学习建议</p>{inbox.filter(i=>i.state!=='ignored').map(i=><details key={i.id} className="calm-suggestion"><summary>{i.course} · {i.kind==='preview'?'课前回顾':'课后巩固'}</summary><ChatMarkdown text={i.body}/><button className="calm-link" onClick={()=>onAsk('请帮我进一步讲解：'+i.body.slice(0,500))}>聊聊这个</button><button className="calm-link" onClick={()=>action('advice/'+i.id+'/action',{action:'ignore',edition:i.edition},'POST')}>收起</button></details>)}</>}
@@ -72,7 +84,12 @@ export function CalmFollowups({requestedGoal,onGoalOpened,request,onMenu,onAsk,o
  return <section className={settingsOnly?'calm-settings-overlay calm-section':'calm-section'}>{body}
  {result&&<DelegatedResult id={result} close={()=>setResult(null)}/>}
  {sentence&&preview&&<ScheduleSentence initial={{text:line,intent:preview}} request={request} close={()=>setSentence(false)} saved={()=>{added?.();setLine("");setPreview(null);void load();setScheduleRevision(value=>value+1);}}/>}
- {(selected||form)&&!settingsOnly&&<div className="calm-overlay" onClick={()=>{setSelected(null);setForm(false)}}><section className="calm-sheet" role="dialog" aria-modal="true" aria-label={form?'交代一件事':selected.title} onClick={e=>e.stopPropagation()}><h2>{form?'交代一件事':selected.title}</h2>{form?<form onSubmit={e=>{e.preventDefault();void save()}}><label>要做什么<input autoFocus required value={title} maxLength={160} onChange={e=>setTitle(e.target.value)}/></label><label>什么时候提醒<input type="datetime-local" required value={at} onChange={e=>setAt(e.target.value)}/></label>{error&&<p role="alert">{error}</p>}<button className="calm-primary" disabled={busy||!title.trim()||!at}>保存提醒</button></form>:<>{selected.recommendation_id && !selected.completed && <button type="button" disabled={busy} onClick={openScheduledPractice}>打开练习</button>}{error && <p role="alert">{error}</p>}<button disabled={busy} onClick={()=>action('advice/goals/'+selected.id,{paused:!selected.paused})}>{selected.paused?'继续提醒':'暂停提醒'}</button><button onClick={()=>{setTitle(selected.title);setAt(selected.remind_at?new Date(selected.remind_at*1000-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16):'');setForm(true)}}>修改事项</button><button disabled={busy} onClick={()=>action('advice/goals/'+selected.id,{completed:!selected.completed})}>{selected.completed?'撤销完成':'完成事项'}</button><button disabled={busy} onClick={()=>{if(confirm('结束并删除这项跟进？'))void action('advice/goals/'+selected.id,undefined,'DELETE')}}>结束跟进</button></>}<button onClick={()=>{setForm(false);setSelected(null)}}>关闭</button></section></div>}
+ {(selected||form)&&!settingsOnly&&<div className="calm-overlay" onClick={()=>{setSelected(null);setForm(false)}}><section className="calm-sheet" role="dialog" aria-modal="true" aria-label={form?'交代一件事':selected.title} onClick={e=>e.stopPropagation()}><h2>{form?'交代一件事':selected.title}</h2>{form?<form onSubmit={e=>{e.preventDefault();void save()}}><label>要做什么<input autoFocus required value={title} maxLength={160} onChange={e=>setTitle(e.target.value)}/></label><label>什么时候提醒<input type="datetime-local" required value={at} onChange={e=>setAt(e.target.value)}/></label>{error&&<p role="alert">{error}</p>}<button className="calm-primary" disabled={busy||!title.trim()||!at}>保存提醒</button></form>:<><p className="follow-receipt" aria-live="polite">{receipt(selected)}</p>{selected.recommendation_id && !selected.completed && <button type="button" disabled={busy} onClick={openScheduledPractice}>打开练习</button>}{error && <p role="alert">{error}</p>}<button disabled={busy} onClick={()=>action('advice/goals/'+selected.id,{paused:!selected.paused})}>{selected.paused?'继续提醒':'暂停提醒'}</button><button onClick={()=>{setTitle(selected.title);setAt(selected.remind_at?new Date(selected.remind_at*1000-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16):'');setForm(true)}}>修改事项</button><button disabled={busy} onClick={()=>action('advice/goals/'+selected.id,{completed:!selected.completed})}>{selected.completed?'撤销完成':'完成事项'}</button><button disabled={busy} onClick={()=>setConfirmDelete(true)}>结束跟进</button>
+ {confirmDelete&&<div role="group" aria-label="确认移除事项">
+    <p>删除这项跟进后，将不再收到提醒。</p>
+    <button disabled={busy} onClick={()=>setConfirmDelete(false)}>取消</button>
+    <button disabled={busy} onClick={()=>void action('advice/goals/'+selected.id,undefined,'DELETE')}>确认删除</button>
+ </div>}</>}<button onClick={()=>{setForm(false);setSelected(null)}}>关闭</button></section></div>}
  </section>
 }
 

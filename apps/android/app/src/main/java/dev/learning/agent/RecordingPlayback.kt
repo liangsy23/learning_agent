@@ -232,7 +232,7 @@ internal fun RecordingActions(
         text = { Text(when (confirm) {
             "release" -> "核对云端和本机内容一致后，只移除手机上的 WAV。下次回听需要联网下载。"
             "archive" -> "保留原声和转写，停止课堂整理。可在全部录音中继续回听。"
-            else -> "这会永久删除云端原声及转写，无法撤销。请先导出备份，其他设备上的本机副本会保留。"
+            else -> "这会永久删除云端原声及转写，无法撤销。请先导出备份。已保存在本机或其他设备的 WAV 会保留。"
         }) },
         confirmButton = { TextButton(onClick = {
             val action = confirm
@@ -241,7 +241,7 @@ internal fun RecordingActions(
                 if (player.id == row.id) player.close()
                 when (action) {
                     "release" -> client.releaseRecording(row)
-                    "archive" -> client.apiCall("classroom/recordings/" + row.id + "/archive", "POST", JSONObject())
+                    "archive" -> client.archiveRecording(row)
                     else -> client.purgeArchivedRecording(row)
                 }
                 refreshCloud()

@@ -30,6 +30,19 @@
  async function readCourses(){
   courses=(await cache.read('courses')).sort((a,b)=>(a.created||0)-(b.created||0))
  }
+ function fillCoursePicker(picker,id){
+  const options=courses.map(c=>new Option(c.name,c.id));
+  if(id&&!courses.some(c=>c.id===id))options.push(new Option('原课程（暂未载入）',id));
+  picker.replaceChildren(new Option('未分科',''),...options);
+  picker.value=id||''
+ }
+ async function coursesChanged(){
+  await readCourses();
+  // A slow catalogue may arrive after the student has already started editing.
+  const picker=$('#assignCourse')||$('#shSubject');
+  if(picker)fillCoursePicker(picker,picker.value);
+  if(view==='tasks'&&main.firstElementChild)AlanShelves.tasks(main.firstElementChild)
+ }
  async function show(name){
   if(loading)return;
   if(embedded&&name==='chat')name='tasks';
@@ -146,12 +159,13 @@
   try{setFold(localStorage.getItem('alan.hub.fold')==='yes')}catch(_){}
   const last=embedded&&await cache.read('prefs','workspace');
   if(last?.view==='write'&&books.some(b=>b.id===last.book)){
+   await readCourses();
    if(await openWork(last.book))return
   }
   await show(embedded?'tasks':'chat')
  }
  for(const btn of nav.querySelectorAll('[data-hub]'))btn.onclick=()=>show(btn.dataset.hub);
- window.AlanHub={start,back,visible,go:show,is,openWork,newWork,patchBook,get switching(){return loading||openBusy},
+ window.AlanHub={start,back,visible,go:show,is,openWork,newWork,patchBook,fillCoursePicker,coursesChanged,get switching(){return loading||openBusy},
   get courses(){return courses},
   courseName:id=>courses.find(c=>c.id===id)?.name||'',
   status:meta=>AlanGrowth.status(meta),

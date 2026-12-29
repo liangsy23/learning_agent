@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import type {StudySource} from './StudyWorkspace';
 import {useAgentConversation, type TurnOptions} from './AgentClient';
 import {Clarification, MasteryQuestion} from './AgentProducts';
@@ -99,7 +99,8 @@ export function Recommendations({request, open, onScheduled}: {
   const [menu, setMenu] = useState<Recommendation | null>(null);
   const [scheduling, setScheduling] = useState(false);
   const [at, setAt] = useState('');
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const revision = useRef(0);
 
   async function reload() {
@@ -131,9 +132,30 @@ export function Recommendations({request, open, onScheduled}: {
     return () => { revision.current++; clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
   }, [request]);
 
-  useEffect(() => {
-    if (menu) dialog.current?.showModal();
-    else dialog.current?.close();
+  useLayoutEffect(() => {
+    const panel=dialog.current, button=trigger.current;
+    if (!menu || !panel || !button) return;
+    panel.showPopover();
+    const place=()=>{
+      const rect=button.getBoundingClientRect(), gap=6, edge=8;
+      const above=rect.top-gap-edge, below=innerHeight-rect.bottom-gap-edge;
+      panel.style.maxHeight=Math.max(0,above,below)+'px';
+      const height=panel.offsetHeight;
+      const top=below>=height||below>=above?rect.bottom+gap:rect.top-gap-height;
+      panel.style.top=Math.max(edge,top)+'px';
+      panel.style.left=Math.max(edge,Math.min(rect.right,innerWidth-edge)-panel.offsetWidth)+'px';
+    };
+    place();
+    const observer=new ResizeObserver(place);
+    observer.observe(panel);
+    window.addEventListener('resize',place);
+    window.addEventListener('scroll',place,true);
+    panel.querySelector('button')?.focus({preventScroll:true});
+    return ()=>{
+      observer.disconnect();
+      window.removeEventListener('resize',place);
+      window.removeEventListener('scroll',place,true);
+    };
   }, [menu]);
 
   async function act(item: Recommendation, action: 'start' | 'schedule' | 'ignore') {
@@ -166,7 +188,8 @@ export function Recommendations({request, open, onScheduled}: {
         <small>{[item.course, item.state === 'practicing' ? '继续练习' : item.reason].filter(Boolean).join(' · ')}</small>
       </button>
       {['available','practicing'].includes(item.state) && <button type="button" className="calm-icon" disabled={busy} aria-label={item.title + '，更多操作'}
-        onClick={() => {setMenu(item); setScheduling(false); setAt(''); setError('');}}><CalmIcon name="more"/></button>}
+        aria-expanded={menu?.id===item.id} aria-haspopup="dialog"
+        onClick={event => {trigger.current=event.currentTarget;setMenu(item); setScheduling(false); setAt(''); setError('');}}><CalmIcon name="more"/></button>}
     </div>)}
     {showHistory && history.filter(item => item.conversation_id).map(item =>
       <button type="button" className="calm-task" key={item.conversation_id}
@@ -176,18 +199,22 @@ export function Recommendations({request, open, onScheduled}: {
           'zh-CN', {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}) + ' · '}查看批改</small>
       </button>)}
     {error && !menu && <p role="alert">{error} <button className="calm-link" onClick={() => {setError(''); void reload();}}>重新读取</button></p>}
-    <dialog className="follow-options" ref={dialog} aria-label="推荐操作" onCancel={event => {if (busy) event.preventDefault(); else setMenu(null);}}>
-      {menu && <><h2>{menu.title}</h2>
+    {menu && <div className="follow-options" ref={dialog} role="dialog" popover="auto" aria-label="推荐操作"
+      onToggle={event=>{
+        if(event.newState!=='closed')return;
+        setMenu(null);
+        if(document.activeElement===document.body)trigger.current?.focus({preventScroll:true});
+      }}>
+        <h2>{menu.title}</h2>
         {scheduling ? <form onSubmit={e => {e.preventDefault(); void act(menu, 'schedule');}}>
-          <label>什么时候提醒<input required type="datetime-local" value={at} onChange={e => setAt(e.target.value)}/></label>
+          <label>什么时候提醒<input autoFocus required type="datetime-local" value={at} onChange={e => setAt(e.target.value)}/></label>
           <button className="calm-primary" disabled={busy || !at || new Date(at).getTime() <= Date.now()}>保存提醒</button>
         </form> : <>
           <button type="button" disabled={busy} onClick={() => setScheduling(true)}>安排提醒</button>
           <button type="button" disabled={busy} onClick={() => void act(menu, 'ignore')}>忽略这条推荐</button>
         </>}
         {error && <p role="alert">{error}</p>}
-        <button type="button" disabled={busy} onClick={() => setMenu(null)}>关闭</button>
-      </>}
-    </dialog>
+        <button type="button" disabled={busy} onClick={() => {setMenu(null);trigger.current?.focus()}}>关闭</button>
+    </div>}
   </section>;
 }

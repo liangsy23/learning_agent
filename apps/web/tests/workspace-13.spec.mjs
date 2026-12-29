@@ -200,7 +200,7 @@ test('N33 N34 N39–43 N45 N48–50 · 隔离服务器复练与重开',async({pa
 test('N36 · 回执只打开原提醒，失效时不选同名事项',async({page})=>{
  const {conversation}=await prepare(page)
  conversation.messages[0].data.reminders=[{goal_id:'second',title:'实验报告',delivery:'paused'},{goal_id:'missing',title:'实验报告',delivery:'waiting'}]
- await page.route('**/api/advice/goals',r=>r.fulfill({json:[{id:'first',title:'实验报告',paused:false},{id:'second',title:'实验报告',paused:true}]}))
+ await page.route('**/api/advice/goals?for_android=true',r=>r.fulfill({json:[{id:'first',title:'实验报告',paused:false},{id:'second',title:'实验报告',paused:true}]}))
  await page.goto('/')
  await page.locator('.chat-reminder button').first().click()
  const dialog=page.locator('.calm-sheet:visible')
@@ -210,6 +210,39 @@ test('N36 · 回执只打开原提醒，失效时不选同名事项',async({page
  await page.locator('.chat-reminder button').last().click()
  await expect(page.getByText('原事项已移除或不再可用。',{exact:false})).toBeVisible()
  await expect(dialog).toHaveCount(0)
+})
+
+test('N37 · 手机通知回执在列表及详情更新，取消移除不删除',async({page})=>{
+  await prepare(page)
+  const goal={id:'goal37',title:'课堂练习回执',delivery:'waiting',remind_at:1916134200,notify_at:1916137800}
+  let removed=false
+  await page.route('**/api/advice/goals?for_android=true',r=>r.fulfill({json:removed?[]:[goal]}))
+  await page.route('**/api/advice/goals/goal37',r=>{
+    expect(r.request().method()).toBe('DELETE')
+    removed=true
+    return r.fulfill({status:204})
+  })
+  await page.goto('/')
+  await page.locator('nav[aria-label="主导航"]:visible').getByText('跟进').click()
+  const row=page.locator('.calm-task').filter({hasText:goal.title})
+  await expect(row).toContainText('已保存，等待手机同步')
+  await expect(row).toContainText('安静时段结束后提醒')
+  await row.click()
+  const detail=page.getByRole('dialog',{name:goal.title})
+  for(const [delivery,label] of [['blocked','手机通知未开启'],['approximate','系统可能延迟通知'],['exact','提醒时需联网'],['posted','安卓系统已发出通知']]){
+    Object.assign(goal,{delivery,notify_at:delivery==='posted'?0:goal.remind_at})
+    await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')))
+    await expect(row).toContainText(label)
+    await expect(detail).toContainText(label)
+    await expect(detail).not.toContainText('安静时段结束后提醒')
+  }
+  await button(detail,'结束跟进').click()
+  await button(detail,'取消').click()
+  expect(removed).toBe(false)
+  await button(detail,'结束跟进').click()
+  await button(detail,'确认删除').click()
+  await expect(row).toHaveCount(0)
+  expect(removed).toBe(true)
 })
 
 test('N35 N38 提交前预览、修改、暂停、恢复、完成和撤销',async({page})=>{
@@ -403,7 +436,7 @@ test('N25 N26 N27 隔离账号按时间找原声及打开搜索命中的真实�
   await expect(q).toHaveValue('分子')
   await q.fill('微波')
   await button(menu,'作业本').click()
-  await menu.locator('.alan-result').filter({hasText:'微波实验'}).first().click()
+  await menu.locator('.alan-result').getByText('微波实验',{exact:true}).click()
   const notebook=page.frameLocator('iframe[title="阿蓝作业本"]')
   await expect.poll(()=>notebook.locator('body').evaluate(()=>window.AlanHub&&!AlanHub.visible()&&book?.name)).toBe('微波实验')
   await page.goBack()
@@ -418,7 +451,7 @@ test('M09 M10 Web 与安卓在同一底稿上各写一笔',async({page,baseURL})
   await page.goto('/')
   await button(page,'搜索').click()
   await page.locator('.alan-search input').fill('微波')
-  await page.locator('.alan-search .alan-result').filter({hasText:'微波实验'}).first().click()
+  await page.locator('.alan-search .alan-result').getByText('微波实验',{exact:true}).click()
   const body=page.frameLocator('iframe[title="阿蓝作业本"]').locator('body')
   await expect.poll(()=>body.evaluate(()=>window.AlanHub&&!AlanHub.visible()&&book?.name)).toBe('微波实验')
   const id=await body.evaluate(()=>book.id)
@@ -455,7 +488,7 @@ test('M09 M10 跨浏览器十页增量、异页合并及同笔冲突双稿',asyn
     await page.goto('/')
     await button(page,'搜索').click()
     await page.locator('.alan-search input').fill('微波')
-    await page.locator('.alan-search .alan-result').filter({hasText:'微波实验'}).first().click()
+    await page.locator('.alan-search .alan-result').getByText('微波实验',{exact:true}).click()
     const b=page.frameLocator('iframe[title="阿蓝作业本"]').locator('body')
     await expect.poll(()=>b.evaluate(()=>window.AlanHub&&!AlanHub.visible()&&book?.name)).toBe('微波实验')
     return {b,page}
@@ -473,7 +506,10 @@ test('M09 M10 跨浏览器十页增量、异页合并及同笔冲突双稿',asyn
       p.strokes=p.strokes.filter(s=>!s.id.startsWith('mtest')).concat([stroke('mtest1'),stroke('mtest2')])
       save()
     })
-    await expect.poll(async()=> (await pages())[9]?.strokes.some(s=>s.id==='mtest2'),{timeout:8000}).toBe(true)
+    // The retained second stroke may already exist from an earlier conflict test.
+    await expect.poll(async()=> (await pages())[9]?.strokes
+      .filter(s=>['mtest1','mtest2'].includes(s.id)).map(s=>[s.id,s.color]),{timeout:8000})
+      .toEqual([['mtest1','#345678'],['mtest2','#345678']])
     const request=a.page.waitForRequest(r=>r.method()==='PATCH'&&r.url().endsWith('/workbook/books/'+id))
     await a.b.evaluate(()=>{const p=book.pages[9];p.strokes=p.strokes.filter(s=>s.id!=='mtest1');save()})
     const delta=(await request).postDataJSON()

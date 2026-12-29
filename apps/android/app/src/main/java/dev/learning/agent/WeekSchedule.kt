@@ -48,34 +48,55 @@ internal fun WeekSchedule(
     var options by remember { mutableStateOf(false) }
     var importOpen by remember { mutableStateOf(false) }
     var manageOpen by remember { mutableStateOf(false) }
-    var deleteTarget by remember { mutableStateOf<JSONObject?>(null) }
+    val owner = client.workbookOwner
+    val rows = client.timetable.sortedBy { it.optLong("starts") }
+    val courses = courseChoices(rows, emptyList())
+    var deleteTarget by remember(owner) { mutableStateOf<CourseChoice?>(null) }
     var exportCourse by rememberSaveable { mutableStateOf("") }
-    var exportStatus by remember { mutableStateOf("") }
+    var exportOwner by rememberSaveable { mutableStateOf("") }
+    var exportStatus by remember(owner) { mutableStateOf("") }
+    var exporting by remember(owner) { mutableStateOf(false) }
     val exportAudio = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
-        if (uri != null) scope.launch {
-            exportStatus = "正在核验并导出云端原声…"
-            exportStatus = runCatching { client.exportCourseAudio(exportCourse, uri) }
-                .fold({ "已导出全部云端原声。" }, { "导出未完成。请检查是否已有完整云端原声及可用空间。" })
+        val target = exportCourse
+        val requestedBy = exportOwner
+        exportCourse = ""
+        exportOwner = ""
+        if (uri != null && target.isNotBlank() && requestedBy == owner) scope.launch {
+            exporting = true
+            try {
+                exportStatus = "正在核验并导出云端原声…"
+                client.exportCourseAudio(target, uri, requestedBy)
+                exportStatus = "已导出全部云端原声。"
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { exportStatus = "导出未完成。请检查是否已有完整云端原声及可用空间。" }
+            finally { exporting = false }
         }
     }
     var deleteStatus by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf(false) }
     if (importOpen) SchoolImport(client) { importOpen = false }
     if (manageOpen) EdgePanel(onDismissRequest = { if (!deleting) manageOpen = false }, title = { Text("管理课程") },
-        text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { if (exportStatus.isNotBlank()) Text(exportStatus); if (deleteStatus.isNotBlank()) Text(deleteStatus); client.timetable.distinctBy { it.optString("course_id") }.forEach { row ->
+        text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { if (exportStatus.isNotBlank()) Text(exportStatus); if (deleteStatus.isNotBlank()) Text(deleteStatus); courses.forEach { course ->
             TextButton(onClick = {
-                exportCourse = row.getString("course_id")
-                exportAudio.launch(row.optString("course") + "-课堂原声.zip")
-            }, enabled = !deleting) { Text("批量导出原声 · " + row.optString("course")) }
-            TextButton(onClick = { deleteTarget = row }, enabled = !deleting) { Text("删除 · ${row.optString("course")}") }
+                exportCourse = course.id
+                exportOwner = owner
+                try { exportAudio.launch(course.label + "-课堂原声.zip") }
+                catch (_: android.content.ActivityNotFoundException) {
+                    exportCourse = ""
+                    exportOwner = ""
+                    exportStatus = "无法打开系统文件选择器。"
+                }
+            }, enabled = !deleting && !exporting) { Text("批量导出原声 · " + course.label) }
+            TextButton(onClick = { deleteTarget = course }, enabled = !deleting && !exporting) { Text("删除 · " + course.label) }
         } } }, confirmButton = { TextButton(onClick = { manageOpen = false }) { Text("关闭") } })
-    deleteTarget?.let { row -> EdgePanel(onDismissRequest = { if (!deleting) deleteTarget = null }, title = { Text("删除《${row.optString("course")}》？") },
+    deleteTarget?.let { course -> EdgePanel(onDismissRequest = { if (!deleting) deleteTarget = null }, title = { Text("删除《${course.label}》？") },
         text = { Text("删除全部课次和相关提醒。原声解除课程关联后保留在录音列表，可继续回听。错题预约会取消，练习对话移入归档。课件和笔记会保留。") },
         confirmButton = { TextButton(enabled = !deleting, onClick = { scope.launch {
             deleting = true
-            try { client.apiCall("classroom/courses/${row.getString("course_id")}", "DELETE"); deleteTarget = null; deleteStatus = "课程已删除，原声已归档"; client.syncClasses() }
+            try { client.deleteCoursePreservingAudio(course.id, owner); deleteTarget = null; deleteStatus = "课程已删除，原声已归档"; client.syncClasses() }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch(e: Exception) { deleteStatus = e.message ?: "删除失败"; deleteTarget = null }
             finally { deleting = false }
         } }) { Text("确认删除") } }, dismissButton = { TextButton(onClick = { deleteTarget = null }, enabled = !deleting) { Text("取消") } }) }
@@ -92,8 +113,6 @@ internal fun WeekSchedule(
     var historyMenu by remember { mutableStateOf(false) }
     val today = now.atZone(zone).toLocalDate()
     val week = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusWeeks(offset.toLong())
-    val rows = client.timetable.sortedBy { it.optLong("starts") }
-    val courses = courseChoices(rows, emptyList())
     val historyCourse = courses.find { it.id == history }
     val days = rows.filter { row ->
         if (historyCourse != null) row.optString("course_id") == historyCourse.id
@@ -142,7 +161,7 @@ internal fun WeekSchedule(
                     }
                     CalmIcon("forward", "下一周") { offset++ }
                 } else Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(historyCourse.name, fontSize = 17.sp, modifier = Modifier.weight(1f))
+                    Text(historyCourse.label, fontSize = 17.sp, modifier = Modifier.weight(1f))
                     TextButton(onClick = { history = null; offset = 0 }) { Text("返回本周") }
                 }
                 if (client.timetableBusy) LinearProgressIndicator(Modifier.fillMaxWidth())

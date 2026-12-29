@@ -267,21 +267,22 @@ window.AlanShelves=(()=>{
   for(const b of $$('#content [data-sh-pair]'))b.onclick=()=>run(()=>openWith(choices[Number(b.dataset.shPair)],doc))
  }
  function workForm(work,initial,sourceDoc){
-  const list=courseList(),all=library(list),courseId=initial?.id||subject(work?.courseId,list)?.id||'';
+  const list=courseList(),all=library(list),courseId=initial?.id||work?.courseId||'';
   const count=books.filter(b=>(b.courseId||'')===courseId).length;
   const name=work?.name||(sourceDoc?title(sourceDoc).slice(0,55):courseId?'第 '+(count+1)+' 次作业':'作业 '+(books.length+1));
   const mark=work?'<label class="sh-finish"><input id="shDone" type="checkbox" '+(work.done?'checked':'')+'>标记为已完成</label>':'';
   let choices=[];
   form(work?'编辑作业':'新建作业',`<label for="shWorkName">作业名称</label>
    <input type="text" id="shWorkName" value="${esc(name)}" maxlength="55" autocomplete="off">
-   <label for="shSubject">所属课程</label><select id="shSubject">${option('','未分科')+list.map(c=>option(c.id,c.name)).join('')}</select>
+   <label for="shSubject">所属课程</label><select id="shSubject"></select>
    <div id="shChoice"><label for="shSource">左侧资料</label><select id="shSource"></select></div>${mark}`,
    work?'保存':'新建并打开',async()=>{
     const value=$('#shWorkName').value.trim(),id=$('#shSubject').value;
     if(!value)return notify('请输入作业名称。');
     const chosenDoc=choices.find(d=>d.id===$('#shSource').value);
     if(work){
-     const patch={name:value,courseId:id,...withDoc(work,chosenDoc)};
+     const patch={name:value,...withDoc(work,chosenDoc)};
+     if(id!==(work.courseId||''))patch.courseId=id;
      if(!!work.done!==$('#shDone').checked)patch.done=$('#shDone').checked;
      await hub().patchBook(work.id,patch);
      closeDialog();await hub().changed()
@@ -299,7 +300,7 @@ window.AlanShelves=(()=>{
    src.innerHTML=(current?'':option('','暂不选择'))+choices.map(d=>option(d.id,d.name)).join('');
    src.value=choices.some(d=>d.id===id)?id:current?.id||''
   }
-  subj.value=courseId;
+  hub().fillCoursePicker(subj,courseId);
   subj.onchange=()=>refresh(src.value);
   refresh(sourceDoc?.id||work?.active)
  }

@@ -20,10 +20,14 @@ import androidx.compose.ui.viewinterop.AndroidView
 import dev.learning.agent.ApiRequestRejected
 import dev.learning.agent.Client
 import dev.learning.agent.SessionRejected
+import dev.learning.agent.objects
+import dev.learning.agent.optionalText
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import kotlinx.coroutines.*
+import org.json.JSONArray
 import org.json.JSONObject
 
 // Keep the editor alive when temporarily reading a source or checking another tab.
@@ -97,7 +101,10 @@ private class WorkbookHost(
     var photo: File? = null
     lateinit var export: (String) -> Unit
 
-    fun open(): WebView = web ?: WebView(context).apply {
+    fun open(): WebView = web?.apply {
+        // The WebView survives a visit to the course editor.
+        evaluateJavascript("window.Assignment?.refreshCourses()", null)
+    } ?: WebView(context).apply {
         web = this
         tag = "alan-workbook"
         settings.apply {
@@ -161,6 +168,27 @@ private class WorkbookHost(
         }
     }
 
+    private suspend fun bookCourses(): JSONArray {
+        val catalogue = try {
+            (client.apiCall("classroom/courses") as JSONArray).objects()
+        } catch (e: SessionRejected) {
+            throw e
+        } catch (_: IOException) {
+            // The timetable and the editor's own course cache still work offline.
+            emptyList()
+        }
+        val names = linkedMapOf<String, String>()
+        for (row in catalogue) {
+            val id = row.optionalText("id") ?: continue
+            names[id] = row.optionalText("name") ?: continue
+        }
+        for (row in client.timetable) {
+            val id = row.optionalText("course_id") ?: continue
+            names.putIfAbsent(id, row.optionalText("course") ?: continue)
+        }
+        return JSONArray(names.map { (id, name) -> JSONObject().put("id", id).put("name", name) })
+    }
+
     private inner class Bridge {
         private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
@@ -184,9 +212,7 @@ private class WorkbookHost(
                     "openExam" -> { openExam(); JSONObject() }
                     "wave" -> { wave(params); JSONObject() }
                     "cancelAsk" -> { client.cancelWorkbook(owner, params.getString("job")); JSONObject() }
-                    "bookCourses" -> org.json.JSONArray(client.timetable.distinctBy { it.optString("course_id") }
-                        .filter { it.optString("course_id").isNotBlank() }.map { JSONObject()
-                            .put("id", it.optString("course_id")).put("name", it.optString("course")) })
+                    "bookCourses" -> bookCourses()
                     "availableSources" -> client.workbookSources()
                     "openSource" -> {
                         val source = JSONObject()

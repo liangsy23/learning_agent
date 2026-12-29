@@ -184,6 +184,8 @@ async function embeddedWorkbook(browser,failures) {
       let value;
       if(method==='config')value={enabled:true};
       else if(method==='listBooks')value=[];
+      else if(method==='bookCourses')value=location.search.endsWith('student1')?
+        [{id:'unplanned',name:window.renamedCourse||'未排课选修'}]:[];
       else if(method==='availableSources')value={files:[{asset_id:'course-18',name:'讲义.pdf'}],recordings:[]};
       else if(method==='saveBook'){window.lastSave=params;value={revision:params.revision+1}}
       else if(method==='ask'&&params.book_id){window.verify=params;value={text:'离线核对测试'}}
@@ -196,8 +198,10 @@ async function embeddedWorkbook(browser,failures) {
   await p.goto(entry+'student1');await ready(p,'tasks');
   assert.equal(await p.locator('#hubSide').isVisible(),false);
   assert.equal(await p.locator('[data-book]').count(),0);
+  await p.selectOption('#taskCourse','unplanned');
   await p.click('[data-sh=new]');
   await p.waitForFunction(()=>AlanHub.is('write')&&!openBusy);
+  assert.equal(await p.evaluate(()=>book.courseId),'unplanned');
   assert.ok((await p.locator('#right').boundingBox()).height>400);
   await draw(p,.3,.5);
   assert.equal((await ink(p)).length,1);
@@ -216,11 +220,20 @@ async function embeddedWorkbook(browser,failures) {
   await p.reload();
   await p.waitForFunction(()=>window.AlanHub?.is('write')&&typeof book!=='undefined'&&book?.pages[0].strokes.length===1&&!openBusy);
   assert.equal(await p.evaluate(()=>book.sources[0].page),18);
+  await p.click('#assignmentTitle');
+  assert.equal(await p.locator('#assignCourse option:checked').innerText(),'未排课选修');
+  await p.fill('#taskNo','第 2 题');
+  await p.evaluate(()=>{window.renamedCourse='选修课新名';Assignment.refreshCourses()});
+  await p.waitForFunction(()=>document.querySelector('#assignCourse option:checked')?.text==='选修课新名');
+  assert.equal(await p.locator('#assignCourse').inputValue(),'unplanned');
+  assert.equal(await p.locator('#taskNo').inputValue(),'第 2 题');
+  await p.click('#cancel');
   assert.equal(await p.evaluate(()=>window.alanBack()),true);
   await ready(p,'tasks');
   assert.equal(await p.evaluate(()=>window.alanBack()),false);
   await p.goto(entry+'student2');await ready(p,'tasks');
   assert.equal(await p.locator('[data-book]').count(),0);
+  assert.equal(await p.locator('#taskCourse').count(),0);
   await p.goto(entry+'student1');await ready(p,'tasks');
   assert.equal(await p.locator('[data-book]').count(),1);
   await p.close();

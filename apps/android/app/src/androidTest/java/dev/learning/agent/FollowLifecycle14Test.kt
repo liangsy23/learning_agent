@@ -74,7 +74,8 @@ class FollowLifecycle14Test {
         screen.onAllNodes(hasSetTextAction()).onLast().performTextReplacement("明晚九点提醒我"+title)
         ui.click("查看安排")
         ui.click("确认安排")
-        screen.waitUntil(15000){ count("确认安排")==0 && count("已安排")>0 }
+        screen.waitUntil(15000){ count("确认安排")==0 && count(title)>0 }
+        screen.onNodeWithText(title).assertIsDisplayed()
         for (action in listOf("暂停提醒","继续提醒","完成事项","撤销完成","结束跟进")) {
             locate(title)
             ui.click(title)

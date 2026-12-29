@@ -9,8 +9,8 @@ import { Brand } from "./Brand";
 import {LessonReview} from './LessonReview';
 import {type Capture, type ReviewStart, captureTap} from './lessonPath';
 import { MathFormula } from './RichContent';
-import {useCallback,useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
-import {Assistant,type ActiveContext} from './Assistant';
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type FormEvent} from 'react';
+import {Assistant,type ActiveContext,type AssistantSheet} from './Assistant';
 import {type Api,jsonBody} from './CalmApp';
 import {type CourseAsset} from './CourseFiles';
 import {type StudySource} from './StudyWorkspace';
@@ -116,7 +116,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
   const [requestedGoal,requestGoal]=useState<string>()
   const [addingTask,setAddingTask]=useState(false)
   const [bookJump,setBookJump]=useState<any>(null);
-  const [returnMenu,setReturnMenu]=useState<'notes'|'audio'|null>(null);
+  const [sheet,setSheet]=useState<AssistantSheet>('');
   const [examId,setExamId]=useState<string>();
   const [searching,setSearching]=useState(false),[manage,setManage]=useState(false),[tz,setTz]=useState('Asia/Shanghai');
   useEffect(()=>{void request('advice/settings').then(p=>{if(p?.timezone){new Intl.DateTimeFormat('zh-CN',{timeZone:p.timezone});setTz(p.timezone)}}).catch(()=>{})},[request])
@@ -249,6 +249,21 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
       return list;
     })
   },[visiting,recentObjectsKey]);
+  useLayoutEffect(()=>{
+    const player=audio.current;
+    if(view!=='record'||!recordId||!player)return;
+    const remember=()=>{
+      if(!player.readyState)return;
+      const start_ms=Math.round(player.currentTime*1000);
+      setRecentObjects(prev=>{
+        const list=prev.map(item=>objectKey(item)===recordId?{...item,start_ms}:item);
+        try{localStorage.setItem(recentObjectsKey,JSON.stringify(list))}catch{}
+        return list;
+      });
+    };
+    window.addEventListener('pagehide',remember);
+    return ()=>{window.removeEventListener('pagehide',remember);remember()};
+  },[view,recordId,!!activeRecording,recentObjectsKey]);
   const historyItems=[...recentObjects,data.recent?.source as Visit|undefined].filter((o):o is Visit=>!!o)
     .filter((o,i,a)=>objectKey(o)!==objectKey(visiting)&&a.findIndex(j=>objectKey(j)===objectKey(o))===i)
     .map(item=>({item,name:item.book_id?item.name:item.note_id?data.notes.find(n=>n.id===item.note_id)?.title:
@@ -313,31 +328,45 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
     setTermId(active?.term_id||candidates[0]?.id||data.terms.find(t=>t.name===nearest?.term)?.id||data.terms[0].id);defaultTermSet.current=true;
   },[data.terms,courseId]);
 
+  const sideList=()=>shell.current?.querySelector<HTMLElement>('.calm-record-sheet');
   function captureLocation(){
-    const label=reportId?'研究报告':binding?'历次核对':searching?'搜索结果':view==='work'&&!source?.note_id?'第 '+(source?.page||1)+' 页':view==='record'?'课堂原声':title;
+    const account=modal?.type==='account';
+    const label=account?'账号菜单':recordingOpen?'录音列表':weekOpen?'周课表':reportId?'研究报告':binding?'历次核对':searching?'搜索结果':view==='work'&&!source?.note_id?'第 '+(source?.page||1)+' 页':view==='record'?'课堂原声':title;
     const log=document.querySelector('.desktop-assistant .chat-log');
     return {label,reportId,source,view,writing,binding,weekOpen,week,courseId,termId,assistant,recordId,recordTab,activityId,manage,courseTab,tab,openCompanion,
+      account,recordingOpen,sheet,memory,settings,listTop:sideList()?.scrollTop,
       top:surface.current?.scrollTop||0,conversation:log?.scrollTop,search:searching?searchPosition.current:undefined,
       audioTime:audio.current?Math.round(audio.current.currentTime*1000):undefined,priorTime,
       position:pdfPosition.current,selection:target?.page===source?.page?target?.selection:undefined};
   }
-  function restoreLocation(saved?:ReturnType<typeof captureLocation>){
+  function restoreLocation(saved?:ReturnType<typeof captureLocation>,layerOnly=false){
+    setModal(saved?.account?{type:'account'}:null);setRecordingOpen(!!saved?.recordingOpen);
+    setMemory(!!saved?.memory);setSettings(!!saved?.settings);setSheet(saved?.sheet||'');
+    setAssistant(!!saved?.assistant);setWeekOpen(!!saved?.weekOpen);
+    const listTop=saved?.listTop;
+    if(listTop!=null)requestAnimationFrame(()=>{
+      const list=sideList();
+      if(list)list.scrollTop=listTop;
+    });
+    if(layerOnly){
+      if(view==='work'&&source)navigation.replace(url(view,source));
+      return;
+    }
     const r=route();
     const next=saved?.source||r.source;
     focus.current.epoch++;
-    setReportId(saved?.reportId||'');setView(saved?.view||r.view);setManage(!!saved?.manage);setAssistant(!!saved?.assistant);setSnapshot(null);
+    setReportId(saved?.reportId||'');setView(saved?.view||r.view);setManage(!!saved?.manage);setSnapshot(null);
     setSource(next.asset_id||next.note_id||next.recording_id?next:null);
     setActivityId(saved?.activityId||next.activity_id||'');setCourseId(saved?.courseId||next.course_id||'');
     setRecordId(saved?.recordId||next.recording_id||'');setRecordTab(saved?.recordTab||'transcript');
-    setWeekOpen(!!saved?.weekOpen);if(saved?.week)setWeek(saved.week);
+    if(saved?.week)setWeek(saved.week);
     if(saved){setTermId(saved.termId);setCourseTab(saved.courseTab);setTab(saved.tab);}
     if(saved?.view==='workbook'&&saved.writing!==writing){
       setWriting(saved.writing);
       document.querySelector<HTMLIFrameElement>('.workspace-workbook')?.contentWindow?.postMessage(
         {type:'book-view',writing:saved.writing},location.origin);
     }
-    setOpenCompanion(!!saved?.openCompanion);setNotice('');setModal(null);setRecordingOpen(false);
-    setMemory(false);setSettings(false);setReview(undefined);setBinding(!!saved?.binding);
+    setOpenCompanion(!!saved?.openCompanion);setNotice('');setReview(undefined);setBinding(!!saved?.binding);
     if(saved?.search)searchPosition.current=saved.search;
     setSearching(!!saved?.search);
     setPriorTime(saved?.priorTime);setReplay(saved?.audioTime!=null?{ms:saved.audioTime,play:false}:undefined);
@@ -422,15 +451,19 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
     if(view==='work'&&selected)chooseCourse(selected);
     else navigate(view==='work'?'library':'schedule');
   }
-  const prevView=useRef(view);
-  useEffect(()=>{
-    if(returnMenu==='notes'&&prevView.current==='library'&&view!=='library'&&view!=='work'&&view!=='record'){
-      if(view===menuOrigin.current)setModal({type:'account'});
-      setReturnMenu(null)
-    }
-    prevView.current=view
-  },[view,returnMenu]);
-  const menuOrigin=useRef(view);
+  function showAccount(){navigation.pushLayer();setModal({type:'account'})}
+  function showRecordings(){navigation.pushLayer();setSheet('');setModal(null);setRecordingOpen(true)}
+  function showWeek(){navigation.pushLayer();setWeekOpen(true)}
+  function showAssistant(){
+    if(!assistant&&view!=='chat')navigation.pushLayer();
+    setAssistant(true);
+  }
+  function closeAssistant(){if(navigation.layer)history.back();else setAssistant(false)}
+  function changeSheet(next:AssistantSheet){
+    if(!sheet&&next&&next!=='history'&&next!=='import')navigation.pushLayer();
+    if(!next&&sheet&&sheet!=='history'&&sheet!=='import'&&navigation.layer){history.back();return}
+    setSheet(next);
+  }
   const returnLabel='返回'+(navigation.back?.label||(view==='work'?(selected?.name||'资料库'):'学习'));
   useEffect(()=>{if(view==='workbook')setShowWorkbook(true)},[view]);
   useEffect(()=>{
@@ -504,7 +537,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
   function ask(s:StudySource,text='',study?:Record<string,unknown>,selection?:ReaderSelection){
     if(selection)focus.current.epoch++;
     const context=contextOf(s,selection);
-    setSnapshot(null);setContext(context);setAssistant(true);
+    setSnapshot(null);setContext(context);showAssistant();
     setPrompt({seq:++sequence.current,text,context,study,autoSend:!!study});
   }
   async function openReference(source:StudySource,ref?:string){
@@ -1119,7 +1152,11 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
           <nav aria-label="最近打开" className="desktop-course-nav">
             {historyItems.map(({item,name})=><button key={objectKey(item)} title={name} onClick={()=>{
                 if(item.book_id){setBookJump({id:item.book_id,pageId:item.page_id});navigate('workbook')}
-                else open(item)
+                else {
+                  open(item);
+                  if(item.recording_id&&!item.asset_id&&!item.note_id&&item.start_ms!=null)
+                    setReplay({ms:item.start_ms,play:false});
+                }
               }}>
               <CalmIcon name={item.book_id||item.note_id?'edit':item.asset_id?'file':'mic'}/><span className="rail-course-name">{name}{item.page?' · 第 '+item.page+' 页':''}</span>
             </button>)}
@@ -1136,7 +1173,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
       </div>
       <div className="desktop-rail-footer">
 
-        <div className="desktop-user"><span>{user.name.slice(0,1).toUpperCase()}</span><strong>{user.name}</strong><button aria-label="账号设置" onClick={()=>setModal({type:'account'})}><CalmIcon name="more"/></button></div>
+        <div className="desktop-user"><span>{user.name.slice(0,1).toUpperCase()}</span><strong>{user.name}</strong><button aria-label="账号设置" onClick={showAccount}><CalmIcon name="more"/></button></div>
       </div>
     </aside>
 
@@ -1150,16 +1187,16 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
             <button className="workspace-back" onClick={goBack}><CalmIcon name="back"/>{returnLabel}</button>}<strong>{title}</strong>
         </div>
         <div className="desktop-actions">
-          {view==='schedule'&&!manage&&<button className="alan-icon" aria-label="课表与课程管理" onClick={()=>setWeekOpen(true)}><CalmIcon name="calendar"/></button>}
+          {view==='schedule'&&!manage&&<button className="alan-icon" aria-label="课表与课程管理" onClick={showWeek}><CalmIcon name="calendar"/></button>}
           {view==='tools'&&resumeReview&&<button onClick={()=>setReview(resumeReview)}>回到补读</button>}
-          {view!=='chat'&&view!=='tasks'&&view!=='record'&&<button className="alan-icon" aria-label="课堂录音" onClick={()=>setRecordingOpen(true)}><CalmIcon name="mic"/></button>}
+          {view!=='chat'&&view!=='tasks'&&view!=='record'&&<button className="alan-icon" aria-label="课堂录音" onClick={showRecordings}><CalmIcon name="mic"/></button>}
           <div className="alan-mobile">{searchButton}</div>
           {view==='schedule'&&!manage&&<button className="alan-icon" aria-label="资料库" onClick={()=>navigate('library')}><CalmIcon name="folder"/></button>}
           {view==='workbook'&&writing&&<button className="workspace-method" onClick={()=>{navigation.push(location.href);setBinding(true)}}>作业依据</button>}
           {view==='workbook'&&!writing&&<button className="workspace-method" onClick={()=>startExam()}>模拟考试</button>}
-          {!['chat','schedule','tasks'].includes(view)&&<button aria-pressed={assistant} onClick={()=>{setContext(surfaceContext());setAssistant(!assistant)}}>{assistant?'收起助手':'问助手'}</button>}
+          {!['chat','schedule','tasks'].includes(view)&&<button aria-pressed={assistant} onClick={()=>{setContext(surfaceContext());assistant?closeAssistant():showAssistant()}}>{assistant?'收起助手':'问助手'}</button>}
           {view==='tasks'&&<button className="alan-icon" aria-label={addingTask?'收起添加':'添加跟进'} aria-expanded={addingTask} onClick={()=>setAddingTask(v=>!v)}><CalmIcon name={addingTask?'close':'plus'}/></button>}
-          <button className={'desktop-mobile-account'+(railCollapsed?' is-visible':'')} aria-label="账号设置" onClick={()=>setModal({type:'account'})}><CalmIcon name="more"/></button>
+          <button className={'desktop-mobile-account'+(railCollapsed?' is-visible':'')} aria-label="账号设置" onClick={showAccount}><CalmIcon name="more"/></button>
         </div>
       </header>}
       {!online&&<div className="desktop-notice" role="status">离线中 · 可继续编辑本机作业，提问和同步需要网络。</div>}
@@ -1181,12 +1218,12 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
           </div>}
           {(showWorkbook||view==='workbook')&&<Workbook jump={bookJump} courses={data.courses} user={user.id} request={request} visible={view==='workbook'} onWriting={workbookView}
             binding={binding} close={goBack} open={(s,archive)=>{fromArchive.current=!!archive;open(s);if(s.selection)setTarget({key:crypto.randomUUID(),page:s.page||1,selection:s.selection})}} assets={data.assets} recordings={data.recordings} lessons={data.lessons}/>}
-          {view==='workbook'||view==='exam'?null:view==='schedule'?manage?schedule():<LearningHome user={user.id} {...data} term={termId} onTerm={setTermId} open={open} choose={chooseCourse} calendar={()=>setWeekOpen(true)} manage={calendar} timezone={tz} unavailable={error.includes('课表：')}/>:
+          {view==='workbook'||view==='exam'?null:view==='schedule'?manage?schedule():<LearningHome user={user.id} {...data} term={termId} onTerm={setTermId} open={open} choose={chooseCourse} calendar={showWeek} manage={calendar} timezone={tz} unavailable={error.includes('课表：')}/>:
            view==='course'?coursePage():
            view==='library'?library():
            view==='record'?recording():
            view==='tools'?<DesktopTools notes={data.notes} localModel={user.local_model} request={request} assets={data.assets.filter(a=>!isAttachmentAsset(a))} courses={data.courses} courseId={courseId} onCourse={setCourseId} activities={data.activities} initialId={activityId} initialSource={source} onSaved={()=>void refresh()} onOpen={open} onAsk={ask}/>:
-           view==='tasks'?<CalmFollowups requestedGoal={requestedGoal} onGoalOpened={()=>requestGoal(undefined)} goBook={(id,pageId)=>{setBookJump({id,pageId});navigate('workbook')}} goExam={id=>{setExamId(id);setExamSetup({});navigate('exam')}} adding={addingTask} added={()=>setAddingTask(false)} request={request} openStudy={open} onMenu={()=>setSettings(true)} onAsk={(text,conversationId,state?:import('./WorkspaceMethods').MethodState)=>{navigate('chat');setPrompt({seq:++sequence.current,text,conversationId,state})}}/>:
+           view==='tasks'?<CalmFollowups requestedGoal={requestedGoal} onGoalOpened={()=>requestGoal(undefined)} goBook={(id,pageId)=>{setBookJump({id,pageId});navigate('workbook')}} goExam={id=>{setExamId(id);setExamSetup({});navigate('exam')}} adding={addingTask} added={()=>setAddingTask(false)} request={request} openStudy={open} onMenu={()=>{navigation.pushLayer();setSettings(true)}} onAsk={(text,conversationId,state?:import('./WorkspaceMethods').MethodState)=>{navigate('chat');setPrompt({seq:++sequence.current,text,conversationId,state})}}/>:
            view==='work'&&source?<div className="desktop-workbench">
              <DesktopReader book={s=>{
                const crop=!s.selection&&showingCrop?.asset===s.asset_id?showingCrop:null;
@@ -1195,7 +1232,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
                navigate('workbook')
              }} returnLabel={returnLabel} target={target} onTargetReady={targetReady}
                onOpenSource={s=>s.snapshot_id?void openReference(s,s.snapshot_id):open(s)}
-               explain={text=>{setSnapshot(null);setAssistant(true);setPrompt({seq:++sequence.current,text,explain:true})}}
+               explain={text=>{setSnapshot(null);showAssistant();setPrompt({seq:++sequence.current,text,explain:true})}}
                onPosition={p=>{pdfPosition.current=p}}
                onCrop={crop=>{
                  if(!source.asset_id)return;
@@ -1214,14 +1251,14 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
                courseName={courseName(source.course_id)||selected?.name}
                assistant={assistant}
                initialCompanion={openCompanion}
-               onCloseAssistant={()=>setAssistant(false)}
+               onCloseAssistant={closeAssistant}
                onReturnCrop={!assistant&&resume&&resume.asset===source.asset_id?()=>{
                  if(resume.page!==source.page)open({asset_id:resume.asset,page:resume.page,course_id:source.course_id});
                  setSnapshot(resume);setAssistant(true);
                }:undefined}
                onLibrary={goBack}
                onDoubt={(id,page)=>void markPage(id,page)}
-               onRecord={()=>setRecordingOpen(true)}
+               onRecord={showRecordings}
                onResume={resumeReview?()=>setReview(resumeReview):undefined}
                onOpenAsset={openAsset}
                onOpenNote={openNote}
@@ -1275,8 +1312,8 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
             learn={()=>{const s={...source,asset_id:showingCrop.asset,page:showingCrop.page};setActivityId('');setSource(s);setCourseId(s.course_id||'');setAssistant(false);setView('tools');push(url('tools',s))}}
           />}
           {actionFile&&<InteractiveFile file={actionFile} ready={()=>targetReady(actionFile.key)} close={()=>setActionFile(undefined)}/>}
-          <Assistant onNoteReceipt={openNoteReceipt} onNoteCreated={n=>setUndoNote({id:n.id,revision:n.revision})} chatView={()=>({view_id:focus.current.id,focus_epoch:focus.current.epoch})} userId={user.id} onExam={startExam} report={{id:reportId,show:showReport,close:goBack}} assets={data.assets} onAction={applyAction} onReference={openReference} onClosePanel={()=>setAssistant(false)}
-            preferences={{help,setHelp,reasoning,setReasoning}} historyHost={historyHost} searchScope={searching?{request,...data,book:id=>{setBookJump({id});navigate("workbook")},position:searchPosition.current,dismiss:()=>setSearching(false),close:goBack,chat:()=>navigate('chat'),open,course:chooseCourse,library:()=>navigate('library')}:undefined} quiet={recordingOpen||!!modal||settings||!!review||!!showingCrop} active={view==='chat'||assistant} compact={view!=='chat'} adviceCount={0} openStudy={open} viewAdvice={id=>{requestGoal(id);navigate('tasks')}} activeContext={context} onClearContext={()=>setContext(null)} externalPrompt={prompt} onOpenMemory={()=>setMemory(true)} onRecord={()=>setRecordingOpen(true)} onMenu={()=>setModal({type:'account'})} onWorkspaceMutated={()=>{setSync(s=>s+1);void refresh()}} onSaveAnswer={(text,origin,noteTitle)=>setModal({type:'save-answer',text,origin,noteTitle})}/>
+          <Assistant onNoteReceipt={openNoteReceipt} onNoteCreated={n=>setUndoNote({id:n.id,revision:n.revision})} chatView={()=>({view_id:focus.current.id,focus_epoch:focus.current.epoch})} userId={user.id} onExam={startExam} report={{id:reportId,show:showReport,close:goBack}} assets={data.assets} onAction={applyAction} onReference={openReference} onClosePanel={closeAssistant} sheetControl={{value:sheet,change:changeSheet}}
+            preferences={{help,setHelp,reasoning,setReasoning}} historyHost={historyHost} searchScope={searching?{request,...data,book:id=>{setBookJump({id});navigate("workbook")},position:searchPosition.current,dismiss:()=>setSearching(false),close:goBack,chat:()=>navigate('chat'),open,course:chooseCourse,library:()=>navigate('library')}:undefined} quiet={recordingOpen||!!modal||settings||!!review||!!showingCrop} active={view==='chat'||assistant} compact={view!=='chat'} adviceCount={0} openStudy={open} viewAdvice={id=>{requestGoal(id);navigate('tasks')}} activeContext={context} onClearContext={()=>setContext(null)} externalPrompt={prompt} onOpenMemory={()=>{navigation.pushLayer();setMemory(true)}} onRecord={showRecordings} onMenu={showAccount} onWorkspaceMutated={()=>{setSync(s=>s+1);void refresh()}} onSaveAnswer={(text,origin,noteTitle)=>setModal({type:'save-answer',text,origin,noteTitle})}/>
         </aside>
       </div>
     </main>
@@ -1294,12 +1331,12 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
       }}
       onSaved={()=>{setInkVersion(n=>n+1);setNotice('已安排同类练习，可在「跟进」的「错题复习」里查看。')}}/>}
     {modalContents()}
-    {modal?.type==='account'&&<DesktopDialog title={user.name} close={()=>setModal(null)}><div className="desktop-account-menu">
+    {modal?.type==='account'&&<DesktopDialog title={user.name} close={goBack}><div className="desktop-account-menu">
       <label>帮助程度<select value={help} onChange={e=>setHelp(e.target.value)}><option value="">自动</option><option value="只给提示">轻度 · 只给提示</option><option value="补一步">中度 · 补一步</option><option value="完整讲解">深度 · 完整讲解</option></select></label>
       <label>思考投入<select value={reasoning} onChange={e=>setReasoning(e.target.value==='high'?'high':'auto')}><option value="auto">自动</option><option value="high">深度思考</option></select></label>
-      <button onClick={()=>{setModal(null);menuOrigin.current=view;setReturnMenu('notes');setLibraryTab('notes');navigate('library')}}>我的笔记</button>
-      <button onClick={()=>{setModal(null);setReturnMenu('audio');setRecordingOpen(true)}}>本机录音</button>
-      <button onClick={()=>{setModal(null);setMemory(true)}}>关于你</button><button onClick={()=>{setModal(null);setSettings(true)}}>提醒设置</button><button className="desktop-danger" onClick={()=>void mutate(async()=>{await request('logout',{method:'POST'});leave()},'')}>退出登录</button></div></DesktopDialog>}
+      <button onClick={()=>{setLibraryTab('notes');navigate('library')}}>我的笔记</button>
+      <button onClick={showRecordings}>本机录音</button>
+      <button onClick={()=>{navigation.pushLayer();setModal(null);setMemory(true)}}>关于你</button><button onClick={()=>{navigation.pushLayer();setModal(null);setSettings(true)}}>提醒设置</button><button className="desktop-danger" onClick={()=>void mutate(async()=>{await request('logout',{method:'POST'});leave()},'')}>退出登录</button></div></DesktopDialog>}
     {modal&&error&&<div className="desktop-dialog-error" role="alert">{error}</div>}
     {review&&<LessonReview initial={review} assets={data.assets} lessons={data.lessons} request={request}
       close={()=>{setReview(undefined);setResumeReview(undefined);setSync(n=>n+1)}}
@@ -1315,10 +1352,10 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
       }}
     />}
     {view==='schedule'&&!manage&&weekOpen&&<QuickWeek week={week} change={setWeek} lessons={data.lessons} courses={data.courses}
-      choose={chooseCourse} close={()=>setWeekOpen(false)} manage={calendar}/>}
-    <BrowserRecording openCloud={id=>{setRecordingOpen(false);void refresh().then(()=>open({recording_id:id}))}} marker={marker} request={request} lessons={data.lessons} owner={user.id} visible={recordingOpen} close={()=>{setRecordingOpen(!recordingOpen);if(recordingOpen&&returnMenu==='audio'){setModal({type:'account'});setReturnMenu(null)}void refresh()}}/>
-    <MemoryModal open={memory} onClose={()=>setMemory(false)} request={request} openStudy={open}/>
-    {settings&&<CalmFollowups request={request} settingsOnly onMenu={()=>setSettings(false)} onAsk={()=>{}}/>}
+      choose={chooseCourse} close={goBack} manage={calendar}/>}
+    <BrowserRecording openCloud={id=>{setRecordingOpen(false);open({recording_id:id});void refresh()}} marker={marker} request={request} lessons={data.lessons} owner={user.id} visible={recordingOpen} close={()=>{if(recordingOpen)goBack();else showRecordings();void refresh()}}/>
+    <MemoryModal open={memory} onClose={goBack} request={request} openStudy={open}/>
+    {settings&&<CalmFollowups request={request} settingsOnly onMenu={goBack} onAsk={()=>{}}/>}
     <input ref={fileInput} type="file" hidden multiple onChange={async e=>{const files=Array.from(e.target.files||[]);e.target.value='';for(const file of files)await upload(file)}}/>
   </div>;
 }
