@@ -1,5 +1,10 @@
 package dev.learning.agent
 
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
@@ -27,6 +32,9 @@ class FollowupConversationFlowTest {
     private val task=uuid()
     private val result=uuid()
     private val requests=CopyOnWriteArrayList<String>()
+    private val cards=JSONArray()
+    private val changes=CopyOnWriteArrayList<String>()
+    @Volatile private var enabled=true
     private val data=JSONObject()
     private var text="主对话中的入射波结论"
     private fun reply(chain:Interceptor.Chain):Response {
@@ -42,11 +50,30 @@ class FollowupConversationFlowTest {
             "/api/workspace/notes/$task" -> JSONObject().put("id",task).put("title","选项笔记")
                 .put("content",data.optString("action_text")).put("revision",1).put("source",JSONObject())
             "/api/agent/schedules" -> JSONArray().put(JSONObject().put("id",task)
-                .put("title","核对驻波比").put("text","计算驻波比").put("enabled",true)
+                .put("title","核对驻波比").put("text","计算驻波比").put("enabled",enabled)
+                .put("schedule",JSONObject().put("repeat_every_days",7))
                 .put("conversation_id",result).put("state",JSONObject().put("last_status","success")))
-            "/api/agent/conversations/$result" -> JSONObject().put("id",result).put("messages",JSONArray()
-                .put(JSONObject().put("role","assistant").put("text","这次的驻波比为三")))
-            "/api/workspace/continuations","/api/advice/recommendations" -> JSONArray()
+            "/api/agent/conversations/$result" -> {
+                val previous=req.url.queryParameter("before")=="71"
+                val message=JSONObject().put("role","assistant")
+                    .put("text",if(previous) "这次的驻波比为三" else "另一个任务的内容")
+                    .put("data",JSONObject().put("kind","scheduled_result").put("schedule_id",if(previous) task else main))
+                JSONObject().put("id",result).put("messages",JSONArray().put(message))
+                    .apply { if(!previous) put("before",71) }
+            }
+            "/api/agent/schedules/$task/action" -> {
+                val buffer=okio.Buffer()
+                requireNotNull(req.body).writeTo(buffer)
+                val update=JSONObject(buffer.readUtf8())
+                check(update.getString("conversation_id")==result && req.method=="POST")
+                val action=update.getString("action")
+                check(action in setOf("pause","resume"))
+                enabled=action=="resume"
+                changes.add(action)
+                JSONObject().put("state","completed")
+            }
+            "/api/workspace/continuations" -> cards
+            "/api/advice/recommendations" -> JSONArray()
             "/api/agent/study-now" -> JSONObject().put("muted",JSONArray())
             else -> return chain.proceed(req)
         }
@@ -79,6 +106,44 @@ class FollowupConversationFlowTest {
         screen.waitUntil(15000){nodes.fetchSemanticsNodes().isNotEmpty()}
         nodes.onFirst().performClick()
     }
+    @Test fun separateSourcesAndPauseRecurringJob() {
+        val client=loggedIn()
+        val received=CopyOnWriteArrayList<JSONObject>()
+        val audio=uuid()
+        val pdf=uuid()
+        val src=JSONObject().put("recording_id",audio).put("asset_id",pdf).put("segment",2).put("start_ms",79000).put("page",2)
+        cards.put(JSONObject().put("key","qa-change").put("kind","change").put("status","active")
+            .put("title","课堂更正").put("reason","已确认修改负载").put("book",main).put("source",src))
+        inConversation(client) {
+            screen.runOnUiThread {
+                screen.activity.setContent { MaterialTheme { Column(Modifier.systemBarsPadding()) {
+                    FollowQueue(client,{received.add(it)},{error("unexpected exam")},{_,_->error("unexpected report")})
+                    AgentScheduledTasks(client,{_,_->error("unexpected result")},0)
+                } } }
+            }
+            click("回听原声")
+            click("打开课件")
+            click("回到原稿")
+            check(received.size==3)
+            val (a,f,b)=received
+            check(a.getString("recording_id")==audio && a.getLong("start_ms")==79000L && !a.has("asset_id"))
+            check(f.getString("asset_id")==pdf && f.getInt("page")==2 && !f.has("recording_id"))
+            check(b.getString("book_id")==main)
+            fun detail() {
+                val match=hasText("核对驻波比") and hasClickAction()
+                screen.waitUntil(12000){screen.onAllNodes(match).fetchSemanticsNodes().isNotEmpty()}
+                screen.onNode(match).performClick()
+            }
+            detail()
+            click("暂停后续执行")
+            screen.waitUntil(12000){screen.onAllNodes(hasText("已暂停",substring=true)).fetchSemanticsNodes().isNotEmpty()}
+            detail()
+            click("继续任务")
+            screen.waitUntil(12000){changes.size==2 && screen.onAllNodes(hasText("每周",substring=true)).fetchSemanticsNodes().isNotEmpty()}
+            check(changes.toList()==listOf("pause","resume"))
+        }
+    }
+
     @Test fun actionsBelowQuizWithoutProse() {
         val client=loggedIn()
         text=""
@@ -137,7 +202,8 @@ class FollowupConversationFlowTest {
             click("查看对话与结果")
             screen.waitUntil(15000){screen.onAllNodes(hasText("这次的驻波比为三",substring=true)).fetchSemanticsNodes().isNotEmpty()}
             screen.onNodeWithText("委托结果").assertIsDisplayed()
-            check(requests.count{it=="GET /api/agent/conversations/$result"}==1)
+            screen.onAllNodes(hasText("另一个任务的内容",substring=true)).assertCountEquals(0)
+            check(requests.count{it=="GET /api/agent/conversations/$result"}==2)
             original()
             click("返回跟进")
             ui.click("对话")

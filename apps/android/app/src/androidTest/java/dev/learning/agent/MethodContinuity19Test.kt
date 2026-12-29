@@ -3,7 +3,9 @@ package dev.learning.agent
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.view.inspector.WindowInspector
 import android.webkit.WebView
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.view.ViewCompat
@@ -186,23 +188,24 @@ class MethodContinuity19Test {
 
     private fun JSONArray.similarToTopic() = length()==1 && getJSONObject(0).getString("title")=="核对极性"
 
-    private fun workbook(view:View):WebView? {
-        if (view is WebView && view.tag=="alan-workbook") return view
-        if (view is ViewGroup) for (i in 0 until view.childCount) workbook(view.getChildAt(i))?.let { return it }
+    private fun webView(view:View,report:Boolean):WebView? {
+        if (view is WebView && if(report)view.isShown && view.url?.startsWith("https://appassets.androidplatform.net/report/index.html")==true
+            else view.tag=="alan-workbook") return view
+        if (view is ViewGroup) for (i in 0 until view.childCount) webView(view.getChildAt(i),report)?.let { return it }
         return null
     }
-    private fun js(script:String):String? {
+    private fun js(script:String,report:Boolean=false):String? {
         val done = CountDownLatch(1)
         var result:String? = null
         screen.runOnUiThread {
-            val view = workbook(screen.activity.window.decorView)
+            val view = if(report)WindowInspector.getGlobalWindowViews().firstNotNullOfOrNull { webView(it,true) }
+                else webView(screen.activity.window.decorView,false)
             if (view==null) done.countDown() else view.evaluateJavascript(script) { result=it;done.countDown() }
         }
         screen.waitUntil(10_000) { done.count==0L }
         return result
     }
-    private fun courseFlow(client:Client) {
-        screen.runOnIdle { check(client.timetable.none { it.optString("course_id")==course }) }
+    private fun navigate(label:String) {
         // On HyperOS the supplement editor may regain its keyboard after resume.
         // Never dispatch Back here: the IME may already have closed by then.
         val ime = WindowInsetsCompat.Type.ime()
@@ -217,10 +220,14 @@ class MethodContinuity19Test {
                     requested = true
                 }
             }
-            !visible && screen.onAllNodes(hasText("作业本") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+            !visible && screen.onAllNodes(hasText(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
         }
-        ui.click("作业本")
+        ui.click(label)
         screen.waitForIdle()
+    }
+    private fun courseFlow(client:Client) {
+        screen.runOnIdle { check(client.timetable.none { it.optString("course_id")==course }) }
+        navigate("作业本")
         screen.waitUntil(30_000) { js("!!window.Assignment?.initialized")=="true" }
         try {
             if (js("AlanHub.visible()")=="false") js("document.querySelector('#books').click()")
@@ -245,29 +252,200 @@ class MethodContinuity19Test {
         }
     }
 
-    @Test fun backgroundResearchAndUnscheduledCourse() {
+    private fun choose(client:Client,id:String) = runBlocking { withContext(Dispatchers.Main) { client.chooseConversation(id) } }
+    private fun isolated(extra:((Interceptor.Chain)->Response?)?=null, action:(Client)->Unit) {
         ui.login(InstrumentationRegistry.getArguments())
         ui.chat()
         val client = screen.runOnIdle { ViewModelProvider(screen.activity)[Client::class.java] }
         screen.waitUntil(20_000) { client.chatLoaded && !client.chatBusy && !client.restoring }
         val previous = screen.runOnIdle { client.conversationId }
+        val priorDraft = screen.runOnIdle { client.chatDraft }
+        val priorQuote = screen.runOnIdle { client.quote }
         val field = Client::class.java.getDeclaredField("http\$delegate").apply { isAccessible=true }
         val original = field.get(client) as Lazy<*>
         val transport = (original.value as OkHttpClient).newBuilder().addInterceptor { chain ->
             val path = chain.request().url.encodedPath
-            if (path=="/api/classroom/courses" || path.startsWith("/api/agent/")) fixture(chain)
+            extra?.invoke(chain) ?: if (path=="/api/classroom/courses" || path.startsWith("/api/agent/")) fixture(chain)
             else chain.proceed(chain.request())
         }.build()
-        fun choose(id:String) = runBlocking { withContext(Dispatchers.Main) { client.chooseConversation(id) } }
         try {
             field.set(client,lazyOf(transport))
-            choose(conversation)
+            choose(client,conversation)
             screen.waitForIdle()
-            researchFlow(client)
-            courseFlow(client)
+            action(client)
         } finally {
             field.set(client,original)
-            choose(previous)
+            choose(client,previous)
+            screen.runOnIdle { client.chatDraft=priorDraft; client.quote=priorQuote }
+        }
+    }
+    @Test fun backgroundResearchAndUnscheduledCourse() = isolated { client ->
+        researchFlow(client)
+        courseFlow(client)
+    }
+
+    private fun verifyReportSource() {
+        val ready = hasStateDescription("报告已排版")
+        fun painted() = screen.waitUntil(15_000) { screen.onAllNodes(ready).fetchSemanticsNodes().isNotEmpty() }
+        fun evaluate(script:String) = checkNotNull(js(script,true))
+        painted()
+        screen.onNodeWithText("返回跟进").assertIsDisplayed()
+        check(evaluate("document.body.innerText.includes('核对结果 QA19')")=="true")
+        val link = "document.querySelector('.course-reference')"
+        evaluate("$link.scrollIntoView({block:'center'})")
+        screen.waitUntil(5_000) { evaluate("scrollY").toDouble()>80 }
+        val before = evaluate("scrollY").toDouble()
+        val xy = JSONArray(evaluate("(()=>{const r=$link.getBoundingClientRect();return [(r.x+r.width/2)/innerWidth,(r.y+r.height/2)/innerHeight]})()"))
+        val x = xy.getDouble(0).toFloat()
+        val y = xy.getDouble(1).toFloat()
+        check(x in 0f..1f && y in 0f..1f)
+        screen.onNode(ready).performTouchInput { click(Offset(width*x,height*y)) }
+        ui.waitText("6 / 19")
+        screen.onAllNodes(ready).assertCountEquals(0)
+        ui.click("返回研究报告")
+        painted()
+        screen.waitUntil(8_000) { kotlin.math.abs(evaluate("scrollY").toDouble()-before)<12.0 }
+        ui.click("返回跟进")
+        screen.waitUntil(8_000) { screen.onAllNodes(ready).fetchSemanticsNodes().isEmpty() }
+        ui.waitText("打开研究报告")
+        ui.click("打开研究报告")
+        painted()
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        screen.waitUntil(8_000) { screen.onAllNodes(ready).fetchSemanticsNodes().isEmpty() }
+        screen.onNodeWithText("打开研究报告").assertIsDisplayed()
+    }
+
+    /** Requires the existing QA15-reflection.pdf on the isolated account.
+     * Directly opening the older conversation's report must leave the live chat alone. */
+    @Test fun followResearchRetryAndReturn() {
+        val current = id()
+        val quote = id()
+        val failed = id()
+        val complete = id()
+        val reportId = id()
+        val ordinaryDraft = "这里还有一段没发出的普通问题"
+        val ops = CopyOnWriteArrayList<String>()
+        val inspected = CopyOnWriteArrayList<String>()
+        val reports = CopyOnWriteArrayList<String>()
+        val switches = AtomicInteger()
+        var original = ""
+        var pdf = ""
+        fun key(run:String) = run.replace("-","").repeat(2)
+        fun api(chain:Interceptor.Chain):Response? {
+            if (original.isEmpty()) return null
+            val request = chain.request()
+            val path = request.url.encodedPath
+            fun reply(data:Any,status:Int=200) = Response.Builder().request(request)
+                .protocol(Protocol.HTTP_1_1).code(status).message("fixture")
+                .body(data.toString().toResponseBody("application/json".toMediaType())).build()
+            val queue = "/api/workspace/continuations"
+            val run = when(ops.size) { 0,1 -> original; 2,3 -> failed; else -> complete }
+            val state = when(ops.size) { 0 -> "running"; 1 -> "cancelled"; 2,3 -> "failed"; else -> "completed" }
+            val reason = when(state) {
+                "running" -> "正在研究"
+                "cancelled" -> "已取消"
+                "failed" -> "研究失败"
+                else -> "报告已生成"
+            }
+            return when {
+                path=="/api/agent/current" || path=="/api/agent/conversations/$current" -> {
+                    if (path=="/api/agent/current") switches.incrementAndGet()
+                    reply(JSONObject().put("id",current).put("messages",JSONArray().put(JSONObject()
+                        .put("id",quote).put("ordinal",1).put("role","assistant").put("text","稍后继续核对普通问题"))))
+                }
+                path==queue -> {
+                    val card = JSONObject().put("key",key(run)).put("run",run).put("state",state)
+                        .put("kind","research").put("status","active").put("conversation",conversation)
+                        .put("title","微波实验的匹配条件 QA19").put("reason",reason).put("updated",ops.size)
+                    // Even a failed response has an assistant message, but it isn't a report.
+                    if (state!="running") card.put("report",if(state=="completed")reportId else run)
+                    reply(JSONArray().put(card))
+                }
+                path.startsWith("$queue/") -> {
+                    val buffer = Buffer()
+                    requireNotNull(request.body).writeTo(buffer)
+                    val op = JSONObject(buffer.readUtf8()).getString("op")
+                    ops.add(op+":"+path.substringAfterLast('/'))
+                    if (ops.size==3) reply(JSONObject().put("detail","本次恢复请求受阻，请重试。"),503)
+                    else reply(JSONObject().put("accepted",true))
+                }
+                path=="/api/agent/runs/$run" -> {
+                    inspected.add(run)
+                    if (inspected.size==1) return reply(JSONObject().put("detail","无法读取进度"),503)
+                    val details = JSONObject(progress.toString())
+                    val result = JSONObject().put("id",run).put("state",state).put("research_progress",details)
+                    if (state=="failed") {
+                        result.put("error","读取课件失败，请稍后重试。")
+                        details.put("tools",JSONArray().put(JSONObject().put("name","rag_search").put("status","失败")))
+                    }
+                    reply(result)
+                }
+                path.endsWith("/report") -> {
+                    reports.add(path)
+                    val source = JSONObject().put("asset_id",pdf).put("name","QA15-reflection.pdf").put("page",6)
+                    val material = JSONObject().put("source",source).put("label","讲义第 6 页").put("marker","【本课依据1】")
+                    val text = "## 核对结果 QA19\n\n"+"核实负载条件。\n\n".repeat(28)+
+                        "先确认参考方向。【本课依据1】\n\n"+"补充说明。\n\n".repeat(18)
+                    reply(JSONObject().put("title","结果").put("markdown",text).put("references",JSONArray())
+                        .put("private_materials",JSONArray().put(material)))
+                }
+                path=="/api/agent/study-now" -> reply(JSONObject().put("muted",JSONArray()))
+                else -> null
+            }
+        }
+        isolated(::api) { client ->
+            pdf = runBlocking { (client.apiCall("files") as JSONArray).objects()
+                .single { it.optString("name")=="QA15-reflection.pdf" }.getString("id") }
+            screen.onNodeWithTag("chat-messages").performScrollToNode(hasText("后台开始研究"))
+            ui.click("后台开始研究")
+            ui.waitText("后台研究 · 进行中")
+            check(turns.single().getString("research_from")==outline)
+            original = turns.single().getString("id")
+            choose(client,current)
+            ui.waitText("稍后继续核对普通问题")
+            ui.icon("引用")
+            screen.onNodeWithContentDescription("向阿蓝提问").performTextReplacement(ordinaryDraft)
+            navigate("跟进")
+            fun preserved() {
+                screen.runOnIdle {
+                    check(client.conversationId==current && client.quote?.id==quote && client.chatDraft==ordinaryDraft)
+                    check(switches.get()==1 && turns.size==1)
+                }
+            }
+            ui.waitText("正在研究")
+            ui.click("材料与进度")
+            ui.click("进度暂不可用 · 重新读取")
+            ui.waitText("已选材料 · 讲义甲、讲义乙")
+            ui.waitText("核对材料")
+            ui.waitText("first.invalid · 成功")
+            check(inspected.take(2)==listOf(original,original))
+            ui.click("取消研究")
+            ui.waitText("已取消")
+            screen.onAllNodesWithText("打开研究报告").assertCountEquals(0)
+            ui.click("重试研究")
+            ui.waitText("研究失败")
+            screen.onAllNodesWithText("打开研究报告").assertCountEquals(0)
+            ui.click("材料与进度")
+            ui.waitText("读取课件失败，请稍后重试。")
+            ui.waitText("rag_search · 失败")
+            check(inspected.last()==failed)
+            ui.click("重试研究")
+            ui.waitText("本次恢复请求受阻，请重试。")
+            ui.click("重试研究")
+            ui.waitText("报告已生成")
+            screen.onAllNodesWithText("重试研究").assertCountEquals(0)
+            check(ops.toList()==listOf("cancel:"+key(original),"retry:"+key(original),"retry:"+key(failed),"retry:"+key(failed)))
+            preserved()
+            report("N44 progress recovery, cancellation and retries verified against changing task IDs")
+            ui.click("打开研究报告")
+            verifyReportSource()
+            check(reports.toList()==List(2){"/api/agent/conversations/$conversation/messages/$reportId/report"})
+            preserved()
+            ui.click("对话")
+            screen.onNodeWithContentDescription("向阿蓝提问").assertTextContains(ordinaryDraft)
+            screen.onNodeWithContentDescription("移除引用").assertExists()
+            preserved()
+            report("N44 report to PDF page 6 to original paragraph, both returns, other chat quote and draft retained")
         }
     }
 }

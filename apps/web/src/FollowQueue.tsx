@@ -2,7 +2,8 @@ import {useEffect,useRef,useState} from 'react'
 import {type Api,jsonBody} from './CalmApp'
 import type {StudySource} from './StudyWorkspace'
 import ChatMarkdown from './ChatMarkdown'
-import {NativeReport} from './AgentProducts'
+import {ProgressDetails} from './AgentProducts'
+import {agentCall,type AgentRun} from './AgentClient'
 
 type Problem={prompt:string;choices:string[]}
 type Response={pick:number;reason:string}
@@ -10,13 +11,35 @@ type Graded=Response & {correct:boolean;answer:string;explanation:string}
 type Card={
  key:string;kind:'question'|'change'|'check'|'research'|'exam'|'practice';title:string;reason:string;status:string;
  book?:string;pageId?:string;source?:StudySource;conversation?:string;report?:string;exam?:string;
- state?:string;ends?:number;questions?:Problem[];result?:{answers:Graded[]}
+ state?:string;run?:string;updated?:number;ends?:number;questions?:Problem[];result?:{answers:Graded[]}
 }
 const route='workspace/continuations'
 const labels={question:'课堂标记',change:'课堂更正',check:'作业要求',research:'深度研究',exam:'模拟考试',practice:'自愿复练'}
 const handled:Record<string,string>={later:'已稍后',ignored:'已忽略',done:'已完成'}
 
-export function FollowQueue({request,open,goBook,goExam}:{request:Api;open:(s:StudySource)=>void;
+function ResearchProgress({id,updated}:{id:string;updated?:number}){
+ const [expanded,toggle]=useState(false),[attempt,retry]=useState(0)
+ const [run,setRun]=useState<AgentRun>(),[error,warn]=useState('')
+ useEffect(()=>{
+  if(!expanded)return
+  const controller=new AbortController()
+  warn('')
+  void agentCall<AgentRun>('runs/'+encodeURIComponent(id),{},controller.signal)
+    .then(value=>{if(!controller.signal.aborted)setRun(value)})
+    .catch(e=>{if(!controller.signal.aborted)warn(e.message||'进度暂时不可用')})
+  return ()=>controller.abort()
+ },[expanded,id,updated,attempt])
+ return <details className="research-progress" onToggle={event=>toggle(event.currentTarget.open)}>
+  <summary>材料与进度</summary>
+  {error?<p role="alert">{error} <button onClick={()=>retry(v=>v+1)}>重新读取</button></p>:
+    run?<>{run.error&&<p>{run.error}</p>}
+      {run.research_progress?<ProgressDetails value={run.research_progress}/>:<p>暂无详细进度记录。</p>}</>:
+    <p role="status">读取中…</p>}
+ </details>
+}
+
+export function FollowQueue({request,open,goBook,goExam,showReport}:{request:Api;open:(s:StudySource)=>void;
+ showReport?:(id:string,conversation:string)=>void;
  goBook:(id:string,pageId?:string)=>void;goExam:(id:string)=>void}){
  const [items,set]=useState<Card[]>([]),[error,warn]=useState(''),[busy,mark]=useState(''),[more,show]=useState(false)
  const [expanded,select]=useState(''),[saved,savedNote]=useState(''),[last,undo]=useState('')
@@ -59,9 +82,17 @@ export function FollowQueue({request,open,goBook,goExam}:{request:Api;open:(s:St
    <h3>{c.title}</h3>
    {c.kind==='check'?<details><summary>核对记录</summary><ChatMarkdown text={c.reason}/></details>:<p>{c.reason}</p>}
    {c.ends&&<p>结束时间 {new Date(c.ends*1000).toLocaleString('zh-CN')}</p>}
+   {c.kind==='research'&&c.run&&<ResearchProgress key={c.run} id={c.run} updated={c.updated}/>}
    <div className="fq-actions">
     {c.book&&<button onClick={()=>goBook(c.book!,c.pageId)}>回到原稿</button>}
-    {c.source&&(c.source.recording_id||c.source.asset_id)&&<button onClick={()=>open(c.source!)}>{c.source.recording_id?'回听原声':'打开课件'}</button>}
+    {c.source?.recording_id&&<button onClick={()=>{
+     const {recording_id,course_id,segment,start_ms}=c.source!
+     open({recording_id,course_id,segment,start_ms})
+    }}>回听原声</button>}
+    {c.source?.asset_id&&<button onClick={()=>{
+     const {asset_id,course_id,name,page}=c.source!
+     open({asset_id,course_id,name,page})
+    }}>打开课件</button>}
     {c.kind==='question'&&command('note',saved===c.key?'已存入笔记':'存为笔记',saved===c.key)}
     {c.exam&&<button onClick={()=>goExam(c.exam!)}>回到考试</button>}
     {c.kind==='research'&&(['failed','interrupted','cancelled'].includes(c.state||'')?command('retry','重试研究'):
@@ -69,7 +100,8 @@ export function FollowQueue({request,open,goBook,goExam}:{request:Api;open:(s:St
     {c.kind==='practice'&&(!c.questions?command('start',busy===c.key?'正在出题…':'试两道新题'):
       <button onClick={()=>select(isOpen?'':c.key)}>{isOpen?'收起':c.result?'查看作答':'继续作答'}</button>)}
    </div>
-   {c.report&&c.conversation&&<NativeReport conversation={c.conversation} message={c.report} onSource={open}/>}
+   {c.state==='completed'&&c.report&&c.conversation&&showReport&&
+    <button type="button" onClick={()=>showReport(c.report!,c.conversation!)}>打开完整报告</button>}
    {isOpen&&c.questions&&<div>
      {c.questions.map((q,n)=>{
       const graded=c.result?.answers[n],a=graded||values[n]

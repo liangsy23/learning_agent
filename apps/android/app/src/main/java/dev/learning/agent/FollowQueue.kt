@@ -20,8 +20,40 @@ import org.json.JSONObject
 
 private const val QUEUE="workspace/continuations"
 
+@Composable private fun FollowResearchProgress(client:Client,run:String,updated:String) {
+    var open by rememberSaveable(run) { mutableStateOf(false) }
+    TextButton(onClick={open=!open}) { Text(if(open)"收起材料与进度" else "材料与进度") }
+    if(!open)return
+    var attempt by remember { mutableIntStateOf(0) }
+    var details by remember(run) { mutableStateOf<JSONObject?>(null) }
+    var failed by remember(run) { mutableStateOf(false) }
+    LaunchedEffect(client,run,updated,attempt) {
+        failed=false
+        try {
+            val result=client.apiCall("agent/runs/$run") as JSONObject
+            check(result.getString("id")==run)
+            details=result
+        } catch(e:CancellationException){throw e}
+        catch(_:Exception){failed=true}
+    }
+    val data=details
+    when {
+        failed -> TextButton(onClick={attempt++}){Text("进度暂不可用 · 重新读取")}
+        data==null -> Text("正在读取研究进度…",color=CalmMuted)
+        else -> {
+            data.optionalText("error")?.let { Text(displayChatNotice(it),color=MaterialTheme.colorScheme.error) }
+            val progress=data.optJSONObject("research_progress")
+            if(progress==null)Text("暂无详细进度记录。",color=CalmMuted)
+            else {
+                Text(progress.optString("stage"),fontWeight=FontWeight.Medium)
+                ResearchProgressDetails(progress)
+            }
+        }
+    }
+}
+
 @Composable
-internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->Unit) {
+internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->Unit, report:(String,String)->Unit) {
     val scope=rememberCoroutineScope()
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var busy by remember { mutableStateOf("") }
@@ -56,6 +88,9 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
                     applied=id
                 } else {
                     val res=client.apiCall("$QUEUE/$id","POST",JSONObject().put("op",op).put("answers",answers)) as? JSONObject
+                    // Research commands return a run or an acknowledgement, not
+                    // the replacement card. A retry also allocates a new key.
+                    if(op=="cancel"||op=="retry")revision++
                     if(res?.optionalText("key")==id)items=items.map { if(it.optString("key")==id)res else it }
                     if(op=="start" || op=="submit"){expanded=id;if(op=="submit")old=true}
                     if(op in setOf("later","ignored","done")){last=id;expanded=""}else last=""
@@ -86,12 +121,23 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
                     TextButton(onClick={expanded=if(expanded==id)"" else id}){Text(if(expanded==id)"收起记录" else "核对记录")}
                     if(expanded==id)LearningText(reason)
                 }else Text(reason,color=CalmMuted,fontSize=14.sp,lineHeight=22.sp)
-                Row(verticalAlignment=Alignment.CenterVertically){
+                if(kind=="research")card.optionalText("run")?.let { run ->
+                    key(run){FollowResearchProgress(client,run,card.optString("updated"))}
+                }
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(modifier=Modifier.fillMaxWidth()){
                     card.optionalText("book")?.let { b ->
                         TextButton(onClick={read(JSONObject().put("book_id",b).put("pageId",card.optionalText("pageId")))}){Text("回到原稿")}
                     }
-                    if(source!=null && (source.has("asset_id")||source.has("recording_id")))TextButton(onClick={read(source)}){
-                        Text(if(source.has("recording_id"))"回听原声" else "打开课件")
+                    source?.optionalText("recording_id")?.let {
+                        TextButton(onClick={ read(JSONObject(source,arrayOf("recording_id","course_id","segment","start_ms"))) }) {
+                            Text("回听原声")
+                        }
+                    }
+                    source?.optionalText("asset_id")?.let {
+                        TextButton(onClick={ read(JSONObject(source,arrayOf("asset_id","course_id","name","page"))) }) {
+                            Text("打开课件")
+                        }
                     }
                     if(kind=="question")TextButton(enabled=!locked&&applied!=id,onClick={act(card,"note")}){Text(if(applied==id)"已存入笔记" else "存为笔记")}
                     if(kind=="exam")TextButton(onClick={exam(card.getString("exam"))}){Text("回到考试")}
@@ -106,8 +152,11 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
                         if(q==null)act(card,"start") else expanded=if(expanded==id)"" else id
                     }){Text(when{busy==id -> "正在处理…";expanded==id -> "收起";result!=null -> "查看作答";q==null -> "试两道新题";else->"继续作答"})}
                 }
-                if(kind=="research")card.optionalText("report")?.let { msg ->
-                    AgentReport(client,ChatMessage("assistant","",id=msg),conversation=card.getString("conversation"))
+                // Failed and stopped runs can also have an assistant message ID.
+                if(kind=="research" && card.optString("state")=="completed")card.optionalText("report")?.let { msg ->
+                    card.optionalText("conversation")?.let { conversation ->
+                        TextButton(onClick={report(conversation,msg)}){Text("打开研究报告")}
+                    }
                 }
                 if(expanded==id && q!=null) {
                     var draft by rememberSaveable(id) { mutableStateOf(listOf("-1","","-1","")) }

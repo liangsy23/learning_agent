@@ -15,7 +15,7 @@ export type Product = {mastery_question?:MasteryCard; mastery_grade?:MasteryGrad
 export type ChatFile = {id:string; name:string; size:number; preparation?:string; coverage?:{missing:string;included:string;count:number;first:number}};
 export type AgentMessage = {id:string; ordinal?:number; role:string; text:string; run_id?:string; data:{
   research_progress?:ResearchProgress;research_from?:string;research_state?:string;research_origin?:StudySource;research_outline_items?:ResearchOutline['sub_topics'];
-  products?:Product[]; kind?:string;title?:string;state?:string;action_text?:string;
+  products?:Product[]; kind?:string;schedule_id?:string;title?:string;state?:string;action_text?:string;
   context?:{explicit?:boolean;method?:LearningMethod;method_state?:MethodState;workspace_unavailable?:boolean;workspace_ref?:string;workspace?:WorkspaceRef;quoted_message_id?:string;knowledge_ids?:string[];knowledge_titles?:string[];source?:StudySource;note_id?:string;
     help_level?:'light'|'medium'|'deep';reasoning_effort?:'auto'|'high';research_scope?:'course'|'web'};
   can_restore?:boolean;preferences?:{help_level:string;reasoning_effort:string;profile:boolean;method?:LearningMethod};

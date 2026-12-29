@@ -1140,3 +1140,43 @@ test('M46 M47 M54 · 作业本进入模拟考试，混合题量及到时自动�
   await expect(page.getByLabel('第 1 题答案')).toHaveCount(0);
   expect(submitted).toBe(1);expect(errors).toEqual([])
 });
+
+for (const [width,height] of [[390,844],[834,1112],[1366,820]]) {
+  test('M22 长题收起后题号和修改条件在缩放及滚动时保持可读 '+width,async({page})=>{
+    await page.setViewportSize({width,height});
+    const {errors}=await prepare(page);
+    await page.goto('/workbook');
+    const f=page.frameLocator('iframe[title="阿蓝作业本"]');
+    await f.getByRole('button',{name:/新建作业/}).first().click();
+    const header=f.locator('#assignmentTitle');
+    await header.click();
+    const question='原负载50 Ω，求反射。'.repeat(180);
+    await f.locator('#taskNo').fill('第8题');
+    await f.locator('#taskText').fill(question);
+    await f.locator('#taskChange').fill('改为75 Ω');
+    await f.locator('#submit').click();
+    await expect(header).toHaveText('第8题 · 改为75 Ω');
+    await header.click();
+    await expect(f.locator('#taskText')).toHaveValue(question);
+    await f.locator('#close').click();
+    const measure=()=>header.evaluate(el=>{
+      const r=el.getBoundingClientRect(),range=document.createRange();
+      range.selectNodeContents(el);
+      const visible=r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight&&
+        range.getBoundingClientRect().right<=r.right+1&&el.scrollWidth<=el.clientWidth+1&&
+        document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.closest('button')===el;
+      return {visible,y:r.top};
+    });
+    const start=await measure();
+    expect(start.visible).toBe(true);
+    for(const [ctrlKey,deltaY] of [[true,-550],[false,112]]){
+      await f.locator('#right').evaluate((el,{ctrlKey,deltaY})=>{
+        const r=el.getBoundingClientRect();
+        el.dispatchEvent(new WheelEvent('wheel',{ctrlKey,deltaY,clientX:r.left+r.width/2,clientY:r.top+r.height/2,cancelable:true}));
+      },{ctrlKey,deltaY});
+    }
+    await expect(header).toHaveText('第8题 · 改为75 Ω');
+    expect(await measure()).toEqual(start);
+    expect(errors).toEqual([]);
+  });
+}

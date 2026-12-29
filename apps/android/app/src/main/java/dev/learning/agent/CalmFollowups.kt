@@ -57,10 +57,11 @@ internal fun CalmFollowups(
     client: Client, requestedGoal: String?, goalOpened: () -> Unit,
     openStudy: (JSONObject) -> Unit, ask: (String) -> Unit,
     quiet: Boolean = false, askStudy: StudyQuestion = client::askStudy,
-    openExam: (String)->Unit, adding: Boolean = false, added: () -> Unit = {}, openPractice: (String, String, String) -> Unit,
+    openExam: (String)->Unit, openReport: (String,String)->Unit, adding: Boolean = false, added: () -> Unit = {}, openPractice: (String, String, String) -> Unit,
 ) {
     var task by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    task?.let { id -> TaskResult(client,id){ task=null } }
+    var schedule by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    task?.let { id -> TaskResult(client,id,schedule){ task=null } }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var goals by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -187,7 +188,7 @@ internal fun CalmFollowups(
             if(checkError.isNotBlank())Text(checkError,color=MaterialTheme.colorScheme.error)
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)) {
-            item(key="continuations"){ Column {FollowQueue(client,openStudy,openExam)} }
+            item(key="continuations"){ Column {FollowQueue(client,openStudy,openExam,openReport)} }
             item(key = "next-step") {
                 StudyNow(client, NextPlace.Follow, openStudy, active = !quiet && !sentence &&
                     !editing && selectedGoal == null && scheduledReview == null, compose = ask, ask = askStudy)
@@ -216,7 +217,16 @@ internal fun CalmFollowups(
                                 Text(it, fontSize = 14.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
                             }
-                            Text("$action →", fontSize = 14.sp, color = CalmBlue, modifier = Modifier.padding(top = 10.dp))
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                Text("$action →", fontSize = 14.sp, color = CalmBlue)
+                                item.optJSONObject("source")?.takeIf { source ->
+                                    !source.optBoolean("unavailable") &&
+                                        listOf("note_id","asset_id","recording_id").any { source.optionalText(it)!=null }
+                                }?.let { source ->
+                                    Spacer(Modifier.width(12.dp))
+                                    TextButton(enabled=!busy,onClick={openStudy(source)}) { Text("查看来源") }
+                                }
+                            }
                         }
                         if (item.optString("state") in setOf("available","practicing")) Box {
                             IconButton(enabled = !busy, onClick = { menu = true },
@@ -240,7 +250,7 @@ internal fun CalmFollowups(
                     modifier = Modifier.padding(top = 24.dp, bottom = 7.dp))
                 if (goalError.isNotEmpty()) TextButton(onClick = { revision++ }) { Text("$goalError · 重试") }
             }
-            item { AgentScheduledTasks(client, {task=it}, revision, goals.isEmpty()) }
+            item { AgentScheduledTasks(client, {cid,job -> schedule=job;task=cid}, revision, goals.isEmpty()) }
             items(goals, key = { "goal-" + it.getString("id") }) { goal ->
                 val tag = goal.optionalText("recommendation_id")?.let { Modifier.testTag("scheduled-review-$it") } ?: Modifier
                 Column(Modifier.fillMaxWidth().then(tag).clickable { actionError = ""; selectedGoal = goal }.padding(vertical = 15.dp)) {
@@ -329,13 +339,34 @@ internal fun CalmFollowups(
 }
 
 @Composable
-private fun TaskResult(client: Client, id:String, close:()->Unit) {
-    var result by remember(id) { mutableStateOf<JSONObject?>(null) }
-    var failed by remember(id) { mutableStateOf(false) }
+private fun TaskResult(client: Client, id:String, schedule:String, close:()->Unit) {
+    var result by remember(id,schedule) { mutableStateOf<List<JSONObject>?>(null) }
+    var failed by remember(id,schedule) { mutableStateOf(false) }
     var retry by remember { mutableStateOf(0) }
-    LaunchedEffect(id,retry) {
+    LaunchedEffect(id,schedule,retry) {
         failed=false
-        try { result=client.apiCall("agent/conversations/$id",query="limit" to "60") as JSONObject }
+        try {
+            var before=0L
+            var tagged=false
+            var first=emptyList<JSONObject>()
+            while (true) {
+                val cursor=if(before>0) mapOf("before" to before.toString()) else emptyMap()
+                val page=client.apiCall("agent/conversations/$id",query="limit" to "60",extraQuery=cursor) as JSONObject
+                val entries=page.getJSONArray("messages").objects()
+                if(before==0L) first=entries
+                val matches=entries.filter { it.optJSONObject("data")?.optionalText("schedule_id")==schedule }
+                if(matches.isNotEmpty()){result=matches.reversed();break}
+                tagged=tagged || entries.any { msg ->
+                    msg.optJSONObject("data")?.let { it.has("schedule_id") || it.optString("kind")=="scheduled_result" } == true
+                }
+                val next=page.optLong("before")
+                if(next<=0 || (before>0 && next>=before)){
+                    result=if(tagged) emptyList() else first
+                    break
+                }
+                before=next
+            }
+        }
         catch(e: CancellationException){throw e}
         catch(_: Exception){failed=true}
     }
@@ -343,9 +374,11 @@ private fun TaskResult(client: Client, id:String, close:()->Unit) {
         Column(Modifier.fillMaxSize()) {
             CalmHeader("委托结果",close)
             LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(16.dp)) {
-                val messages=result?.optJSONArray("messages")?.objects().orEmpty()
+                val messages=result.orEmpty()
                 if(failed) item { TextButton(onClick={retry++}){Text("未能读取结果 · 重试")} }
                 else if(messages.isEmpty())item{Text(if(result==null)"正在读取…" else "尚无执行结果")}
+                else if(messages.first().optJSONObject("data")?.optionalText("schedule_id")==null)
+                    item{ Text("暂未找到该任务的执行结果，以下为关联对话。",color=CalmMuted) }
                 items(messages) { msg ->
                     Text(if(msg.optString("role")=="user") "任务" else "阿蓝",color=CalmMuted)
                     LearningText(msg.optString("text"), Modifier.padding(vertical=12.dp))

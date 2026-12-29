@@ -4,12 +4,24 @@ type Job={id:string;title:string;text:string;enabled:boolean;conversation_id?:st
 const repeatNames:Record<number,string>={1:'每天',7:'每周',14:'每两周'};
 const repeatLabel=(days:number)=>repeatNames[days]||('每隔 '+days+' 天');
 const post=(data:unknown)=>({method:'POST',body:JSON.stringify(data)});
-export function AgentTasks({onOpen,revision,children,hasGoals}:{hasGoals?:boolean;onOpen:(conversation:string)=>void;revision:number;children?:ReactNode}){
+export function AgentTasks({onOpen,revision,children,hasGoals}:{hasGoals?:boolean;onOpen:(conversation:string,schedule:string)=>void;revision:number;children?:ReactNode}){
   const [jobs,setJobs]=useState<Job[]>([]),[selected,setSelected]=useState<Job|null>(null),[form,setForm]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const [title,setTitle]=useState(''),[text,setText]=useState(''),[at,setAt]=useState('');
   const [repeat,setRepeat]=useState(0);
   const formId=useRef(crypto.randomUUID()),command=useRef<{key:string;id:string}|null>(null);
-  async function load(){try{setJobs(await agentCall<Job[]>('schedules'));setError('');}catch(e){setError((e as Error).message);}}
+  const editing=useRef(form);
+  editing.current=form;
+  const generation=useRef(0);
+  async function load(){
+    const request=++generation.current;
+    try {
+      const next=await agentCall<Job[]>('schedules');
+      if(request!==generation.current)return;
+      setJobs(next);
+      if(!editing.current)setSelected(previous=>previous ? next.find(item=>item.id===previous.id)??null : null);
+      setError('');
+    }catch(e){if(request===generation.current)setError((e as Error).message);}
+  }
   useEffect(()=>{void load();const timer=setInterval(load,10000);return()=>clearInterval(timer);},[revision]);
   async function operation(path:string,body:unknown,method='POST'){
     setBusy(true);setError('');
@@ -54,7 +66,7 @@ export function AgentTasks({onOpen,revision,children,hasGoals}:{hasGoals?:boolea
     {(selected||form)&&<div className="calm-overlay" onClick={()=>{if(!busy){setSelected(null);setForm(false);}}}><section className="calm-sheet" role="dialog" aria-modal="true" aria-label={form?'安排任务':selected!.title} onClick={e=>e.stopPropagation()}><h2>{form?'安排任务':selected!.title}</h2>
       {form?<form onSubmit={e=>{e.preventDefault();void save();}}><label>任务名称<input required maxLength={160} value={title} onChange={e=>setTitle(e.target.value)}/></label><label>让阿蓝做什么<textarea required rows={4} maxLength={8000} value={text} onChange={e=>setText(e.target.value)} placeholder="例如：整理这门课今天的笔记，生成复习提纲"/></label><label>执行时间<input required type="datetime-local" value={at} onChange={e=>setAt(e.target.value)}/></label><label>重复<select value={repeat} onChange={e=>setRepeat(Number(e.target.value))}>
       <option value={0}>仅一次</option>{[...new Set([1,7,14,...(repeat?[repeat]:[])])].map(n=><option key={n} value={n}>{repeatLabel(n)}</option>)}
-    </select></label><button className="agent-card-submit" disabled={busy}>保存任务</button></form>:<><p>{selected!.text}</p><p className="calm-muted">{status(selected!)}</p>{selected!.conversation_id&&<button type="button" disabled={busy} onClick={()=>{onOpen(selected!.conversation_id!);setSelected(null);}}>查看对话与结果</button>}<button type="button" disabled={busy||selected!.schedule.type==='cron'} onClick={()=>edit(selected)}>修改任务与时间</button><button type="button" disabled={busy} onClick={()=>void act(selected!.enabled?'pause':'resume')}>{selected!.enabled?'暂停后续执行':'继续任务'}</button><button type="button" disabled={busy} onClick={()=>void act('delete')}>取消后续执行</button></>}
+    </select></label><button className="agent-card-submit" disabled={busy}>保存任务</button></form>:<><p>{selected!.text}</p><p className="calm-muted">{status(selected!)}</p>{selected!.conversation_id&&<button type="button" disabled={busy} onClick={()=>{onOpen(selected!.conversation_id!,selected!.id);setSelected(null);}}>查看对话与结果</button>}<button type="button" disabled={busy||selected!.schedule.type==='cron'} onClick={()=>edit(selected)}>修改任务与时间</button><button type="button" disabled={busy} onClick={()=>void act(selected!.enabled?'pause':'resume')}>{selected!.enabled?'暂停后续执行':'继续任务'}</button><button type="button" disabled={busy} onClick={()=>void act('delete')}>取消后续执行</button></>}
       {error&&<p role="alert">{error}</p>}<button type="button" disabled={busy} onClick={()=>{setSelected(null);setForm(false);}}>关闭</button>
     </section></div>}
   </section>;

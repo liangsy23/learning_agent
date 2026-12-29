@@ -1,4 +1,5 @@
 import {InteractiveFile} from './InteractiveFile';
+import {NativeReport} from './AgentProducts';
 import {useWorkspaceHistory} from './useWorkspaceHistory';
 import {readRevision,resolveReader,type WorkspaceAction,type Revision} from './workspaceReferences';
 import type {SearchPosition} from './StudySearch';
@@ -186,9 +187,23 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
   const [actionFile,setActionFile]=useState<{key:string;id:string;name:string;size:number}>();
   const pdfPosition=useRef<PdfPosition|undefined>(undefined),surface=useRef<HTMLDivElement>(null);
   const focus=useRef({id:crypto.randomUUID(),epoch:0});
+  const leaveFocus=useCallback(()=>{focus.current.epoch++},[]);
+  useEffect(()=>{
+    // A second window can take keyboard focus while this one is still visible.
+    // Returning here later must not revive a command sent before the switch.
+    const lost=()=>{if(document.hidden||!document.hasFocus())leaveFocus()};
+    window.addEventListener('blur',lost);
+    document.addEventListener('visibilitychange',lost);
+    return ()=>{
+      window.removeEventListener('blur',lost);
+      document.removeEventListener('visibilitychange',lost);
+    };
+  },[leaveFocus]);
+  function focused(epoch:number){return focus.current.epoch===epoch&&!document.hidden&&document.hasFocus()}
   const searchPosition=useRef<SearchPosition>({query:'',filter:'全部',top:0});
   const [showWorkbook,setShowWorkbook]=useState(view==='workbook');
   const [reportId,setReportId]=useState('');
+  const [followReport,setFollowReport]=useState<{message:string;conversation:string}>();
   const [examSetup,setExamSetup]=useState<{source?:StudySource;topic?:string}|undefined>(view==='exam'?{}:undefined);
   const [binding,setBinding]=useState(false);
   const fromArchive=useRef(false);
@@ -334,7 +349,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
     const label=account?'账号菜单':recordingOpen?'录音列表':weekOpen?'周课表':reportId?'研究报告':binding?'历次核对':searching?'搜索结果':view==='work'&&!source?.note_id?'第 '+(source?.page||1)+' 页':view==='record'?'课堂原声':title;
     const log=document.querySelector('.desktop-assistant .chat-log');
     return {label,reportId,source,view,writing,binding,weekOpen,week,courseId,termId,assistant,recordId,recordTab,activityId,manage,courseTab,tab,openCompanion,
-      account,recordingOpen,sheet,memory,settings,listTop:sideList()?.scrollTop,
+      account,recordingOpen,sheet,memory,settings,followReport,listTop:sideList()?.scrollTop,
       top:surface.current?.scrollTop||0,conversation:log?.scrollTop,search:searching?searchPosition.current:undefined,
       audioTime:audio.current?Math.round(audio.current.currentTime*1000):undefined,priorTime,
       position:pdfPosition.current,selection:target?.page===source?.page?target?.selection:undefined};
@@ -349,13 +364,14 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
       if(list)list.scrollTop=listTop;
     });
     if(layerOnly){
+      if(assistant&&!saved?.assistant)leaveFocus();
       if(view==='work'&&source)navigation.replace(url(view,source));
       return;
     }
     const r=route();
     const next=saved?.source||r.source;
     focus.current.epoch++;
-    setReportId(saved?.reportId||'');setView(saved?.view||r.view);setManage(!!saved?.manage);setSnapshot(null);
+    setReportId(saved?.reportId||'');setFollowReport(saved?.followReport);setView(saved?.view||r.view);setManage(!!saved?.manage);setSnapshot(null);
     setSource(next.asset_id||next.note_id||next.recording_id?next:null);
     setActivityId(saved?.activityId||next.activity_id||'');setCourseId(saved?.courseId||next.course_id||'');
     setRecordId(saved?.recordId||next.recording_id||'');setRecordTab(saved?.recordTab||'transcript');
@@ -438,8 +454,9 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
     navigation.push(location.href);focus.current.epoch++;
     searchPosition.current={query:'',filter:'全部',top:0};setSearching(true);
   }
-  function showReport(id:string){
+  function showReport(id:string,conversation?:string){
     navigation.push(location.href);focus.current.epoch++;setReportId(id);
+    setFollowReport(conversation?{message:id,conversation}:undefined);
   }
   function startExam(context?:ActiveContext|null,topic?:string){
     const source=context?.asset_id&&!context.note_id?{asset_id:context.asset_id,page:context.page||1,course_id:context.course_id}:
@@ -560,14 +577,14 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
     const pending=pendingAction.current;
     if(pending?.key!==key)return;
     clearTimeout(pending.timer);pendingAction.current=null;
-    ack(pending.action,pending.epoch===focus.current.epoch&&!document.hidden?'applied':'deferred');
+    ack(pending.action,focused(pending.epoch)?'applied':'deferred');
   }
   async function applyAction(action:WorkspaceAction){
     const id=action.run_id+':'+action.action_id;
     if(action.view_id!==focus.current.id||actions.current.has(id))return;
     actions.current.add(id);
     const t=action.target;
-    const valid=()=>focus.current.epoch===action.expected_focus_epoch&&!document.hidden&&
+    const valid=()=>focused(action.expected_focus_epoch)&&
       (action.explicit?view==='chat'||assistant:view==='work'&&source?.asset_id===t.id&&!source.note_id&&source.page===t.page);
     if(!valid()||pendingAction.current||modal||settings||searching)return ack(action,'deferred');
     const key=crypto.randomUUID();
@@ -575,7 +592,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
       const epoch=focus.current.epoch;
       pendingAction.current={key,action,epoch,timer:window.setTimeout(()=>{
         if(pendingAction.current?.key!==key)return;
-        pendingAction.current=null;ack(action,epoch===focus.current.epoch?'failed':'deferred');
+        pendingAction.current=null;ack(action,focused(epoch)?'failed':'deferred');
       },12000)};
     }
     try{
@@ -1223,7 +1240,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
            view==='library'?library():
            view==='record'?recording():
            view==='tools'?<DesktopTools notes={data.notes} localModel={user.local_model} request={request} assets={data.assets.filter(a=>!isAttachmentAsset(a))} courses={data.courses} courseId={courseId} onCourse={setCourseId} activities={data.activities} initialId={activityId} initialSource={source} onSaved={()=>void refresh()} onOpen={open} onAsk={ask}/>:
-           view==='tasks'?<CalmFollowups requestedGoal={requestedGoal} onGoalOpened={()=>requestGoal(undefined)} goBook={(id,pageId)=>{setBookJump({id,pageId});navigate('workbook')}} goExam={id=>{setExamId(id);setExamSetup({});navigate('exam')}} adding={addingTask} added={()=>setAddingTask(false)} request={request} openStudy={open} onMenu={()=>{navigation.pushLayer();setSettings(true)}} onAsk={(text,conversationId,state?:import('./WorkspaceMethods').MethodState)=>{navigate('chat');setPrompt({seq:++sequence.current,text,conversationId,state})}}/>:
+           view==='tasks'?<CalmFollowups showReport={showReport} requestedGoal={requestedGoal} onGoalOpened={()=>requestGoal(undefined)} goBook={(id,pageId)=>{setBookJump({id,pageId});navigate('workbook')}} goExam={id=>{setExamId(id);setExamSetup({});navigate('exam')}} adding={addingTask} added={()=>setAddingTask(false)} request={request} openStudy={open} onMenu={()=>{navigation.pushLayer();setSettings(true)}} onAsk={(text,conversationId,state?:import('./WorkspaceMethods').MethodState)=>{navigate('chat');setPrompt({seq:++sequence.current,text,conversationId,state})}}/>:
            view==='work'&&source?<div className="desktop-workbench">
              <DesktopReader book={s=>{
                const crop=!s.selection&&showingCrop?.asset===s.asset_id?showingCrop:null;
@@ -1312,7 +1329,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
             learn={()=>{const s={...source,asset_id:showingCrop.asset,page:showingCrop.page};setActivityId('');setSource(s);setCourseId(s.course_id||'');setAssistant(false);setView('tools');push(url('tools',s))}}
           />}
           {actionFile&&<InteractiveFile file={actionFile} ready={()=>targetReady(actionFile.key)} close={()=>setActionFile(undefined)}/>}
-          <Assistant onNoteReceipt={openNoteReceipt} onNoteCreated={n=>setUndoNote({id:n.id,revision:n.revision})} chatView={()=>({view_id:focus.current.id,focus_epoch:focus.current.epoch})} userId={user.id} onExam={startExam} report={{id:reportId,show:showReport,close:goBack}} assets={data.assets} onAction={applyAction} onReference={openReference} onClosePanel={closeAssistant} sheetControl={{value:sheet,change:changeSheet}}
+          <Assistant onNoteReceipt={openNoteReceipt} onNoteCreated={n=>setUndoNote({id:n.id,revision:n.revision})} chatView={()=>({view_id:focus.current.id,focus_epoch:focus.current.epoch})} userId={user.id} onExam={startExam} report={{id:followReport?'':reportId,show:showReport,close:goBack}} assets={data.assets} onAction={applyAction} onConversationChange={leaveFocus} onReference={openReference} onClosePanel={closeAssistant} sheetControl={{value:sheet,change:changeSheet}}
             preferences={{help,setHelp,reasoning,setReasoning}} historyHost={historyHost} searchScope={searching?{request,...data,book:id=>{setBookJump({id});navigate("workbook")},position:searchPosition.current,dismiss:()=>setSearching(false),close:goBack,chat:()=>navigate('chat'),open,course:chooseCourse,library:()=>navigate('library')}:undefined} quiet={recordingOpen||!!modal||settings||!!review||!!showingCrop} active={view==='chat'||assistant} compact={view!=='chat'} adviceCount={0} openStudy={open} viewAdvice={id=>{requestGoal(id);navigate('tasks')}} activeContext={context} onClearContext={()=>setContext(null)} externalPrompt={prompt} onOpenMemory={()=>{navigation.pushLayer();setMemory(true)}} onRecord={showRecordings} onMenu={showAccount} onWorkspaceMutated={()=>{setSync(s=>s+1);void refresh()}} onSaveAnswer={(text,origin,noteTitle)=>setModal({type:'save-answer',text,origin,noteTitle})}/>
         </aside>
       </div>
@@ -1330,6 +1347,9 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
         setInkVersion(n=>n+1);
       }}
       onSaved={()=>{setInkVersion(n=>n+1);setNotice('已安排同类练习，可在「跟进」的「错题复习」里查看。')}}/>}
+    {/* Keep the report iframe mounted while its source replaces the follow-up list. */}
+    {followReport&&<NativeReport key={followReport.message} fromFollow {...followReport}
+      navigation={{id:reportId,show:showReport,close:goBack}} onSource={open}/>}
     {modalContents()}
     {modal?.type==='account'&&<DesktopDialog title={user.name} close={goBack}><div className="desktop-account-menu">
       <label>帮助程度<select value={help} onChange={e=>setHelp(e.target.value)}><option value="">自动</option><option value="只给提示">轻度 · 只给提示</option><option value="补一步">中度 · 补一步</option><option value="完整讲解">深度 · 完整讲解</option></select></label>

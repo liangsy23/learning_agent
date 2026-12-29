@@ -107,6 +107,8 @@ internal fun CalmReader(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf(false) }
+    var savingNote by remember { mutableStateOf(false) }
+    var leaveAfterSave by remember { mutableStateOf(false) }
     var tools by remember { mutableStateOf(false) }
     var jump by remember { mutableStateOf(false) }
     var targetPage by remember { mutableStateOf("") }
@@ -195,6 +197,8 @@ internal fun CalmReader(
 
     fun leave() {
         if (sideOpen) { sideOpen=false; focus.clearFocus(); keyboard?.hide() }
+        else if (latest != null) latest = null
+        else if (savingNote) leaveAfterSave = true
         else if (editing && dirty) confirm = true
         else { savePosition(); back() }
     }
@@ -216,7 +220,7 @@ internal fun CalmReader(
                 val d = drafts.notes[noteKey]
                 title = d?.title ?: n.getString("title")
                 content = d?.content ?: n.getString("content")
-                revision = d?.original?.revision ?: n.getInt("revision")
+                revision = d?.original?.revision?.takeIf { it >= 0 } ?: n.getInt("revision")
                 if (d != null) editing = true
                 val last = runCatching { client.apiCall("workspace/reading-state") as? JSONObject }.getOrNull()
                 if (last?.optJSONObject("source")?.optString("note_id") == noteKey) {
@@ -273,13 +277,15 @@ internal fun CalmReader(
     }
 
     fun save(copy: Boolean = false) {
-        if (busy || title.isBlank()) return
-        busy = true; error = ""
+        if (busy || title.isBlank() || (noteKey != "new" && (note == null || revision < 0))) return
+        val submittedTitle = title
+        val submittedContent = content
+        busy = true; savingNote = true; error = ""
         scope.launch {
             try {
                 val body = JSONObject()
-                    .put("title", if (copy) title.take(190) + " · 草稿副本" else title)
-                    .put("content", content)
+                    .put("title", if (copy) submittedTitle.take(190) + " · 草稿副本" else submittedTitle)
+                    .put("content", submittedContent)
                 val n = if (copy || (noteKey == "new" && note == null)) {
                     client.workspace(
                         "notes", "POST",
@@ -294,18 +300,33 @@ internal fun CalmReader(
                     client.workspace("notes/${note?.optString("id") ?: noteKey}", "PUT", body.put("revision", revision))
                 }
                 note = n as JSONObject
-                title = n.getString("title")
                 revision = n.getInt("revision")
                 drafts.notes.remove(draftKey)
-                editing = false
                 conflict = false
+                latest = null
                 noteKey = n.getString("id")
+                // A reply only commits the draft that was sent. Retain edits made in flight.
+                if (title == submittedTitle) title = n.getString("title")
+                if (content == submittedContent) content = n.getString("content")
+                editing = title != n.getString("title") || content != n.getString("content")
+                if (editing) {
+                    drafts.notes[noteKey] = WorkspaceDrafts.NoteDraft(
+                        WorkspaceDrafts.Note(noteKey, revision, n.getString("title"), n.getString("content")),
+                        title, content, association(),
+                    )
+                    confirm = leaveAfterSave
+                } else if (leaveAfterSave) {
+                    savePosition()
+                    back()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (e is ApiRequestRejected && e.status == 409) conflict = true
                 error = e.message ?: "保存失败，内容已保留。"
             } finally {
+                leaveAfterSave = false
+                savingNote = false
                 busy = false
             }
         }
@@ -336,8 +357,11 @@ internal fun CalmReader(
             if (noteKey.isNotBlank()) {
                 if (note != null && !editing) CalmIcon("more", "笔记选项") { tools = true }
                 TextButton(
-                    onClick = { if (editing) save() else editing = true },
-                    enabled = !busy && (note != null || noteKey == "new"),
+                    onClick = {
+                        if (editing) save()
+                        else if (noteKey == "new" || (note != null && revision >= 0)) editing = true
+                    },
+                    enabled = !busy && (noteKey == "new" || (note != null && revision >= 0)),
                 ) { Text(if (editing) "保存" else "编辑", fontSize = 14.sp) }
             }
         }
@@ -379,16 +403,32 @@ internal fun CalmReader(
                 if (!editing) TextButton(onClick = { retry++ }) { Text("重试") }
             }
         }
-        if (conflict) {
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(enabled = !busy, onClick = {
-                    scope.launch {
-                        try { latest = client.workspace("notes/${note?.optString("id") ?: noteKey}") as JSONObject }
-                        catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { error = e.message ?: "最新版本暂时无法读取。" }
+        if (conflict && editing) {
+            val remote = latest
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    if (remote == null) {
+                        TextButton(enabled = !busy, onClick = {
+                            focus.clearFocus()
+                            keyboard?.hide()
+                            update {
+                                latest = client.workspace("notes/${note?.optString("id") ?: noteKey}") as JSONObject
+                            }
+                        }) { Text("对照最新版本") }
+                        TextButton(enabled = !busy, onClick = { save(copy = true) }) { Text("另存为新笔记") }
+                    } else {
+                        Text("另一端的最新版本", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        TextButton(onClick = { latest = null }) { Text("返回草稿") }
                     }
-                }) { Text("对照最新版本") }
-                TextButton(enabled = !busy, onClick = { save(copy = true) }) { Text("另存为新笔记") }
+                }
+                if (remote != null) {
+                    Column(Modifier.fillMaxWidth().heightIn(max = 144.dp)
+                        .background(Color(0xfff2f5f9), RoundedCornerShape(12.dp))
+                        .verticalScroll(rememberScrollState()).padding(12.dp)) {
+                        Text(remote.getString("title"), fontWeight = FontWeight.SemiBold)
+                        SelectionContainer { Text(remote.getString("content")) }
+                    }
+                }
             }
         }
         if (busy || noteLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -448,7 +488,7 @@ internal fun CalmReader(
                             }
                         })
                     }
-                    TextButton(onClick = { if (dirty) confirm = true else editing = false }) { Text("取消编辑") }
+                    TextButton(enabled = !savingNote, onClick = { if (dirty) confirm = true else editing = false }) { Text("取消编辑") }
                 }
             } else if (note != null) {
                 // Zero-ANR single-WebView NoteDocumentView!
@@ -962,20 +1002,6 @@ internal fun CalmReader(
             text = { Text("可以返回继续编辑，或者保留草稿后离开。") },
             confirmButton = { TextButton(onClick = { confirm = false; editing = false; back() }) { Text("保留草稿并离开") } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("继续编辑") } },
-        )
-    }
-
-    latest?.let { n ->
-        EdgePanel(
-            onDismissRequest = { latest = null },
-            title = { Text("另一端的最新版本") },
-            text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    Text(n.getString("title"), fontWeight = FontWeight.SemiBold)
-                    SelectionContainer { Text(n.getString("content")) }
-                }
-            },
-            confirmButton = { TextButton(onClick = { latest = null }) { Text("返回草稿") } },
         )
     }
 }

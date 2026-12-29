@@ -14,11 +14,11 @@ import {FollowQueue} from './FollowQueue';
 import {ReminderStatus} from './ReminderReceipt';
 import {StudyNow} from './StudyNow';
 
-export function CalmFollowups({requestedGoal,onGoalOpened,request,onMenu,onAsk,openStudy,settingsOnly=false,adding=false,added,goBook,goExam}:{requestedGoal?:string;onGoalOpened?:()=>void;goBook?:(id:string,pageId?:string)=>void;goExam?:(id:string)=>void;adding?:boolean;added?:()=>void;request:Api;onMenu:()=>void;onAsk:(s:string,conversation?:string,state?:MethodState)=>void;openStudy?:(source:StudySource)=>void;settingsOnly?:boolean}){
+export function CalmFollowups({requestedGoal,onGoalOpened,request,onMenu,onAsk,openStudy,settingsOnly=false,adding=false,added,goBook,goExam,showReport}:{showReport?:(id:string,conversation:string)=>void;requestedGoal?:string;onGoalOpened?:()=>void;goBook?:(id:string,pageId?:string)=>void;goExam?:(id:string)=>void;adding?:boolean;added?:()=>void;request:Api;onMenu:()=>void;onAsk:(s:string,conversation?:string,state?:MethodState)=>void;openStudy?:(source:StudySource)=>void;settingsOnly?:boolean}){
  const [confirmDelete,setConfirmDelete]=useState(false)
  const [loaded,setLoaded]=useState(false)
  const [receiptError,setReceiptError]=useState('')
- const [result,setResult]=useState<string|null>(null);
+ const [result,setResult]=useState<{id:string;schedule:string}|null>(null);
  const [line,setLine]=useState(''),[preview,setPreview]=useState<Intent|null>(null),[checking,setChecking]=useState(false)
  const [sentence,setSentence]=useState(false),[scheduleRevision,setScheduleRevision]=useState(0);
  const [practice, setPractice] = useState<Practice | null>(null);
@@ -69,11 +69,11 @@ export function CalmFollowups({requestedGoal,onGoalOpened,request,onMenu,onAsk,o
    try{setPreview(await request('advice/schedule-intent/preview',jsonBody({text:line.trim()})));setSentence(true)}
    catch(e){setError((e as Error).message)}finally{setChecking(false)}
  }}><input autoFocus aria-label="一句话创建任务" placeholder="例如，明晚八点提醒我复习信道容量" maxLength={1000} value={line} disabled={checking} onChange={e=>setLine(e.target.value)}/><button aria-label="查看安排" disabled={!line.trim()||checking}><CalmIcon name={checking?'more':'up'}/></button></form>}
- {openStudy&&goBook&&goExam&&<FollowQueue request={request} open={openStudy} goBook={goBook} goExam={goExam}/>}
+ {openStudy&&goBook&&goExam&&<FollowQueue showReport={showReport} request={request} open={openStudy} goBook={goBook} goExam={goExam}/>}
  {openStudy&&<StudyNow placement="follow" open={openStudy} compose={onAsk} active={!sentence&&!form&&!selected}/>}
  <MethodFollowups onAsk={onAsk}/>
- <Recommendations request={request} open={setPractice} onScheduled={() => void load()}/>
- <AgentTasks hasGoals={!!goals.length} onOpen={setResult} revision={scheduleRevision}>
+ <Recommendations openStudy={openStudy} request={request} open={setPractice} onScheduled={() => void load()}/>
+ <AgentTasks hasGoals={!!goals.length} onOpen={(id,schedule)=>setResult({id,schedule})} revision={scheduleRevision}>
  {goals.map(g=><button className="calm-task" key={g.id} onClick={()=>setSelected(g)}><strong><i className={g.paused?'paused':''}/>{g.title}</strong><small className="follow-receipt">{receipt(g)}</small></button>)}
  </AgentTasks>
 
@@ -82,7 +82,7 @@ export function CalmFollowups({requestedGoal,onGoalOpened,request,onMenu,onAsk,o
  </>}
  </div></div></>;
  return <section className={settingsOnly?'calm-settings-overlay calm-section':'calm-section'}>{body}
- {result&&<DelegatedResult id={result} close={()=>setResult(null)}/>}
+ {result&&<DelegatedResult {...result} close={()=>setResult(null)}/>}
  {sentence&&preview&&<ScheduleSentence initial={{text:line,intent:preview}} request={request} close={()=>setSentence(false)} saved={()=>{added?.();setLine("");setPreview(null);void load();setScheduleRevision(value=>value+1);}}/>}
  {(selected||form)&&!settingsOnly&&<div className="calm-overlay" onClick={()=>{setSelected(null);setForm(false)}}><section className="calm-sheet" role="dialog" aria-modal="true" aria-label={form?'交代一件事':selected.title} onClick={e=>e.stopPropagation()}><h2>{form?'交代一件事':selected.title}</h2>{form?<form onSubmit={e=>{e.preventDefault();void save()}}><label>要做什么<input autoFocus required value={title} maxLength={160} onChange={e=>setTitle(e.target.value)}/></label><label>什么时候提醒<input type="datetime-local" required value={at} onChange={e=>setAt(e.target.value)}/></label>{error&&<p role="alert">{error}</p>}<button className="calm-primary" disabled={busy||!title.trim()||!at}>保存提醒</button></form>:<><p className="follow-receipt" aria-live="polite">{receipt(selected)}</p>{selected.recommendation_id && !selected.completed && <button type="button" disabled={busy} onClick={openScheduledPractice}>打开练习</button>}{error && <p role="alert">{error}</p>}<button disabled={busy} onClick={()=>action('advice/goals/'+selected.id,{paused:!selected.paused})}>{selected.paused?'继续提醒':'暂停提醒'}</button><button onClick={()=>{setTitle(selected.title);setAt(selected.remind_at?new Date(selected.remind_at*1000-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16):'');setForm(true)}}>修改事项</button><button disabled={busy} onClick={()=>action('advice/goals/'+selected.id,{completed:!selected.completed})}>{selected.completed?'撤销完成':'完成事项'}</button><button disabled={busy} onClick={()=>setConfirmDelete(true)}>结束跟进</button>
  {confirmDelete&&<div role="group" aria-label="确认移除事项">
@@ -94,17 +94,38 @@ export function CalmFollowups({requestedGoal,onGoalOpened,request,onMenu,onAsk,o
 }
 
 // Read a scheduled result without selecting its conversation or touching the composer.
-function DelegatedResult({id,close}:{id:string;close:()=>void}) {
+function DelegatedResult({id,schedule,close}:{id:string;schedule:string;close:()=>void}) {
  const [log,setLog]=useState<Conversation>(),[error,setError]=useState(''),[revision,retry]=useState(0);
  useEffect(()=>{
-   let live=true;setError('');
-   agentCall<Conversation>('conversations/'+encodeURIComponent(id)+'?limit=60')
-     .then(c=>{if(live)setLog(c)},()=>{if(live)setError('无法读取这次结果，请检查网络或任务权限。')});
-   return()=>{live=false};
- },[id,revision]);
+   const controller=new AbortController();
+   const signal=controller.signal;
+   setError('');setLog(undefined);
+   async function readResult(){
+     let before:number|null|undefined;
+     let first:Conversation|undefined;
+     let tagged=false;
+     while(!signal.aborted){
+       const path='conversations/'+encodeURIComponent(id)+'?limit=60'+(before?'&before='+before:'');
+       const page:Conversation=await agentCall<Conversation>(path,{},signal);
+       if(signal.aborted)return;
+       first??=page;
+       const matches=page.messages.filter(m=>m.data?.schedule_id===schedule);
+       if(matches.length){setLog({...page,messages:matches.reverse()});return;}
+       tagged ||= page.messages.some(m=>!!m.data?.schedule_id || m.data?.kind==='scheduled_result');
+       if(!page.before || (before!=null && page.before>=before)){
+         // Only legacy, untagged conversations may be shown as context.
+         setLog({...first,messages:tagged?[]:first.messages});return;
+       }
+       before=page.before;
+     }
+   }
+   void readResult().catch(()=>{if(!signal.aborted)setError('无法读取这次结果，请检查网络或任务权限。')});
+   return()=>controller.abort();
+ },[id,schedule,revision]);
  return <DesktopDialog title={log?.title||'委托结果'} close={close}>
   {error?<p role="alert">{error}<button onClick={()=>retry(n=>n+1)}>重试</button></p>:!log?<p>正在读取…</p>:<>
   {log.messages.length===0&&<p>尚无执行结果</p>}
+  {log.messages.length>0&&!log.messages[0].data?.schedule_id&&<p>暂未找到该任务的执行结果，以下为关联对话。</p>}
   {log.messages.map(m=><article key={m.id}><small>{m.role==='user'?'任务':'阿蓝'}</small><ChatMarkdown text={m.text||''}/></article>)}
   </>}
   <button type="button" onClick={close}>返回跟进</button>

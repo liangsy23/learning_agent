@@ -1897,6 +1897,12 @@ class MainActivity : ComponentActivity() {
     }
     override fun onStop() { visible = false; client.flushStudyEdits(); SpeechMicrophone.interrupt(); super.onStop() }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // A quick round trip through another window must invalidate older navigation.
+        if (!hasFocus && !isDestroyed) client.leaveChatView()
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         receiveAdvice(intent)

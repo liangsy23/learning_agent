@@ -33,7 +33,7 @@ private fun repeatLabel(days: Int) = when (days) {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun AgentScheduledTasks(client: Client, open: (String) -> Unit, revision: Int, header:Boolean=false) {
+@Composable internal fun AgentScheduledTasks(client: Client, open: (String, String) -> Unit, revision: Int, header:Boolean=false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var jobs by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -49,7 +49,14 @@ private fun repeatLabel(days: Int) = when (days) {
     var formId by remember { mutableStateOf(UUID.randomUUID().toString()) }
     var commandKey by remember { mutableStateOf("") }
     var commandId by remember { mutableStateOf("") }
-    suspend fun refresh() { jobs = client.agentGet("schedules").objects() }
+    var request by remember { mutableIntStateOf(0) }
+    suspend fun refresh() {
+        val generation = ++request
+        val next = client.agentGet("schedules").objects()
+        if (generation != request) return
+        jobs = next
+        if (!editing) selected = selected?.let { old -> next.find { it.getString("id") == old.getString("id") } }
+    }
     fun status(job: JSONObject): String {
         val state = job.optJSONObject("state")?.optString("last_status").orEmpty()
         val days = job.optJSONObject("schedule")?.optInt("repeat_every_days") ?: 0
@@ -135,7 +142,7 @@ private fun repeatLabel(days: Int) = when (days) {
             } else selected?.let { job ->
                 Text(job.optString("text"),fontSize=16.sp)
                 Text("阿蓝执行 · "+status(job),color=CalmMuted)
-                job.optString("conversation_id").takeIf{it.isNotBlank()&&it!="null"}?.let { cid -> TextButton(enabled=!busy,onClick={selected=null;open(cid)}){Text("查看对话与结果")} }
+                job.optString("conversation_id").takeIf{it.isNotBlank()&&it!="null"}?.let { cid -> TextButton(enabled=!busy,onClick={selected=null;open(cid,job.getString("id"))}){Text("查看对话与结果")} }
                 TextButton(enabled=!busy&&job.optJSONObject("schedule")?.optString("type")!="cron",onClick={edit(job)}){Text("修改任务与时间")}
                 fun act(action:String){val key=job.getString("id")+":"+action;if(commandKey!=key){commandKey=key;commandId=UUID.randomUUID().toString()};operation("schedules/${job.getString("id")}/action","POST",JSONObject().put("id",commandId).put("conversation_id",job.optString("conversation_id").takeIf{it.isNotBlank()&&it!="null"}?:client.conversationId).put("action",action))}
                 TextButton(enabled=!busy,onClick={act(if(job.optBoolean("enabled"))"pause" else "resume")}){Text(if(job.optBoolean("enabled"))"暂停后续执行" else "继续任务")}

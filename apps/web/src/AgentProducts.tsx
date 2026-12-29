@@ -6,7 +6,7 @@ import type {StudySource} from './StudyWorkspace';
 import {WaveEntry,waveTerms} from './WorkspaceMethods';
 import {ReportFrame,ReportSharing} from './ReportSharing';
 
-export function NativeReport({conversation,message,collect,navigation,origin,onSource,revise}:{revise?:(scope:string)=>void;conversation:string;message:string;collect?:()=>void;
+export function NativeReport({conversation,message,collect,navigation,origin,onSource,revise,fromFollow=false}:{fromFollow?:boolean;revise?:(scope:string)=>void;conversation:string;message:string;collect?:()=>void;
  navigation?:{id:string;show:(id:string)=>void;close:()=>void};origin?:StudySource;onSource?:(s:StudySource)=>void}){
  const [open,setOpen]=useState(false),[document,setDocument]=useState<unknown>(null),[error,setError]=useState('');
  const dialog=useRef<HTMLDialogElement>(null),[sharing,setSharing]=useState(false);
@@ -35,10 +35,10 @@ export function NativeReport({conversation,message,collect,navigation,origin,onS
  },[route,fileId,open]);
  const preview=fileId?(revision?.id===fileId?revision.document:null):document;
  const content=(preview as {markdown?:string})?.markdown||'';
- return <section className="agent-visual"><button type="button" className="agent-visual-open" onClick={()=>void show()}><CalmIcon name="book"/><span><strong>研究报告</strong><small>打开完整报告</small></span><span aria-hidden="true">↗</span></button>{collect&&<button type="button" className="desktop-save-answer" onClick={collect}>收进资料库</button>}
+ return <section className="agent-visual" style={fromFollow?{display:'contents'}:undefined}>{!fromFollow&&<button type="button" className="agent-visual-open" onClick={()=>void show()}><CalmIcon name="book"/><span><strong>研究报告</strong><small>打开完整报告</small></span><span aria-hidden="true">↗</span></button>}{collect&&<button type="button" className="desktop-save-answer" onClick={collect}>收进资料库</button>}
   <dialog ref={dialog} className="agent-visual-dialog" onCancel={e=>{e.preventDefault();close()}}><header><strong>研究报告</strong>
     {onSource&&origin&&(origin.asset_id||origin.note_id||origin.recording_id)&&!origin.unavailable&&
-      <button type="button" onClick={()=>{if(!navigation)setOpen(false);onSource(origin)}}>查看原始依据</button>}<button type="button" aria-expanded={sharing} onClick={()=>{setSharing(!sharing);setFileId('')}}>分享</button><a href={fileId?'/api/files/'+encodeURIComponent(fileId):'/api/agent/'+route+'?download=true'} download>保存</a><button type="button" onClick={close}>返回对话</button></header>
+      <button type="button" onClick={()=>{if(!navigation)setOpen(false);onSource(origin)}}>查看原始依据</button>}<button type="button" aria-expanded={sharing} onClick={()=>{setSharing(!sharing);setFileId('')}}>分享</button><a href={fileId?'/api/files/'+encodeURIComponent(fileId):'/api/agent/'+route+'?download=true'} download>保存</a><button type="button" onClick={close}>{fromFollow?'返回跟进':'返回对话'}</button></header>
    {open&&<div className="report-trials">
     {Object.keys(waveTerms(content)).length>0&&<button onClick={()=>plotting(!plot)}>{plot?'返回报告':'用报告参数开波形'}</button>}
     {revise&&<button onClick={()=>edit(!editing)}>调整研究范围</button>}
@@ -65,11 +65,16 @@ export function Clarification({questions,disabled,onReply}:{questions:Question[]
 export function Progress({value}:{value?:import('./AgentClient').ResearchProgress}){
  if(!value)return null;
  return <details className="research-progress"><summary>材料与进度 · {value.tools.length} 条工具记录</summary>
+  <ProgressDetails value={value}/>
+ </details>
+}
+export function ProgressDetails({value}:{value:import('./AgentClient').ResearchProgress}){
+ return <>
   <p>{value.scope==='course'?'只用本课资料':'允许扩展联网'} · {value.stage}</p>
   <p>{value.materials?.join('、')||'未附课程材料'}</p>
   <p>检索与核验按工具记录展示。{value.effort==='high'?'模型请求高推理':'模型沿用服务配置'}，各阶段实际采用档位未回传。</p>
   {value.tools?.map((item,i)=><p key={i}>{item.host||item.name} · {item.status}</p>)}
- </details>
+ </>
 }
 export function ResearchPlan({outline,disabled,onConfirm}:{outline:ResearchOutline;disabled:boolean;onConfirm:(items:ResearchOutline['sub_topics'],scope:string)=>void}){
   const [scope,choose]=useState(outline.progress?.scope||'web');

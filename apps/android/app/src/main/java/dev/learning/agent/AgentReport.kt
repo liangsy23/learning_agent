@@ -22,7 +22,8 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 
 @SuppressLint("SetJavaScriptEnabled")
-@Composable internal fun AgentReport(client:Client,message:ChatMessage,conversation:String=client.conversationId,initialOpen:Boolean=false,openFile:((JSONObject)->Unit)?=null){
+@Composable internal fun AgentReport(client:Client,message:ChatMessage,conversation:String=client.conversationId,initialOpen:Boolean=false,
+    openFile:((JSONObject)->Unit)?=null,returnToFollow:(()->Unit)?=null,viewingSource:Boolean=false){
     val scope=rememberCoroutineScope();val context=LocalContext.current
     var document by remember{mutableStateOf<JSONObject?>(null)}
     var error by remember{mutableStateOf("")};var painted by remember{mutableStateOf(false)}
@@ -39,15 +40,39 @@ import org.json.JSONObject
     var revise by remember{mutableStateOf(false)}
     var shown by rememberSaveable(message.id){mutableStateOf(initialOpen)}
     LaunchedEffect(shown){if(shown&&document==null)load()}
-    TextButton(onClick={if(shown)load()else shown=true}){Text("打开研究报告")}
-    if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
+    val close:()->Unit=returnToFollow?:{shown=false;document=null}
+    if(returnToFollow==null){
+        TextButton(onClick={if(shown)load()else shown=true}){Text("打开研究报告")}
+        if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
+    }else if(viewingSource){
+        // Keep the report and scroll position while the reader owns the screen.
+        LaunchedEffect(Unit){painted=false}
+        return
+    }else if(document==null){
+        Dialog(onDismissRequest=close){
+            Surface { Column(Modifier.padding(20.dp)){
+                if(error.isBlank())Text("正在读取研究报告…") else {
+                    Text(displayChatNotice(error),color=MaterialTheme.colorScheme.error)
+                    TextButton(onClick={load()}){Text("重新读取报告")}
+                }
+                TextButton(onClick=close){Text("返回跟进")}
+            } }
+        }
+    }
     val content=document?:return
-    Dialog(onDismissRequest={shown=false;document=null},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
+    Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
         Surface(Modifier.fillMaxSize()){Column(Modifier.fillMaxSize().padding(agentDialogPadding())){
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=16.dp)){
+                if(returnToFollow!=null)TextButton(onClick=close){Text("返回跟进")}
                 Text("研究报告",Modifier.padding(vertical=12.dp))
                 val origin=message.data.optJSONObject("research_origin")
                 if(openFile!=null&&origin!=null)TextButton(onClick={openFile(origin)}){Text("查看依据")}
+                if(returnToFollow!=null&&openFile!=null){
+                    val sources=content.optJSONArray("private_materials")?.objects().orEmpty()
+                    sources.forEachIndexed { index,entry -> entry.optJSONObject("source")?.let { target ->
+                        TextButton(onClick={openFile(target)}){Text(if(sources.size==1)"查看依据" else "依据 ${index+1}")}
+                    } }
+                }
                 if(WaveTrial.terms(content.optString("markdown")).isNotEmpty())TextButton(onClick={
                     wave=JSONObject().put("title",content.optString("title")).put("source",origin).put("id",message.id)
                         .put("text",content.optString("markdown")).put("back","返回报告")
@@ -55,8 +80,9 @@ import org.json.JSONObject
                 if(message.data.has("research_from")&&conversation==client.conversationId)
                     TextButton(onClick={revise=!revise}){Text(if(revise)"取消调整" else "调整范围")}
                 TextButton(onClick={save.launch("阿蓝-研究报告.md")}){Text("保存")}
-                TextButton(onClick={shown=false;document=null}){Text("关闭")}
+                if(returnToFollow==null)TextButton(onClick=close){Text("关闭")}
             }
+            if(returnToFollow!=null&&error.isNotBlank())Text(displayChatNotice(error),color=MaterialTheme.colorScheme.error)
             wave?.let{WaveDialog(it,client){wave=null}}
             if(revise)ContinueResearch(client,message)
             if(message.data.optJSONArray("products")?.objects()?.any { it.optJSONObject("research_report")?.optBoolean("partial")==true }==true)
@@ -95,7 +121,7 @@ import org.json.JSONObject
                     }}
                     loadUrl("https://appassets.androidplatform.net/report/index.html")
                 }
-            },onRelease={it.destroy()})
+            },onRelease={it.setOnScrollChangeListener(null);it.destroy()})
         }}
     }
 }
@@ -110,16 +136,18 @@ import org.json.JSONObject
 @Composable internal fun ResearchProgress(data:JSONObject?){
     if(data==null)return
     var expanded by remember{mutableStateOf(false)}
-    val list=data.optJSONArray("tools")?.objects().orEmpty()
     TextButton(onClick={expanded=!expanded}){
-        Text("材料与进度 · "+data.optString("stage")+" · "+list.size+" 条记录")
+        Text("材料与进度 · "+data.optString("stage")+" · "+(data.optJSONArray("tools")?.length()?:0)+" 条记录")
     }
-    if(expanded){
+    if(expanded)ResearchProgressDetails(data)
+}
+
+@Composable internal fun ResearchProgressDetails(data:JSONObject){
+        val list=data.optJSONArray("tools")?.objects().orEmpty()
         Text(if(data.optString("scope")=="course")"只用本课资料" else "允许联网检索")
         Text("已选材料 · "+data.optJSONArray("materials")?.let{v->List(v.length()){v.optString(it)}.joinToString("、")}.orEmpty().ifBlank{"无"})
         Text((if(data.optString("effort")=="high")"模型请求高推理" else "沿用服务配置")+"，各阶段实际采用档位未回传。")
         for(item in list.takeLast(8))Text(item.optString("host").ifBlank{item.optString("name")}+" · "+item.optString("status"))
-    }
 }
 
 @Composable internal fun ContinueResearch(client:Client,message:ChatMessage){

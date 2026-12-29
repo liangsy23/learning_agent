@@ -88,7 +88,8 @@ export function FollowPractice({practice, request, close, openStudy, onAsk}: {pr
   </section>;
 }
 
-export function Recommendations({request, open, onScheduled}: {
+export function Recommendations({request, open, onScheduled, openStudy}: {
+  openStudy?: (source: StudySource) => void;
   request: Api; open: (value: Practice) => void; onScheduled: () => void;
 }) {
   const [items, setItems] = useState<Recommendation[]>([]);
@@ -185,8 +186,11 @@ export function Recommendations({request, open, onScheduled}: {
     {items.map(item => <div className="follow-recommendation" key={item.id} data-recommendation-id={item.id}>
       <button type="button" className="follow-start" disabled={busy} onClick={() => void act(item, 'start')}>
         <strong>{item.title}</strong>
-        <small>{[item.course, item.state === 'practicing' ? '继续练习' : item.reason].filter(Boolean).join(' · ')}</small>
+        <small>{[item.course, item.reason, item.state === 'practicing' ? '继续练习' : ''].filter(Boolean).join(' · ')}</small>
       </button>
+      {openStudy && item.source && !item.source.unavailable &&
+        (item.source.note_id || item.source.asset_id || item.source.recording_id) &&
+        <button type="button" className="calm-link" disabled={busy} onClick={()=>openStudy(item.source!)}>查看来源</button>}
       {['available','practicing'].includes(item.state) && <button type="button" className="calm-icon" disabled={busy} aria-label={item.title + '，更多操作'}
         aria-expanded={menu?.id===item.id} aria-haspopup="dialog"
         onClick={event => {trigger.current=event.currentTarget;setMenu(item); setScheduling(false); setAt(''); setError('');}}><CalmIcon name="more"/></button>}

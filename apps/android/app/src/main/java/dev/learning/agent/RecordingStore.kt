@@ -247,7 +247,8 @@ internal class RecordingStore(private val directory: File) {
 
     fun associate(id: String, lesson: String, course: String): Boolean = synchronized(lock) {
         val row = audio().asSequence().mapNotNull(::row).find { it.id == id } ?: return false
-        if (row.lessonId != null) return false
+        // An archived upload also has no lesson. Never requeue it from a stale picker.
+        if (row.lessonId != null || row.state != RecordingUploadState.UNASSIGNED) return false
         save(row.copy(lessonId = lesson, course = course, state = RecordingUploadState.SAVED))
         true
     }

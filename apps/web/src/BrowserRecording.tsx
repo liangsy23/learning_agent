@@ -46,10 +46,18 @@ async function listRecordings(owner:string){
 function holdRecording(id:string):Promise<()=>void>{
  if(!navigator.locks)return Promise.resolve(()=>{});
  return new Promise((ok,no)=>{
-   void navigator.locks.request('alan-recording:'+id,{ifAvailable:true},async lock=>{
-     if(!lock)throw Error('另一页面正在录制或保存这段原声，请先在原页面结束录音。');
+   // Closing a tab can resolve before its renderer releases the lock.
+   // Wait briefly for ownership. Never steal the lock from an active recorder.
+   const pending=new AbortController();
+   const timer=setTimeout(()=>pending.abort(),400);
+   void navigator.locks.request('alan-recording:'+id,{signal:pending.signal},async lock=>{
+     clearTimeout(timer);
+     if(!lock)throw Error('暂时无法取得本机录音，请重试。');
      await new Promise<void>(release=>ok(release));
-   }).catch(no);
+   }).catch(error=>{
+     clearTimeout(timer);
+     no(pending.signal.aborted?Error('另一页面正在录制或保存这段原声，请先在原页面结束录音。'):error);
+   });
  });
 }
 async function readPcm(id:string,range:IDBKeyRange){
@@ -236,7 +244,15 @@ export function BrowserRecording({request,lessons,visible=true,owner='',close,ma
     if(e.writeFailed){await refresh();throw Error('部分音频未能写入，请检查空间并恢复已录部分。')}
   }
   if(!row||row.owner!==owner)return;
-  release??=await holdRecording(row.id);
+  if(!release){
+    const key=row.id;
+    release=await holdRecording(key);
+    if(!mounted.current)return;
+    // A different tab may have finished saving while we waited.
+    const latest=(await listRecordings(owner)).find(item=>item.id===key);
+    if(!latest || latest.blob || latest.state!==row.state){await refresh();return}
+    row=latest;
+  }
   const r=await consolidate(row);if(!mounted.current)return;
   if(e)setFilter('');
   await refresh();

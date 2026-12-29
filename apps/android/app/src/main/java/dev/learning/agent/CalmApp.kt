@@ -143,7 +143,8 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
  var menuPage by rememberSaveable { mutableStateOf("") }
  var bookJump by remember { mutableStateOf<JSONObject?>(null) }
  var examId by rememberSaveable { mutableStateOf<String?>(null) }
- LaunchedEffect(screen){if(screen!="follow")addingTask=false}
+ var followReport by rememberSaveable { mutableStateOf<Pair<String,String>?>(null) }
+ LaunchedEffect(screen){if(screen!="follow"){addingTask=false;followReport=null}}
  var examTopic by rememberSaveable { mutableStateOf<String?>(null) }
  var secondaryTrail by rememberSaveable { mutableStateOf(listOf<String>()) }
  fun navigate(target:String){if(screen!=target){secondaryTrail=secondaryTrail+screen;screen=target}}
@@ -300,6 +301,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
      trail.isNotEmpty()->"上一级"
      menuPage=="notes"->"我的笔记"
      learningSearch && parent=="learn"->"搜索结果"
+     parent=="follow"&&followReport!=null&&sourceAudio==null->"研究报告"
      parent=="follow"->"跟进"
      parent=="workbook"->"作业本"
      parent=="chat"->"对话"
@@ -332,9 +334,10 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
    }
    "calendar"->pages.SaveableStateProvider("calendar"){WeekSchedule(client,recordings,{navigate("settings")},{recordDetails=true},openFiles=::files,back=::back,status=recordingStatus)}
    "files"->pages.SaveableStateProvider("files:${assignment.courseId}:${assignment.lessonId}"){CourseFiles(client,assignment,::read,download={client.selected=it;download.launch(it.name)},back=::back,status=recordingStatus)}
-   "follow"->CalmFollowups(client,requestedGoal,{requestedGoal=null},openStudy=::read,ask={text->client.chatDraft=text;home("chat")},openExam={id->examId=id;examTopic=null;navigate("exams")},adding=addingTask,added={addingTask=false},openPractice={recommendation,conversation,run->
+   "follow"->pages.SaveableStateProvider("follow"){CalmFollowups(client,requestedGoal,{requestedGoal=null},openStudy=::read,ask={text->client.chatDraft=text;home("chat")},openExam={id->examId=id;examTopic=null;navigate("exams")},
+    openReport={conversation,message->followReport=conversation to message},adding=addingTask,added={addingTask=false},openPractice={recommendation,conversation,run->
     practiceRecommendation=recommendation;practiceConversation=conversation;practiceRun=run;navigate("practice")
-   },quiet=record||menu||showStudy||memory||reminderSettings||capture.phase!=CapturePhase.IDLE,askStudy={text,hint->home("chat");client.askStudy(text,hint)})
+   },quiet=followReport!=null||record||menu||showStudy||memory||reminderSettings||capture.phase!=CapturePhase.IDLE,askStudy={text,hint->home("chat");client.askStudy(text,hint)})}
    "practice"->FollowupPractice(client,practiceRecommendation,practiceConversation,practiceRun,::back,recordingStatus,::read){text->client.chatDraft=text;home("chat")}
    "exams"->TimedExams(client,::back,recordingStatus,::read,examTopic,initialId=examId,fromFollowup=secondaryTrail.lastOrNull()=="follow" && examId!=null,rememberPaper={examId=it}){text->
     val draft=client.chatDraft
@@ -413,8 +416,12 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
  }
  if(memory)LearningPreferences(client,close={memory=false},openStudy=::read)
  if(reminderSettings&&client.adviceSettings!=null)AdviceSettings(client.adviceSettings!!,{reminderSettings=false},client::saveAdviceSettings)
+ if(screen=="follow")followReport?.let { (conversation,message)->
+  AgentReport(client,ChatMessage("assistant","",id=message),conversation=conversation,initialOpen=true,
+   openFile=::read,returnToFollow={followReport=null},viewingSource=reader||sourceAudio!=null)
+ }
  if(!reader && screen in listOf("workbook","learn","follow"))sourceAudio?.let { entry->
-  WorkbookAudio(client,entry,returnLabel=when(screen){"learn"->"搜索结果";"follow"->"跟进";else->"作业本"},openPage={target,ms->
+  WorkbookAudio(client,entry,returnLabel=when(screen){"learn"->"搜索结果";"follow"->if(followReport!=null)"研究报告" else "跟进";else->"作业本"},openPage={target,ms->
    sourceAudio=JSONObject(entry.toString()).put("resume_ms",ms)
    parent=screen;openStudy(target)
   }){sourceAudio=null}

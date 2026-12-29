@@ -109,6 +109,7 @@ type Props = {
   report?:{id:string;show:(id:string)=>void;close:()=>void};
   preferences?:{help:string;setHelp:(v:string)=>void;reasoning:'auto'|'high';setReasoning:(v:'auto'|'high')=>void};
   chatView?:()=>{view_id:string;focus_epoch:number};
+  onConversationChange?:()=>void;
   onAction?:(action:WorkspaceAction)=>void;
   onClosePanel?:()=>void;
   onReference?:(source:StudySource,ref?:string)=>void;
@@ -164,6 +165,12 @@ function waitingText({phase,run}:ReturnType<typeof useAgentConversation>) {
 export function Assistant(props: Props) {
   const {active,compact,onMenu,onRecord,activeContext,onClearContext,externalPrompt,onSaveAnswer,onWorkspaceMutated}=props;
   const client=useAgentConversation(active||!!props.searchScope,undefined,props.onAction);
+  const shownConversation=useRef<string|undefined>(undefined);
+  useLayoutEffect(()=>{
+    const id=client.conversation?.id;
+    if(shownConversation.current&&id&&shownConversation.current!==id)props.onConversationChange?.();
+    shownConversation.current=id;
+  },[client.conversation?.id,props.onConversationChange]);
   const [fillPages,setFillPages]=useState<Record<string,string>>({});
   const [preview,setPreview]=useState<ChatFile>();
   const [preparing,setPreparing]=useState(false),sending=useRef(false);
@@ -418,6 +425,7 @@ export function Assistant(props: Props) {
     const args:TurnOptions=override??(readerShortcut?{...options(),knowledge_ids:[],engine:'qwenpaw',capability:'chat',config:{auto_route:true}}:options());
     sending.current=true;setPreparing(true);
     try{
+      if(!reply&&(!quick||readerShortcut)&&props.chatView)Object.assign(args,props.chatView());
       if(!override&&!reply&&context?.reader&&context.asset_id&&!context.note_id){
         const ref=await freezeReader(context,context.reader);
         if(ref){
@@ -438,7 +446,6 @@ export function Assistant(props: Props) {
           }
         }
       }
-      if(!reply&&(!quick||readerShortcut)&&props.chatView)Object.assign(args,props.chatView());
       if(sendQuote)args.quoted_message_id=sendQuote.id;
       if(files.length)args.attachment_ids=files.map(file=>file.id);
       latest();setReturnTo(null);
