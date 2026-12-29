@@ -20,6 +20,25 @@ import kotlinx.coroutines.flow.update
 
 internal enum class CapturePhase { IDLE, STARTING, RECORDING, STOPPING }
 
+internal object RecordingSpace {
+    private const val reserve = 4L*1024*1024
+    fun canStart(bytes:Long) = bytes >= 2*reserve
+    fun canContinue(bytes:Long) = bytes >= reserve
+    fun warning(bytes:Long):String? = when {
+        !canStart(bytes) -> "录音空间不足，请先导出原声并腾出空间。"
+        bytes < 160L*1024*1024 -> "本机空间较少，约可录 " + (bytes-reserve)/1920000L + " 分钟，请先导出并腾出空间。"
+        else -> null
+    }
+}
+
+// Recheck pause after the blocking microphone read, before committing the buffer.
+internal fun appendRecordingBuffer(out:OutputStream, data:ByteArray, count:Int, paused:Boolean):Int {
+    if (paused) return 0
+    check(count > 0)
+    out.write(data,0,count)
+    return count
+}
+
 internal data class CaptureState(
     val phase: CapturePhase = CapturePhase.IDLE,
     val startedAt: Long? = null,
@@ -29,6 +48,8 @@ internal data class CaptureState(
     val markCount: Int = 0,
     val lastMarkMs: Long? = null,
     val automaticLesson: String? = null,
+    val paused: Boolean = false,
+    val elapsedMs: Long = 0L,
 )
 
 class ConfirmLesson : Activity() {
@@ -69,7 +90,10 @@ class ConfirmLesson : Activity() {
     ) {
         super.onRequestPermissionsResult(code, permissions, grants)
         if (code == 42 && grants.firstOrNull() == PackageManager.PERMISSION_GRANTED) start()
-        else finish()
+        else {
+            Toast.makeText(this, "未授权麦克风，未开始录音。可在系统设置中重新开启。", Toast.LENGTH_LONG).show()
+            finish()
+        }
     }
 
     private fun start() {
@@ -108,6 +132,10 @@ class Recorder : Service() {
         fun startIntent(context: Context) = Intent(context, Recorder::class.java).setAction(MANUAL_START)
 
         fun stopIntent(context: Context) = Intent(context, Recorder::class.java).setAction(STOP)
+
+        internal fun togglePause() {
+            capture.update { if (it.phase == CapturePhase.RECORDING) it.copy(paused = !it.paused) else it }
+        }
 
         @Synchronized
         internal fun markDoubt(
@@ -242,7 +270,7 @@ class Recorder : Service() {
                     .build(),
             )
             val dir = c.directory(identity)
-            if (dir.usableSpace < 8L * 1024 * 1024) throw IOException("空间不足")
+            if (!RecordingSpace.canStart(dir.usableSpace)) throw IOException("空间不足")
             RecordingStore(dir).save(row)
             open(dir, row)
         } catch (_: Exception) {
@@ -326,14 +354,22 @@ class Recorder : Service() {
                     val bytes = if (until == Long.MAX_VALUE) size else
                         minOf(size.toLong(), (until - System.currentTimeMillis()).coerceAtLeast(0) * 32).toInt()
                     if (bytes == 0) break
-                    val n = mic.read(buf, 0, bytes)
-                    check(n > 0)
-                    out.write(buf, 0, n)
-                    if ((total shr 20) != ((total + n) shr 20) && f.usableSpace < 4L * 1024 * 1024) {
+                    if (capture.value.paused) {
+                        if (mic.recordingState == AudioRecord.RECORDSTATE_RECORDING) mic.stop()
+                        Thread.sleep(60)
+                        continue
+                    }
+                    if (mic.recordingState != AudioRecord.RECORDSTATE_RECORDING) mic.startRecording()
+                    val count = mic.read(buf, 0, bytes)
+                    val n = appendRecordingBuffer(out, buf, count, capture.value.paused)
+                    if (n == 0) continue
+                    if ((total shr 20) != ((total + n) shr 20) && !RecordingSpace.canContinue(f.usableSpace)) {
                         // Preserve enough space to close the WAV and commit its metadata.
                         throw IOException("空间不足")
                     }
                     total += n
+                    val elapsed = recordedOffsetMs(total)
+                    if (elapsed / 250 != capture.value.elapsedMs / 250) capture.update { it.copy(elapsedMs = elapsed) }
                 }
             }
         } finally {

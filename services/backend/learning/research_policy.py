@@ -14,3 +14,78 @@ RESEARCH_EVIDENCE_POLICY = (
     "整理已有报告时仍需检查这些条件，旧报告的结论也可能有错，不为了沿用原文重复未经核实的建议。"
     "必要引用放在研究正文相应结论旁，避免堆砌无关来源和重复段落。"
 )
+
+
+def visible_progress(db, row):
+    """Project only recorded milestones, never engine traces or credentials."""
+    from sqlalchemy import select
+    from .agent_schema import events
+    from .terra import enabled
+    from urllib.parse import urlsplit
+    payload = row["payload"]
+    state = dict(scope=payload.get("research_scope", "web"), stage=row["state"],
+                 effort="high" if enabled(row["owner"]) else "inherit",
+                 materials=[], tools=[], partial=bool(row.get("cancel_requested")))
+    state["materials"].extend(payload.get("knowledge_titles", []))
+    state["materials"].extend(a["name"] for a in payload.get("attachments", []) if a.get("name"))
+    source = payload.get("source") or {}
+    if source.get("asset_id"):
+        state["materials"].append("课件第 "+str(source.get("page", 1))+" 页")
+    if source.get("recording_id"):
+        state["materials"].append("课堂原声第 "+str(source.get("segment", 0)+1)+" 段")
+    if payload.get("note_id"):
+        state["materials"].append("选定笔记")
+    records = db.execute(select(events.c.kind, events.c.data).where(
+        events.c.run_id == row["id"], events.c.kind.in_(("tool", "status")))
+        .order_by(events.c.id.desc()).limit(100)).all()
+    for kind, data in reversed(records):
+        if kind == "status" and isinstance(data.get("phase"), str):
+            state["stage"] = data["phase"][:80]
+        if kind != "tool" or data.get("state") not in ("failed", "done", "success"):
+            continue
+        name = data.get("name", "")
+        if name not in ("web_search", "web_fetch", "rag_search", "exec"):
+            continue
+        meta = data.get("metadata") or {}
+        host = ""
+        if isinstance(meta.get("url"), str):
+            try:
+                host = urlsplit(meta["url"]).hostname or ""
+            except ValueError:
+                pass
+        status = "失败" if data["state"] == "failed" else {
+            "web_search":"检索返回，待核实", "web_fetch":"原文抓取返回，待核实",
+            "rag_search":"材料检索返回", "exec":"计算返回"}[name]
+        state["tools"].append(dict(name=name, status=status, host=host[:150]))
+    return state
+
+
+def local_materials(payload):
+    """Only expose references already captured on the owned research run.
+
+    Numbering must match the labels given to the author. URLs or file names in
+    the returned prose never become navigation targets themselves.
+    """
+    source = payload.get("source") or {}
+    result = []
+    def add(label, origin, phrase):
+        result.append({"label": label, "source": origin, "match": phrase, "marker": f"【本课依据{len(result)+1}】"})
+
+    course = source.get("course_id")
+    if source.get("asset_id"):
+        page = source.get("page") or 1
+        asset = {"asset_id": source["asset_id"], "page": page, "course_id": course}
+        add(f"课件第 {page} 页", asset, f"第{page}页")
+    if source.get("recording_id"):
+        rec = {"recording_id": source["recording_id"], "segment": source.get("segment") or 0, "course_id": course}
+        if source.get("link_id"):
+            rec["link_id"] = source["link_id"]
+        add(f"课堂原声第 {rec['segment']+1} 段", rec, "课堂原声")
+    if payload.get("note_id"):
+        add("选定笔记", {"note_id": payload["note_id"], "course_id":course}, "选定笔记")
+    for item in payload.get("attachments", []):
+        if not item.get("id") or item["id"] == source.get("asset_id"):
+            continue
+        name = str(item.get("name") or "本课附件")[:180]
+        add(name, {"asset_id": item["id"], "page": 1, "name": name}, name)
+    return result

@@ -571,7 +571,7 @@ internal fun SettingsPage(client: Client, back: () -> Unit, canLogout: Boolean, 
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) setAutomatic(true) else micNotice = true
     }
-    if (chooseMode) AlertDialog(onDismissRequest = { chooseMode = false },
+    if (chooseMode) EdgePanel(onDismissRequest = { chooseMode = false },
         title = { Text("课堂录音方式") },
         text = { Text("按课表录音会在上课时开始、下课时结束。手机限制后台麦克风时，你会收到手动开始的提醒。") },
         confirmButton = { TextButton(onClick = {
@@ -582,7 +582,7 @@ internal fun SettingsPage(client: Client, back: () -> Unit, canLogout: Boolean, 
         dismissButton = { TextButton(onClick = { chooseMode = false; setAutomatic(false) }) { Text("每节课确认") } })
     var showOrigin by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
-    if (confirmLogout) AlertDialog(
+    if (confirmLogout) EdgePanel(
         onDismissRequest={confirmLogout=false}, title={Text("退出当前账号？")},
         confirmButton={TextButton(enabled=canLogout,onClick={confirmLogout=false;client.logout()}){Text("退出登录")}},
         dismissButton={TextButton(onClick={confirmLogout=false}){Text("取消")}},

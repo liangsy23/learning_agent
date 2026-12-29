@@ -8,8 +8,8 @@ export type WorkspaceRef={
   selection?:ReaderSelection;title:string;
 };
 export type WorkspaceAction={
-  run_id:string;action_id:string;view_id:string;expected_focus_epoch:number;workspace_ref:string;
-  target:MaterialTarget;op:string;
+  run_id:string;action_id:string;view_id:string;expected_focus_epoch:number;workspace_ref?:string;explicit?:boolean;
+  target:MaterialTarget|{kind:'note'|'recording'|'html';id:string;name?:string;size?:number;revision?:never;page?:never;segment?:number;start_ms?:number};op:string;
 };
 export type Revision={revision:string}|{legacy:true}|{error:string};
 export type ReaderContext={

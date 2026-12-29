@@ -167,9 +167,9 @@ def test_slow_legacy_preview_keeps_uploads_moving_and_saves_once(client, account
     client.post("/api/login", json={"name": users[0], "password": password}).raise_for_status()
     key = client.post("/api/files?name=lecture.pptx", content=bytes.fromhex("d0cf11e0a1b11ae1")).json()["id"]
     a, lease, _, _ = take(key)
-    origin = "http://isolated-preview"
+    origin = "http://isolated-preview-" + uuid4().hex
     with sessions.begin() as db:
-        db.add(Binding(owner=a.owner, qwenpaw="http://isolated", deeptutor=origin, tool_digest=digest(uuid4().hex)))
+        db.add(Binding(owner=a.owner, qwenpaw="http://isolated-" + uuid4().hex, deeptutor=origin, tool_digest=digest(uuid4().hex)))
     library.process(a, lease, origin, 1)
     slow = library.claim(render=True)
     assert slow[0].id == key and slow[2] == origin and library.claim(render=True) is None

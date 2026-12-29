@@ -3,14 +3,16 @@ import {CalmIcon} from './CalmIcon';
 import ChatMarkdown from './ChatMarkdown';
 import {agentCall,type MasteryCard,type MasteryGrade,type Question,type ResearchOutline,type Visualization} from './AgentClient';
 import type {StudySource} from './StudyWorkspace';
+import {WaveEntry,waveTerms} from './WorkspaceMethods';
 import {ReportFrame,ReportSharing} from './ReportSharing';
 
-export function NativeReport({conversation,message,collect,navigation,origin,onSource}:{conversation:string;message:string;collect?:()=>void;
+export function NativeReport({conversation,message,collect,navigation,origin,onSource,revise}:{revise?:(scope:string)=>void;conversation:string;message:string;collect?:()=>void;
  navigation?:{id:string;show:(id:string)=>void;close:()=>void};origin?:StudySource;onSource?:(s:StudySource)=>void}){
  const [open,setOpen]=useState(false),[document,setDocument]=useState<unknown>(null),[error,setError]=useState('');
  const dialog=useRef<HTMLDialogElement>(null),[sharing,setSharing]=useState(false);
  const [fileId,setFileId]=useState(''),[revision,setRevision]=useState<{id:string;document:unknown}|null>(null);
  const [previewError,setPreviewError]=useState('');
+ const [plot,plotting]=useState(false),[editing,edit]=useState(false),[scope,change]=useState('');
  const route=`conversations/${conversation}/messages/${message}/report`;
  const visible=open&&(!navigation||navigation.id===message);
  function close(){if(navigation)navigation.close();else setOpen(false);}
@@ -20,6 +22,7 @@ export function NativeReport({conversation,message,collect,navigation,origin,onS
    if(!visible){setOpen(true);navigation?.show(message);}
    try{setDocument(await agentCall(route));}catch(e){setError((e as Error).message);}
  }
+ useEffect(()=>{if(navigation?.id===message&&!open){setOpen(true);void agentCall(route).then(setDocument).catch(e=>setError(e.message))}},[navigation?.id,message]);
  useEffect(()=>{if(visible)dialog.current?.showModal();else dialog.current?.close();},[visible]);
  useEffect(()=>{
    setPreviewError('');
@@ -31,12 +34,21 @@ export function NativeReport({conversation,message,collect,navigation,origin,onS
    return()=>controller.abort();
  },[route,fileId,open]);
  const preview=fileId?(revision?.id===fileId?revision.document:null):document;
+ const content=(preview as {markdown?:string})?.markdown||'';
  return <section className="agent-visual"><button type="button" className="agent-visual-open" onClick={()=>void show()}><CalmIcon name="book"/><span><strong>研究报告</strong><small>打开完整报告</small></span><span aria-hidden="true">↗</span></button>{collect&&<button type="button" className="desktop-save-answer" onClick={collect}>收进资料库</button>}
   <dialog ref={dialog} className="agent-visual-dialog" onCancel={e=>{e.preventDefault();close()}}><header><strong>研究报告</strong>
     {onSource&&origin&&(origin.asset_id||origin.note_id||origin.recording_id)&&!origin.unavailable&&
       <button type="button" onClick={()=>{if(!navigation)setOpen(false);onSource(origin)}}>查看原始依据</button>}<button type="button" aria-expanded={sharing} onClick={()=>{setSharing(!sharing);setFileId('')}}>分享</button><a href={fileId?'/api/files/'+encodeURIComponent(fileId):'/api/agent/'+route+'?download=true'} download>保存</a><button type="button" onClick={close}>返回对话</button></header>
+   {open&&<div className="report-trials">
+    {Object.keys(waveTerms(content)).length>0&&<button onClick={()=>plotting(!plot)}>{plot?'返回报告':'用报告参数开波形'}</button>}
+    {revise&&<button onClick={()=>edit(!editing)}>调整研究范围</button>}
+    {editing&&<div><input value={scope} onChange={e=>change(e.target.value)} placeholder="写下要补充的方向" maxLength={2000}/>
+     <button type="button" onClick={()=>edit(false)}>取消</button>
+     <button type="button" disabled={!scope.trim()} onClick={()=>{edit(false);close();revise?.(scope)}}>按新范围另做一份</button></div>}
+    {plot&&<WaveEntry title="报告中的反射参数" text={content} storageKey={'report.wave:'+conversation+':'+message}/>}
+   </div>}
    {open&&sharing&&<ReportSharing key={route} route={route} selected={fileId} onSelect={setFileId} previewReady={!!preview}/>}
-   {open&&(error?<p role="alert">{error} <button type="button" onClick={()=>void show()}>重试</button></p>:preview?<ReportFrame key={fileId} document={preview}/>:<p role="status">{previewError||'正在打开所选版本…'}</p>)}</dialog></section>;
+   {open&&(error?<p role="alert">{error} <button type="button" onClick={()=>void show()}>重试</button></p>:preview?<ReportFrame key={fileId} document={preview} onSource={onSource?src=>{if(!navigation)setOpen(false);onSource(src)}:undefined}/>:<p role="status">{previewError||'正在打开所选版本…'}</p>)}</dialog></section>;
 }
 
 export function Clarification({questions,disabled,onReply}:{questions:Question[];disabled:boolean;onReply:(text:string,answers:{questionId:string;text:string}[])=>void}){
@@ -50,9 +62,23 @@ export function Clarification({questions,disabled,onReply}:{questions:Question[]
   }}>继续</button><small>也可以在下方直接回复。</small></div>;
 }
 
-export function ResearchPlan({outline,disabled,onConfirm}:{outline:ResearchOutline;disabled:boolean;onConfirm:(items:ResearchOutline['sub_topics'])=>void}){
+export function Progress({value}:{value?:import('./AgentClient').ResearchProgress}){
+ if(!value)return null;
+ return <details className="research-progress"><summary>材料与进度 · {value.tools.length} 条工具记录</summary>
+  <p>{value.scope==='course'?'只用本课资料':'允许扩展联网'} · {value.stage}</p>
+  <p>{value.materials?.join('、')||'未附课程材料'}</p>
+  <p>检索与核验按工具记录展示。{value.effort==='high'?'模型请求高推理':'模型沿用服务配置'}，各阶段实际采用档位未回传。</p>
+  {value.tools?.map((item,i)=><p key={i}>{item.host||item.name} · {item.status}</p>)}
+ </details>
+}
+export function ResearchPlan({outline,disabled,onConfirm}:{outline:ResearchOutline;disabled:boolean;onConfirm:(items:ResearchOutline['sub_topics'],scope:string)=>void}){
+  const [scope,choose]=useState(outline.progress?.scope||'web');
   const [items,setItems]=useState(outline.sub_topics),[editing,setEditing]=useState(false);
-  return <section className="agent-research-plan"><strong>研究范围</strong><p>{outline.topic}</p>{editing?items.map((item,i)=><label key={i}>方向 {i+1}<input aria-label={'研究方向 '+(i+1)} value={item.title} onChange={e=>setItems(old=>old.map((v,n)=>n===i?{...v,title:e.target.value}:v))}/></label>):<ol>{items.map((item,i)=><li key={i}>{item.title}</li>)}</ol>}<div className="agent-card-actions"><button type="button" className="agent-card-submit" disabled={disabled||items.some(i=>!i.title.trim())} onClick={()=>onConfirm(items)}>开始研究</button><button type="button" className="plain" disabled={disabled} onClick={()=>setEditing(v=>!v)}>{editing?'收起编辑':'调整范围'}</button></div></section>;
+  return <section className="agent-research-plan"><strong>研究范围</strong><p>{outline.topic}</p>
+   <p>已选材料 · {outline.progress?.materials?.join('、')||'未附课程材料'}</p>
+   <label>检索范围<select value={scope} onChange={e=>choose(e.target.value as 'web'|'course')}>
+    <option value="course">只用本课资料</option><option value="web">扩展联网检索</option></select></label>
+   <Progress value={outline.progress}/>{editing?items.map((item,i)=><label key={i}>方向 {i+1}<input aria-label={'研究方向 '+(i+1)} value={item.title} onChange={e=>setItems(old=>old.map((v,n)=>n===i?{...v,title:e.target.value}:v))}/></label>):<ol>{items.map((item,i)=><li key={i}>{item.title}</li>)}</ol>}<div className="agent-card-actions"><button type="button" className="agent-card-submit" disabled={disabled||items.some(i=>!i.title.trim())} onClick={()=>onConfirm(items,scope)}>开始研究</button><button type="button" className="plain" disabled={disabled} onClick={()=>setEditing(v=>!v)}>{editing?'收起编辑':'调整范围'}</button></div></section>;
 }
 
 export function NativeVisualization({value,conversation,message,index,collect}:{value:Visualization;conversation:string;message:string;index:number;collect?:()=>void}){
@@ -60,8 +86,10 @@ export function NativeVisualization({value,conversation,message,index,collect}:{
   useEffect(()=>{if(open)dialog.current?.showModal();else dialog.current?.close();},[open]);
   if(!['html','svg'].includes(value.render_type))return <p>这项成果的预览格式尚未接入。</p>;
   const url=`/api/agent/conversations/${conversation}/messages/${message}/visualizations/${index}`;
-  const title=value.presentation?.title||'交互式学习图';
-  return <section className="agent-visual"><button type="button" className="agent-visual-open" aria-label="打开交互图" onClick={()=>setOpen(true)}><CalmIcon name="sparkles"/><span><strong>{title}</strong><small>打开交互图</small></span><span aria-hidden="true">↗</span></button>{collect&&<button type="button" className="desktop-save-answer" onClick={collect}>收进资料库</button>}<dialog ref={dialog} className="agent-visual-dialog" onCancel={()=>setOpen(false)}><header><strong>{title}</strong><a href={url+'?download=true'} download>保存</a><button type="button" onClick={()=>setOpen(false)}>关闭</button></header>{open&&<iframe title={title} src={url} sandbox="allow-scripts" referrerPolicy="no-referrer"/>}</dialog></section>;
+  const kind=value.render_type==='svg'?'静态示意图':'交互图';
+  const title=value.presentation?.title||kind;
+  return <section className="agent-visual"><button type="button" className="agent-visual-open" aria-label={'打开'+kind} onClick={()=>setOpen(true)}>
+    <iframe loading="lazy" title={kind+'预览'} tabIndex={-1} src={url} sandbox="" referrerPolicy="no-referrer" style={{pointerEvents:'none',width:116,height:76,border:0}}/><span><strong>{title}</strong><small>打开{kind}</small></span><span aria-hidden="true">↗</span></button>{collect&&<button type="button" className="desktop-save-answer" onClick={collect}>收进资料库</button>}<dialog ref={dialog} className="agent-visual-dialog" onCancel={()=>setOpen(false)}><header><strong>{title}</strong><a href={url+'?download=true'} download>保存</a><button type="button" onClick={()=>setOpen(false)}>关闭</button></header>{open&&<iframe title={title} src={url} sandbox="allow-scripts" referrerPolicy="no-referrer"/>}</dialog></section>;
 }
 
 export function MasteryQuestion({card,grade,disabled,answered,onAnswer,onSkip}:{card:MasteryCard;grade?:MasteryGrade;disabled:boolean;answered:boolean;onAnswer:(text:string,answers?:Record<string,string>)=>void;onSkip:()=>void}){

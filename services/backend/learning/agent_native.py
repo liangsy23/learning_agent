@@ -87,6 +87,19 @@ def verified_grade_event(data, submitted=None):
     return clean
 
 
+def public_card(card):
+    """Keep historical cards and handoffs limited to learner-visible fields."""
+    result = {key:card[key] for key in ("question_id", "prompt", "question_type") if key in card}
+    if isinstance(card.get("objective"), dict):
+        result["objective"] = {key:card["objective"][key] for key in ("id", "name") if key in card["objective"]}
+    if isinstance(card.get("options"), list):
+        result["options"] = [{key:option[key] for key in ("label", "body") if key in option}
+                             for option in card["options"] if isinstance(option, dict)]
+    if isinstance(card.get("questions"), list):
+        result["questions"] = [public_card(child) for child in card["questions"] if isinstance(child, dict)]
+    return result
+
+
 def public_products(events, submitted=None):
     """Preserve native learner cards without copying private engine state."""
     products = {}
@@ -111,6 +124,10 @@ def public_products(events, submitted=None):
             if closed.get("skipped") and closed.get("question_id"):
                 selected["mastery_closed"] = {"question_id": closed["question_id"], "state": "skipped"}
             for key, value in selected.items():
+                if key == "mastery_question":
+                    if not isinstance(value, dict):
+                        continue
+                    value = public_card(value)
                 if key == "mastery_grade" and isinstance(value, dict):
                     value = verified_grade(value, submitted)
                     value = value.get("result") if isinstance(value.get("result"), dict) else value

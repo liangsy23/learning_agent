@@ -185,6 +185,7 @@ def explain(view, target):
         if model.startswith("deepseek-flash"):
             payload["thinking"] = {"type": "disabled"}
     started = time.monotonic()
+    usage, success = None, False
     try:
         response = httpx.post(
             url,
@@ -196,13 +197,17 @@ def explain(view, target):
         )
         response.raise_for_status()
         data = response.json()
-        measure(model, "ink-solve", data.get("usage"), time.monotonic() - started)
+        usage = data.get("usage")
         choice = data["choices"][0]
         content = choice["message"]["content"]
         if choice["finish_reason"] != "stop" or not isinstance(content, str) or len(content) > 32000:
             raise ValueError
-        return _validated(
+        explanation = _validated(
             content.strip().removeprefix("\x60\x60\x60json").removesuffix("\x60\x60\x60"), model, view
         )
+        success = True
+        return explanation
     except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError):
         raise HTTPException(502, "未取得可核对的完整讲解，可稍后重试。已找到的资料仍可查看。") from None
+    finally:
+        measure(model, "ink-solve", usage, time.monotonic() - started, success)

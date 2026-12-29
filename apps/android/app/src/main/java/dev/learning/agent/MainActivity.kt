@@ -48,6 +48,17 @@ internal fun Asset.isAttachment(): Boolean =
 
 internal enum class FileUploadState { QUEUED, UPLOADING, FAILED }
 
+// Main-thread control of a single transfer. Cancelling a coroutine alone
+// does not interrupt OkHttp's blocking execute().
+internal class UploadTransfer(val id: String) {
+    var job: Job? = null
+    var call: Call? = null
+    fun cancel() {
+        job?.cancel()
+        call?.cancel()
+    }
+}
+
 internal data class FileUpload(
     val id: String,
     val uri: Uri,
@@ -55,7 +66,12 @@ internal data class FileUpload(
     val name: String = "新资料",
     val state: FileUploadState = FileUploadState.QUEUED,
     val error: String? = null,
-)
+) {
+    fun forRetry(): FileUpload {
+        check(state == FileUploadState.FAILED)
+        return copy(state = FileUploadState.QUEUED, error = null)
+    }
+}
 
 private fun fileAsset(row: JSONObject): Asset {
     val name = row.getString("name")
@@ -78,6 +94,14 @@ private const val maxFileSize = 64L * 1024 * 1024
 internal class SessionRejected : IOException("登录已失效，请重新登录")
 private class SendRejected(message: String) : IOException(message)
 internal class ApiRequestRejected(message: String, val status: Int) : IOException(message)
+
+private val privateChatDetails = Regex("""traceback|bearer\s|https?://|(?:provider|session|run|agent|request)[_ -]?id|provider_error|reasoning_content|<think|<analysis|[\w.]+Error:|[{}]""", RegexOption.IGNORE_CASE)
+internal fun displayChatNotice(value:String):String = when {
+    value.isBlank() -> ""
+    value.length > 300 || value.none { it in '\u3400'..'\u9fff' } || privateChatDetails.containsMatchIn(value) ->
+        "请求未完成，请检查网络或稍后重试。"
+    else -> value
+}
 
 class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel(app) {
     private val classes by lazy { Classes(app) }
@@ -107,8 +131,9 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     internal val canSendChatDraft: Boolean
         get() = if (chatWaiting) chatDraft.isNotBlank()
         else (chatDraft.isNotBlank() || chatAttachmentIds.isNotEmpty()) &&
-            chatAttachmentIds.all { key -> files.any { it.id == key } }
+            chatAttachmentIds.all { key -> files.any { it.id == key } && fileUploads.none { it.id == key } }
     private var fileUploadJob: Job? = null
+    private var activeUpload: UploadTransfer? = null
     private var filesRevision = 0
 
     var busy by mutableStateOf(false)
@@ -152,9 +177,12 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         return builder.build()
     }
 
-    private fun <T> execute(request: Request, transport: OkHttpClient = http, consume: (ResponseBody) -> T): T {
-        return transport.newCall(request).execute().use { response ->
-            if (response.code == 401 && request.header("Authorization") != null) throw SessionRejected()
+    private fun <T> execute(request: Request, transport: OkHttpClient = http, consume: (ResponseBody) -> T): T =
+        executeCall(transport.newCall(request), consume)
+
+    private fun <T> executeCall(call: Call, consume: (ResponseBody) -> T): T {
+        return call.execute().use { response ->
+            if (response.code == 401 && call.request().header("Authorization") != null) throw SessionRejected()
             val body = response.body ?: throw IOException("响应为空")
             if (!response.isSuccessful) {
                 val detail = runCatching { JSONObject(body.string()).optString("detail") }.getOrNull()
@@ -236,6 +264,10 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                 if (session == token && sequence == readingSequence) complete(saved)
             }
         }
+    }
+
+    internal suspend fun interactiveDocument(key: String): String = withContext(Dispatchers.IO) {
+        execute(request("agent/files/${UUID.fromString(key)}/interactive"), workspaceHttp) { it.string() }
     }
 
     suspend fun noteImage(key: String) = loadBitmap("files/${java.util.UUID.fromString(key)}/image")
@@ -584,6 +616,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     private var chatLoadJob: Job? = null
     private var watchingRun: String? = null
     private var pendingTurn: JSONObject? = null
+    private var pendingDraft: String? = null
     private var pendingCommand: JSONObject? = null
     private var commandKind = ""
     private var commandRun = ""
@@ -598,6 +631,8 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         private set
     internal var mode by mutableStateOf(LearningMode.Auto)
         private set
+    internal var researchScope by mutableStateOf("web")
+    internal var wave by mutableStateOf<WaveTrial?>(null)
     internal var teaching by mutableStateOf<TeachingSession?>(null)
         private set
     internal var researchRun by mutableStateOf<JSONObject?>(null)
@@ -606,6 +641,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     internal fun chooseMode(value: LearningMode, resume: TeachingSession? = null) {
         require(value != LearningMode.Exam)
         mode = value
+        if(value!=LearningMode.Visual)wave=null
         teaching = if (value.teaching) {
             resume?.takeIf { it.kind == value.method } ?: TeachingSession(requireNotNull(value.method))
         } else null
@@ -625,7 +661,9 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         teaching = current.recorded(state.optString("session_id"), state.optInt("step"), text)
     }
     internal var quote by mutableStateOf<ChatMessage?>(null)
-    internal var helpLevel by mutableStateOf("medium")
+    internal var helpLevel by mutableStateOf("auto")
+        private set
+    internal var supportsHigh by mutableStateOf(true)
         private set
     internal var reasoningEffort by mutableStateOf("auto")
         private set
@@ -641,6 +679,56 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     }
     private val workspaceWindow = UUID.randomUUID().toString()
     private var focusSequence = 0L
+    internal var pendingWorkspaceAction by mutableStateOf<JSONObject?>(null)
+        private set
+    private val workspaceActions = linkedSetOf<String>()
+    private var openingAction: JSONObject? = null
+    internal fun leaveChatView() { focusSequence++ }
+    private fun receiveWorkspaceAction(run:String, action:JSONObject) {
+        val key = action.optString("action_id")
+        if (key.isBlank() || run!=action.optString("run_id") || workspaceWindow!=action.optString("view_id") ||
+            !workspaceActions.add(key)) return
+        if (workspaceActions.size>256) workspaceActions.remove(workspaceActions.first())
+        if (!action.optBoolean("explicit") || action.optLong("expected_focus_epoch")!=focusSequence ||
+            openingAction!=null || pendingWorkspaceAction!=null || !MainActivity.visible) {
+            acknowledgeWorkspace(action,"deferred")
+            return
+        }
+        pendingWorkspaceAction=action
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(15000)
+            if (pendingWorkspaceAction===action) acknowledgeWorkspace(action,"deferred")
+            if (openingAction===action) acknowledgeWorkspace(action,"failed")
+        }
+    }
+    internal fun startWorkspace(action: JSONObject):Boolean {
+        if (pendingWorkspaceAction!==action || action.optLong("expected_focus_epoch")!=focusSequence ||
+            !MainActivity.visible) return false
+        pendingWorkspaceAction=null
+        openingAction=action
+        return true
+    }
+    internal fun actionReady(source:JSONObject, page:Int=0, revision:String?=null) {
+        val action=openingAction ?: return
+        if (source.optString("_action")!=action.optString("action_id"))return
+        val target=action.getJSONObject("target")
+        if(target.optString("kind")=="material" && (page!=target.optInt("page") ||
+            revision!=target.optionalText("revision"))) return
+        acknowledgeWorkspace(action, if(MainActivity.visible)"applied" else "deferred")
+    }
+    internal fun acknowledgeWorkspace(action:JSONObject,status:String) {
+        if(pendingWorkspaceAction===action)pendingWorkspaceAction=null
+        if(openingAction===action)openingAction=null
+        val body=JSONObject().put("status",status).put("view_id",workspaceWindow)
+        action.optJSONObject("target")?.optionalText("revision")?.let{body.put("revision",it)}
+        val run=UUID.fromString(action.getString("run_id"))
+        val key=UUID.fromString(action.getString("action_id"))
+        viewModelScope.launch {
+            try{ apiCall("agent/runs/$run/workspace-actions/$key/ack","POST",body) }
+            catch(e:CancellationException){throw e}
+            catch(_:Exception){chatNotice="定位回执暂未同步。"}
+        }
+    }
 
     internal suspend fun snapshot(asset: String, page: Int, revision: String?, selection: JSONObject?): JSONObject {
         val target = JSONObject().put("kind", "material").put("id", asset).put("page", page)
@@ -702,6 +790,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             knowledgeIds=context?.optJSONArray("knowledge_ids")?.let{a->List(a.length()){a.optString(it)}}.orEmpty()
             knowledgeTitles=context?.optJSONArray("knowledge_titles")?.let{a->List(a.length()){a.optString(it)}}.orEmpty()
         }
+        supportsHigh = value.optBoolean("supports_high",true)
         val incoming = value.getJSONArray("messages").objects().map(ChatMessage::from)
         val firstOrdinal = incoming.firstOrNull()?.ordinal ?: 0
         val older = if(conversationId==value.getString("id"))messages.filter { it.ordinal in 1 until firstOrdinal } else emptyList()
@@ -810,11 +899,14 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                                     val line = source.readUtf8Line() ?: break
                                     if (line.isBlank()) continue
                                     val event = JSONObject(line)
-                                    cursor = maxOf(cursor, event.optLong("id", 0))
+                                    val sequence = event.optLong("id",0)
+                                    if(sequence>0 && sequence<=cursor)continue
+                                    cursor = maxOf(cursor,sequence)
                                     val data = event.optJSONObject("data") ?: JSONObject()
                                     withContext(Dispatchers.Main) {
                                         if (epoch != chatEpoch) return@withContext
                                         when (event.optString("event")) {
+                                            "workspace_action" -> receiveWorkspaceAction(id,data)
                                             "answer" -> data.optString("text").takeIf { it.isNotBlank() }?.let { partial = it }
                                             "tool" -> if (data.optString("state") == "success" && data.optString("name") in
                                                 setOf("learning_set_reminder", "learning_reschedule", "learning_rest")) refreshReminders()
@@ -858,6 +950,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                         chatNotice = "正在重新连接，任务记录会保留。"
                         val snapshot = runCatching { apiCall("agent/runs/$id") as JSONObject }.getOrNull()
                         if (snapshot != null && terminalAgent(snapshot.optString("state"))) {
+                            snapshot.optJSONObject("workspace_action")?.let { receiveWorkspaceAction(id,it) }
                             syncAgentConversation(); chatNotice = snapshot.optString("error"); return@launch
                         }
                         kotlinx.coroutines.delay(1000)
@@ -874,7 +967,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         val chosen = id ?: (apiCall("agent/conversations", "POST", JSONObject().put("id", UUID.randomUUID().toString())) as JSONObject).getString("id")
         val result = apiCall("agent/current", "POST", JSONObject().put("id", chosen), query="limit" to "60") as JSONObject
         chatEpoch++; chatCall?.cancel(); chatJob?.cancel(); watchingRun = null
-        chatNotice = ""; chatDraft = ""; chooseMode(LearningMode.Auto); researchRun = null; chatContext = null; quote = null; applyConversation(result)
+        chatNotice = ""; chatDraft = ""; rejectedDraft = null; chooseMode(LearningMode.Auto); researchRun = null; chatContext = null; quote = null; applyConversation(result)
         activeAgentRun?.let { watchAgentRun(it.getString("id")) }
     }
 
@@ -883,15 +976,18 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         agentSubmitting = true; chatBusy = true; chatNotice = ""
         try {
             val result = apiCall("agent/conversations/$conversationId/turns", "POST", payload) as JSONObject
-            payload.optJSONArray("attachment_ids")?.let { sent ->
+            if (pendingDraft != null) payload.optJSONArray("attachment_ids")?.let { sent ->
                 val ids = List(sent.length()) { index -> sent.getString(index) }.toSet()
                 attachmentDrafts = attachmentDrafts + (conversationId to chatAttachmentIds.filterNot { it in ids })
             }
-            if (payload.optionalText("quoted_message_id") == quote?.id) quote = null
-            if (payload.has("workspace_ref") && payload.optionalText("workspace_ref") == chatContext?.optionalText("workspace_ref")) {
+            if (pendingDraft != null && pendingDraft == chatDraft) chatDraft = ""
+            if (pendingDraft != null && payload.optionalText("quoted_message_id") == quote?.id) quote = null
+            if (pendingDraft != null && payload.has("workspace_ref") && payload.optionalText("workspace_ref") == chatContext?.optionalText("workspace_ref")) {
                 chatContext = null
             }
-            recordTeachingTurn(payload.optJSONObject("method_state"), payload.optString("text"))
+            pendingDraft = null
+            // applyConversation advances the session from the accepted message.
+            // An explicit instruction can supersede the locally selected method.
             pendingTurn = null; chatNeedsRefresh = false
             if (result.optBoolean("background_research")) {
                 researchRun = result
@@ -903,9 +999,10 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         } catch (e: Exception) {
             // The same causal ID is retained for a deliberate retry. We never
             // fabricate a completed response or issue a new execution identity.
-            if (e is ApiRequestRejected) {
+            if (e is ApiRequestRejected && e.status !in listOf(502,504)) {
                 pendingTurn = null; chatNeedsRefresh = false
-                if (chatDraft.isBlank() && payload.has("help_level")) chatDraft = payload.optString("text")
+                pendingDraft?.takeIf { it.isNotBlank() && it != chatDraft }?.let { rejectedDraft = it }
+                pendingDraft = null
                 syncAgentConversation()
             } else chatNeedsRefresh = true
             throw e
@@ -921,6 +1018,19 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         }
     }
 
+    internal fun explainSelection(context: JSONObject) {
+        if (!canAskStudy) return
+        val ref = context.optionalText("workspace_ref") ?: return
+        val extra = JSONObject().put("engine","qwenpaw").put("capability","chat")
+            .put("knowledge_ids",JSONArray()).put("workspace_ref",ref)
+            .put("view_id",workspaceWindow).put("focus_epoch",focusSequence)
+            .put("config",JSONObject().put("auto_route",false))
+            .put("reasoning_effort",reasoningEffort)
+        if (helpLevel != "auto") extra.put("help_level",helpLevel)
+        ask(extra, "请帮我讲解这里的内容。")
+    }
+
+    internal var rejectedDraft by mutableStateOf<String?>(null)
     fun ask(extra: JSONObject? = null, utterance: String? = null) {
         if (!signedIn || !chatLoaded || chatBusy || agentSubmitting || chatNeedsRefresh) return
         val filesToSend = if (utterance == null && extra == null && !chatWaiting) {
@@ -931,16 +1041,30 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             if (filesToSend.isEmpty()) return
             "请帮我看一下这些附件。"
         }
-        if (utterance == null && extra == null) chatDraft = ""
-        if (chatWaiting && extra == null) { replyAgent(text); return }
+        if (chatWaiting && extra == null) { pendingDraft = chatDraft.takeIf { utterance == null }; replyAgent(text); return }
+        pendingDraft = chatDraft.takeIf { utterance == null && extra == null }
+        if(mode==LearningMode.Visual&&wave!=null&&extra==null&&utterance==null&&Regex("改成|改为|调整为|调到|调为|设为").containsMatchIn(text)){
+            val next=wave?.adjust(text)
+            if(next==null){chatNotice="参数缺失或超出范围，试算没有变化。";return}
+            wave=next
+        }
         val payload = JSONObject().put("id", UUID.randomUUID().toString()).put("text", text)
             .put("engine", mode.engine).put("capability", mode.capability)
             .put("knowledge_ids", JSONArray(knowledgeIds))
         if (mode == LearningMode.Auto && extra == null)
             payload.put("config", JSONObject().put("auto_route", true))
         if (extra == null && utterance == null) {
-            payload.put("help_level", helpLevel).put("reasoning_effort", reasoningEffort)
+            payload.put("view_id",workspaceWindow).put("focus_epoch",focusSequence)
+            if (helpLevel != "auto") payload.put("help_level", helpLevel)
+            payload.put("reasoning_effort", reasoningEffort)
             mode.method?.let { payload.put("method", it) }
+            if(mode==LearningMode.Research){
+                payload.put("config",JSONObject().put("research_scope",researchScope))
+                    .put("reasoning_effort","high")
+            }
+            if(mode==LearningMode.Visual)wave?.let{
+                payload.put("method_state",it.json()).put("engine","qwenpaw").put("capability","chat")
+            }
             teaching?.let { session ->
                 payload.put("method_state", JSONObject().put("kind", session.kind)
                     .put("session_id", session.id).put("step", session.step + 1))
@@ -950,7 +1074,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         chatContext?.takeIf { extra == null && utterance == null }?.let { context ->
             context.optionalText("workspace_ref")?.let { payload.put("workspace_ref", it) }
             val source = JSONObject()
-            for (name in listOf("asset_id", "recording_id", "course_id", "page", "segment"))
+            for (name in listOf("asset_id", "recording_id", "course_id", "page", "segment", "link_id"))
                 if (context.has(name) && !context.isNull(name)) source.put(name, context.get(name))
             if (source.length() > 0) payload.put("source", source)
             context.optString("note_id").takeIf { it.isNotBlank() }?.let { payload.put("note_id", it) }
@@ -987,6 +1111,8 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         viewModelScope.launch {
             try {
                 apiCall("agent/runs/$id/$kind", "POST", body); pendingCommand = null
+                if (kind == "reply" && pendingDraft == chatDraft) chatDraft = ""
+                pendingDraft = null
                 chatNotice = ""; syncAgentConversation()
             } catch (e: CancellationException) { throw e }
             catch (e: SessionRejected) { clearSession(); notice = e.message.orEmpty() }
@@ -1037,7 +1163,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         onSaved()
     }
 
-    fun playCitation(ref: Citation, onFailure: () -> Unit = { notice = "录音播放失败" }): android.media.MediaPlayer? {
+    fun playCitation(ref: Citation, onPlaying: () -> Unit = {}, onFailure: () -> Unit = { notice = "录音播放失败" }): android.media.MediaPlayer? {
         val player = android.media.MediaPlayer()
         return try {
             val req =
@@ -1052,9 +1178,9 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                 mapOf("Authorization" to requireNotNull(req.header("Authorization"))),
             )
             player.setOnPreparedListener {
-                if (ref.milliseconds <= 0L) it.start()
+                if (ref.milliseconds <= 0L) {it.start();onPlaying()}
                 else {
-                    it.setOnSeekCompleteListener { ready -> ready.start() }
+                    it.setOnSeekCompleteListener { ready -> ready.start();onPlaying() }
                     it.seekTo(ref.milliseconds, android.media.MediaPlayer.SEEK_CLOSEST)
                 }
             }
@@ -1157,13 +1283,14 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     }
 
     private fun clearSession() {
+        pendingWorkspaceAction=null;openingAction=null;workspaceActions.clear();focusSequence++
         entryAdvice?.cancel()
         studyAttempts.values.forEach { it.dispose() }
         studyAttempts.clear()
         reminderRefresh?.cancel()
         reminderDirty = false
         lastReminderSignature = ""
-        chatEpoch++; chatLoadJob?.cancel(); pendingTurn = null; pendingCommand = null
+        chatEpoch++; chatLoadJob?.cancel(); pendingTurn = null; pendingCommand = null; pendingDraft = null; rejectedDraft = null
         conversationId = ""; readingRun = null; activeAgentRun = null; watchingRun = null; agentSubmitting = false
         chatBusy = false; chooseMode(LearningMode.Auto); researchRun = null; quote = null; chatHistoryOpen = false
         chatKnowledgeOpen=false;knowledgeIds=emptyList();knowledgeTitles=emptyList()
@@ -1172,6 +1299,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         preferenceJob?.cancel()
         timetableJob?.cancel()
         filesJob?.cancel()
+        activeUpload?.cancel()
         fileUploadJob?.cancel()
         fileUploads.forEach { stagedUpload(it.id).delete() }
         fileUploads = emptyList()
@@ -1213,14 +1341,96 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         if (!signedIn || !chatLoaded || conversationId.isBlank() || chatBusy || chatWaiting || chatNeedsRefresh) return
         val selected = uris.distinct()
         val available = 5 - chatAttachmentIds.size
-        if (selected.size > available) chatNotice = "一条消息最多添加 5 个附件"
+        if (selected.size > available) {
+            val skipped = selected.drop(available.coerceAtLeast(0))
+            chatNotice = "每条最多 5 件。未添加最后 ${skipped.size} 件，请分次发送。"
+            val cid = conversationId
+            viewModelScope.launch {
+                val names = withContext(Dispatchers.IO) { skipped.joinToString("、") { uri ->
+                    runCatching { resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                        if (it.moveToFirst()) it.getString(0) else null
+                    } }.getOrNull() ?: uri.lastPathSegment ?: "未命名文件"
+                } }
+                if (cid == conversationId && chatNotice.startsWith("每条最多")) chatNotice = "每条最多 5 件。未添加 $names。请分次发送。"
+            }
+        }
         if (available <= 0 || selected.isEmpty()) return
         val assignment = FileAssignment(chatContext?.optionalText("course_id"))
         val ids = queueUploads(resolver, selected.take(available), assignment)
         attachmentDrafts = attachmentDrafts + (conversationId to (chatAttachmentIds + ids))
     }
 
+    internal fun restoreQuestion(message:ChatMessage) {
+        if (chatBusy || chatSubmitting || chatWaiting || chatNeedsRefresh) return
+        if(chatDraft.isNotBlank() || chatAttachmentIds.isNotEmpty() || quote!=null){
+            chatNotice="请先处理当前草稿，再取回这条问题。";return
+        }
+        if (chatContext!=null) {
+            chatNotice="已保留当前关联。请先移除关联，再取回原问题。";return
+        }
+        val original=message.data.optJSONObject("context")
+        fun values(field:String)=original?.optJSONArray(field)?.let { items ->
+            List(items.length()) { items.getString(it) }
+        }.orEmpty()
+        val collections=values("knowledge_ids")
+        if (knowledgeIds.isNotEmpty() && knowledgeIds!=collections) {
+            chatNotice="已保留当前学习资料。请先移除学习资料，再取回原问题。";return
+        }
+        chatNotice=""
+        chatDraft=message.text
+        knowledgeIds=collections
+        knowledgeTitles=values("knowledge_titles")
+        // A recovery restores the draft, without changing the account defaults.
+        helpLevel=original?.optionalText("help_level")?.takeIf { it in setOf("light","medium","deep") } ?: "auto"
+        reasoningEffort=if (original?.optString("reasoning_effort")=="high") "high" else "auto"
+        val method=original?.optionalText("method")
+        val restored=LearningMode.entries.firstOrNull { it.method!=null && it.method==method } ?: LearningMode.Auto
+        val state=original?.optJSONObject("method_state")
+        val resume=state?.takeIf { restored.teaching && it.optString("kind")==method }?.let {
+            val session=it.getString("session_id")
+            val initial=TeachingSession(requireNotNull(method),session)
+            messages.fold(initial) { current,entry ->
+                val record=entry.data.optJSONObject("context")?.optJSONObject("method_state")
+                if (entry.role=="user" && record?.optString("session_id")==session)
+                    current.recorded(session,record.optInt("step"),entry.text)
+                else current
+            }.recorded(session,it.optInt("step"),message.text)
+        }
+        chooseMode(restored,resume)
+        if (restored==LearningMode.Research)
+            researchScope=if (original?.optString("research_scope")=="web") "web" else "course"
+        if (restored==LearningMode.Visual) wave=state?.let { WaveTrial.read(it) }
+        if(original!=null && !original.optBoolean("workspace_unavailable")){
+            val src=JSONObject(original.optJSONObject("source")?.toString()?:"{}")
+            listOf("note_id","workspace","workspace_ref").forEach { key->if(!original.isNull(key))src.put(key,original.get(key)) }
+            if(src.length()>0)chatContext=src
+            original.optionalText("quoted_message_id")?.let { quotedId ->
+                quote=messages.firstOrNull { it.id==quotedId } ?: ChatMessage("assistant","引用消息",id=quotedId)
+            }
+        } else if (original?.optBoolean("workspace_unavailable")==true) {
+            chatNotice="引用的原件已不可用，取回的问题不含该关联。"
+        }
+        val ids=message.data.optJSONArray("files")?.objects()?.map{it.getString("id")}.orEmpty()
+        attachmentDrafts=attachmentDrafts+(conversationId to ids)
+        if(ids.any { key -> files.none { it.id==key } } && !filesBusy) loadFiles()
+    }
+
+    internal fun attachExisting(id: String) {
+        if (!signedIn || !chatLoaded || chatBusy || chatWaiting || chatNeedsRefresh || conversationId.isBlank()) return
+        if (files.none { it.id == id } || id in chatAttachmentIds) return
+        if (chatAttachmentIds.size >= 5) { chatNotice = "每条最多 5 件，请先移除一件或分次发送。"; return }
+        attachmentDrafts = attachmentDrafts + (conversationId to chatAttachmentIds + id)
+    }
+
+    internal fun cancelChatUpload(id: String) {
+        if (id !in chatAttachmentIds) return
+        val item = fileUploads.firstOrNull { it.id == id && it.state != FileUploadState.FAILED } ?: return
+        activeUpload?.takeIf { it.id == id }?.cancel()
+        updateFileUpload(item.copy(state = FileUploadState.FAILED, error = "已取消上传"))
+    }
+
     internal fun removeChatAttachment(id: String) {
+        cancelChatUpload(id)
         attachmentDrafts = attachmentDrafts + (conversationId to chatAttachmentIds.filterNot { it == id })
         dismissFileUpload(id)
     }
@@ -1239,7 +1449,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
 
     internal fun retryFile(resolver: ContentResolver, id: String) {
         val failed = fileUploads.find { it.id == id && it.state == FileUploadState.FAILED } ?: return
-        updateFileUpload(failed.copy(state = FileUploadState.QUEUED, error = null))
+        updateFileUpload(failed.forRetry())
         startFileUploads(resolver)
     }
 
@@ -1291,57 +1501,78 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         fileUploadJob = viewModelScope.launch {
             while (signedIn) {
                 val queued = fileUploads.firstOrNull { it.state == FileUploadState.QUEUED } ?: break
-                var item = queued.copy(state = FileUploadState.UPLOADING)
-                updateFileUpload(item)
-                val staged = stagedUpload(item.id)
+                val transfer = UploadTransfer(queued.id)
+                activeUpload = transfer
                 try {
-                    if (item.name == "新资料") {
-                        val name = withContext(Dispatchers.IO) {
-                            resolver.query(item.uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                                if (cursor.moveToFirst()) cursor.getString(0) else null
-                            }
-                        }
-                        item = item.copy(name = name?.takeIf { it.isNotBlank() } ?: "upload.bin")
-                        updateFileUpload(item)
+                    val job = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                        uploadOne(resolver, queued, transfer)
                     }
-                    stageUpload(resolver, item.uri, staged)
-                    val endpoint = request("files")
-                    val url = endpoint.url.newBuilder()
-                        .addQueryParameter("name", item.name)
-                        .addQueryParameter("upload_id", item.id)
-                        .apply {
-                            item.assignment.courseId?.let { addQueryParameter("course_id", it) }
-                            if(item.assignment.courseId==null&&item.assignment.lessonId==null)addQueryParameter("suggest_course","true")
-                            item.assignment.lessonId?.let { addQueryParameter("lesson_id", it) }
-                        }.build()
-                    val body = staged.asRequestBody("application/octet-stream".toMediaType())
-                    val file = withContext(Dispatchers.IO) {
-                        execute(endpoint.newBuilder().url(url).post(body).build(), uploadHttp) {
-                            fileAsset(JSONObject(it.string()))
-                        }
-                    }
-                    acceptAsset(file)
-                    staged.delete()
-                    fileUploads = fileUploads.filterNot { it.id == item.id }
-                    filesLoaded = true
-                    filesNotice = "已上传：${file.name}"+file.course?.let{" · "+it}.orEmpty()
-                    filesError = false
-                } catch (e: CancellationException) {
-                    staged.delete()
-                    throw e
-                } catch (e: SessionRejected) {
-                    clearSession()
-                    notice = e.message.orEmpty()
-                } catch (e: Exception) {
-                    val message = when (e) {
-                        is SecurityException, is java.io.FileNotFoundException -> "无法读取文件，请重新选择"
-                        is java.net.SocketTimeoutException -> "上传超时，请检查网络后重试"
-                        is java.net.ConnectException, is java.net.UnknownHostException -> "无法连接服务器，请检查网络后重试"
-                        else -> e.localizedMessage ?: "上传失败，请重试"
-                    }
-                    updateFileUpload(item.copy(state = FileUploadState.FAILED, error = message))
+                    transfer.job = job
+                    // Wait for staging cleanup before advancing or retrying the same ID.
+                    job.join()
+                } finally {
+                    if (activeUpload === transfer) activeUpload = null
                 }
             }
+        }
+    }
+
+    private suspend fun uploadOne(resolver: ContentResolver, queued: FileUpload, transfer: UploadTransfer) {
+        var item = queued.copy(state = FileUploadState.UPLOADING)
+        updateFileUpload(item)
+        val staged = stagedUpload(item.id)
+        try {
+            if (item.name == "新资料") {
+                val name = withContext(Dispatchers.IO) {
+                    resolver.query(item.uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    }
+                }
+                item = item.copy(name = name?.takeIf { it.isNotBlank() } ?: "upload.bin")
+                updateFileUpload(item)
+            }
+            stageUpload(resolver, item.uri, staged)
+            val endpoint = request("files")
+            val url = endpoint.url.newBuilder()
+                .addQueryParameter("name", item.name)
+                .addQueryParameter("upload_id", item.id)
+                .apply {
+                    item.assignment.courseId?.let { addQueryParameter("course_id", it) }
+                    if(item.assignment.courseId==null&&item.assignment.lessonId==null)addQueryParameter("suggest_course","true")
+                    item.assignment.lessonId?.let { addQueryParameter("lesson_id", it) }
+                }.build()
+            val body = staged.asRequestBody("application/octet-stream".toMediaType())
+            val call = uploadHttp.newCall(endpoint.newBuilder().url(url).post(body).build())
+            transfer.call = call
+            val file = withContext(Dispatchers.IO) {
+                executeCall(call) {
+                    fileAsset(JSONObject(it.string()))
+                }
+            }
+            acceptAsset(file)
+            staged.delete()
+            fileUploads = fileUploads.filterNot { it.id == item.id }
+            filesLoaded = true
+            filesNotice = "已上传：${file.name}"+file.course?.let{" · "+it}.orEmpty()
+            filesError = false
+        } catch (e: CancellationException) {
+            staged.delete()
+            throw e
+        } catch (e: SessionRejected) {
+            clearSession()
+            notice = e.message.orEmpty()
+        } catch (e: Exception) {
+            if (transfer.job?.isCancelled == true) {
+                staged.delete()
+                return
+            }
+            val message = when (e) {
+                is SecurityException, is java.io.FileNotFoundException -> "无法读取文件，请重新选择"
+                is java.net.SocketTimeoutException -> "上传超时，请检查网络后重试"
+                is java.net.ConnectException, is java.net.UnknownHostException -> "无法连接服务器，请检查网络后重试"
+                else -> e.localizedMessage ?: "上传失败，请重试"
+            }
+            updateFileUpload(item.copy(state = FileUploadState.FAILED, error = message))
         }
     }
 
@@ -1392,7 +1623,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             recordings.put(JSONObject().put("recording_id",item.getString("id"))
                 .put("name",lesson?.optionalText("course") ?: row?.course ?: "课堂录音")
                 .put("course_id",lesson?.optionalText("course_id")).put("segments",points)
-                .put("marks",JSONArray(row?.offsets.orEmpty())))
+                .put("marks",item.optJSONArray("marks_ms") ?: JSONArray(row?.offsets.orEmpty())))
         }
         return JSONObject().put("files", JSONArray(assets.map { file -> JSONObject()
             .put("asset_id",file.id).put("name",file.name).put("course_id",file.courseId) }))
@@ -1412,7 +1643,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             params.toString().toRequestBody("application/json".toMediaType())
         } else null
         if (owner != workbookOwner) throw SessionRejected()
-        val req = request(path).newBuilder().method(if (save) "PUT" else "GET", body).build()
+        val req = request(path).newBuilder().method(if (!save) "GET" else if (params.has("edits")) "PATCH" else "PUT", body).build()
         return withContext(Dispatchers.IO) {
             uploadHttp.newCall(req).execute().use { response ->
                 when (response.code) {
@@ -1424,6 +1655,11 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                 if (list || op == "listRequirements") JSONArray(result) else JSONObject(result)
             }
         }
+    }
+
+    private val workbookCalls = java.util.concurrent.ConcurrentHashMap<String, okhttp3.Call>()
+    internal fun cancelWorkbook(owner: String, job: String) {
+        if (owner.isNotBlank() && owner == workbookOwner) workbookCalls.remove("$owner:$job")?.cancel()
     }
 
     internal suspend fun askWorkbook(owner: String, params: JSONObject): JSONObject {
@@ -1445,8 +1681,11 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         val body = withContext(Dispatchers.Default) { value.toString().toRequestBody("application/json".toMediaType()) }
         if (owner != workbookOwner) throw SessionRejected()
         val req = request("workbook/ask", body)
+        val call = workspaceHttp.newCall(req)
+        val key = params.optString("job").takeIf { it.isNotBlank() }?.let { "$owner:$it" }
+        if (key != null) workbookCalls[key] = call
         return withContext(Dispatchers.IO) {
-            workspaceHttp.newCall(req).execute().use { response ->
+            try { call.execute().use { response ->
                 if (response.code == 401) throw SessionRejected()
                 val json = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
@@ -1454,7 +1693,52 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                     throw ApiRequestRejected(message ?: "作业答疑暂时不可用，请稍后重试。", response.code)
                 }
                 JSONObject(json)
+            } } finally { if (key != null) workbookCalls.remove(key) }
+        }
+    }
+
+    internal suspend fun exportCourseAudio(courseId: String, uri: android.net.Uri) {
+        val owner = workbookOwner
+        val req = request("classroom/courses/" + UUID.fromString(courseId) + "/audio.zip")
+        withContext(Dispatchers.IO) {
+            execute(req, uploadHttp) { body ->
+                check(owner.isNotBlank() && owner == workbookOwner)
+                val out = getApplication<android.app.Application>().contentResolver.openOutputStream(uri, "wt") ?: error("无法写入文件")
+                out.use { dest -> body.byteStream().use { input -> check(input.copyTo(dest) > 0) } }
             }
+        }
+    }
+
+    internal suspend fun purgeArchivedRecording(row: LocalRecording) {
+        val key = classes.identity
+        require(key.isNotBlank() && signedIn)
+        apiCall("classroom/recordings/" + UUID.fromString(row.id), "DELETE", query = "confirm" to row.id)
+        withContext(Dispatchers.IO) {
+            if (key == classes.identity) RecordingStore(classes.directory(key)).forgetReleased(row.id)
+        }
+    }
+
+    internal suspend fun releaseRecording(row: LocalRecording) {
+        val key = classes.identity
+        require(key.isNotBlank() && signedIn && row.state == RecordingUploadState.UPLOADED)
+        val checked = apiCall("classroom/recordings/" + UUID.fromString(row.id) + "/verify") as JSONObject
+        withContext(Dispatchers.IO) {
+            check(key == classes.identity && row.size == checked.getLong("size"))
+            RecordingStore(classes.directory(key)).releaseLocal(row, checked.getString("sha256"))
+        }
+    }
+
+    internal suspend fun updateTimeMark(row: LocalRecording, ms: Long, remove: Boolean) {
+        val key = classes.identity
+        require(key.isNotBlank() && signedIn)
+        if (row.state == RecordingUploadState.UPLOADED) {
+            val path = "classroom/recordings/" + UUID.fromString(row.id) + "/marks"
+            if (remove) apiCall("$path/$ms", "DELETE")
+            else apiCall(path, "POST", JSONObject().put("offset_ms", ms))
+        }
+        withContext(Dispatchers.IO) {
+            check(key == classes.identity)
+            RecordingStore(classes.directory(key)).updateTimeMark(row, ms, remove)
         }
     }
 
@@ -1499,7 +1783,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     private fun activateSession(received: String) {
         token = received
         val owner = classes.identity
-        helpLevel = userOptions.getString("$owner.help", "medium") ?: "medium"
+        helpLevel = userOptions.getString("$owner.help", "auto") ?: "auto"
         reasoningEffort = userOptions.getString("$owner.effort", "auto") ?: "auto"
         signedIn = true
         // The foreground already refreshes the classroom. Starting a second

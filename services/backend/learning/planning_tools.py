@@ -38,11 +38,13 @@ def study_window(db, owner):
             "free_time": "课表仅证明列出的时间已占用。课表以外的可学习时段需以学生亲口确认的时间为准。"}
 
 
-def corrected_exam_priorities(db, owner):
+def corrected_exam_priorities(db, owner, scope=None):
     """Only completed, teacher-corrected exams can guide a later planning turn."""
-    rows = db.execute(select(exams.c.topic, exams.c.calibration).where(
+    query = select(exams.c.topic, exams.c.calibration).where(
         exams.c.owner == owner, exams.c.state == "graded", exams.c.calibration.is_not(None))
-        .order_by(exams.c.started_at.desc()).limit(3))
+    if scope:
+        query = query.where(exams.c.source["course_id"].as_string()==str(scope))
+    rows = db.execute(query.order_by(exams.c.started_at.desc()).limit(3))
     priorities = []
     for topic, calibration in rows:
         if not calibration:
@@ -65,9 +67,9 @@ def requested_exam_result(db, run):
         return None
     now = run["created"] // 1000
     recent = select(exams).where(exams.c.owner == run["owner"], exams.c.started_at <= now)
-    source = (run.get("payload") or {}).get("source") or {}
-    if source.get("course_id"):
-        recent = recent.where(exams.c.source["course_id"].as_string() == source["course_id"])
+    from .agent_schema import course_scope
+    if scope := course_scope(run.get("payload") or {}):
+        recent = recent.where(exams.c.source["course_id"].as_string() == str(scope))
     if re.search("刚|今天|今晚", text):
         zone = ZoneInfo(settings(db, run["owner"]).timezone)
         start = datetime.fromtimestamp(now, zone).replace(hour=0, minute=0, second=0, microsecond=0)

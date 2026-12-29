@@ -192,7 +192,7 @@ def read_page(db, owner, ref):
 
 @router.post("/step")
 def decide(body: Choose, request: Request, db: Db):
-    owner, run, now = access(body, request, db)
+    owner, run, now, _ = access(body, request, db)
     return choose_step(db, owner, run.id if run else None, now, body)
 
 

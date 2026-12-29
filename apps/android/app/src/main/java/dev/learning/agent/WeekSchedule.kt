@@ -49,18 +49,33 @@ internal fun WeekSchedule(
     var importOpen by remember { mutableStateOf(false) }
     var manageOpen by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<JSONObject?>(null) }
+    var exportCourse by rememberSaveable { mutableStateOf("") }
+    var exportStatus by remember { mutableStateOf("") }
+    val exportAudio = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) scope.launch {
+            exportStatus = "正在核验并导出云端原声…"
+            exportStatus = runCatching { client.exportCourseAudio(exportCourse, uri) }
+                .fold({ "已导出全部云端原声。" }, { "导出未完成。请检查是否已有完整云端原声及可用空间。" })
+        }
+    }
     var deleteStatus by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf(false) }
     if (importOpen) SchoolImport(client) { importOpen = false }
-    if (manageOpen) AlertDialog(onDismissRequest = { if (!deleting) manageOpen = false }, title = { Text("管理课程") },
-        text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { if (deleteStatus.isNotBlank()) Text(deleteStatus); client.timetable.distinctBy { it.optString("course_id") }.forEach { row ->
+    if (manageOpen) EdgePanel(onDismissRequest = { if (!deleting) manageOpen = false }, title = { Text("管理课程") },
+        text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { if (exportStatus.isNotBlank()) Text(exportStatus); if (deleteStatus.isNotBlank()) Text(deleteStatus); client.timetable.distinctBy { it.optString("course_id") }.forEach { row ->
+            TextButton(onClick = {
+                exportCourse = row.getString("course_id")
+                exportAudio.launch(row.optString("course") + "-课堂原声.zip")
+            }, enabled = !deleting) { Text("批量导出原声 · " + row.optString("course")) }
             TextButton(onClick = { deleteTarget = row }, enabled = !deleting) { Text("删除 · ${row.optString("course")}") }
         } } }, confirmButton = { TextButton(onClick = { manageOpen = false }) { Text("关闭") } })
-    deleteTarget?.let { row -> AlertDialog(onDismissRequest = { if (!deleting) deleteTarget = null }, title = { Text("删除《${row.optString("course")}》？") },
-        text = { Text("删除全部课次、课堂录音和相关提醒。错题预约会取消，练习对话移入归档。课件和笔记会保留。") },
+    deleteTarget?.let { row -> EdgePanel(onDismissRequest = { if (!deleting) deleteTarget = null }, title = { Text("删除《${row.optString("course")}》？") },
+        text = { Text("删除全部课次和相关提醒。原声解除课程关联后保留在录音列表，可继续回听。错题预约会取消，练习对话移入归档。课件和笔记会保留。") },
         confirmButton = { TextButton(enabled = !deleting, onClick = { scope.launch {
             deleting = true
-            try { client.apiCall("classroom/courses/${row.getString("course_id")}", "DELETE"); deleteTarget = null; deleteStatus = "课程已删除"; client.syncClasses() }
+            try { client.apiCall("classroom/courses/${row.getString("course_id")}", "DELETE"); deleteTarget = null; deleteStatus = "课程已删除，原声已归档"; client.syncClasses() }
             catch(e: Exception) { deleteStatus = e.message ?: "删除失败"; deleteTarget = null }
             finally { deleting = false }
         } }) { Text("确认删除") } }, dismissButton = { TextButton(onClick = { deleteTarget = null }, enabled = !deleting) { Text("取消") } }) }
@@ -92,7 +107,7 @@ internal fun WeekSchedule(
         it.state == RecordingUploadState.UNASSIGNED || it.state == RecordingUploadState.FAILED
     }
 
-    if (historyMenu) AlertDialog(
+    if (historyMenu) EdgePanel(
         onDismissRequest = { historyMenu = false }, title = { Text("课程历史") },
         text = { Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
             courses.forEach { course -> TextButton(onClick = { history = course.id; historyMenu = false }, modifier = Modifier.fillMaxWidth()) {

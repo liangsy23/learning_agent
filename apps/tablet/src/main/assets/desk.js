@@ -65,7 +65,7 @@ const cache={
 function saveStatus(text,error=false){$('#save span').textContent=text;$('#save').classList.toggle('fail',error)}
 function save(removedPageId=null){
  if(!book||!db)return;
- const revision=++saveNo;book.updated=Date.now();
+ const revision=++saveNo;book.updated=Math.max(Date.now(),book.updated+1);
  const {pages,...meta}=book;meta.pageIds=pages.map(p=>p.id);
  const index=books.findIndex(b=>b.id===book.id);if(index>=0)books.splice(index,1);books.unshift(meta);
  try{
@@ -75,7 +75,7 @@ function save(removedPageId=null){
   if(typeof removedPageId==='string')tx.objectStore('notes').delete(removedPageId);
   tx.objectStore('prefs').put({id:'current',key:book.id,stylus,width,color});
   tx.oncomplete=()=>{
-    if(revision===saveNo)saveStatus('已保存');
+    if(revision===saveNo)saveStatus(embedded?'已存本机，待同步':'已保存');
     if(embedded)window.AlanSync?.schedule(meta.id)
   };
   tx.onabort=()=>{saveStatus('保存失败',true);notify('存储空间不足或写入失败，请先导出 PDF',6000)};
@@ -87,11 +87,11 @@ async function openBook(meta){
  try{
   const pages=meta.pageIds?await Promise.all(meta.pageIds.map(id=>cache.read('notes',id))):meta.pages;
   if(!pages?.length||pages.some(p=>!p))throw Error('无法读取此作业，已保留原档');
-  if(book)closeTutor(true);
+  if(book){Assignment.remember();closeTutor(true)}
   $('#guide').hidden=true;
   book={...meta,pages};delete book.pageIds;
   book.at=clamp(book.at,0,pages.length-1);closeDialog();undo.length=redo.length=0;
-  showMark=true;tool='pen';applySplit();resetView(right);drawInk();updateBar();
+  showMark=true;tool='pen';applySplit();Assignment.restore();drawInk();updateBar();
   if(!meta.pageIds&&!meta.unsaved)save();
   await loadSource();return true
  }catch(e){fail(e)}finally{openBusy=false}
@@ -105,6 +105,7 @@ async function setup(){
   const initial=books.find(b=>b.id===pref?.key)||books[0]||{...blank('我的作业'),unsaved:embedded};
   if(!await openBook(initial))await openBook(blank('临时作业'));
   await AlanHub.start();
+  Assignment.ready();
   if(embedded)window.AlanSync?.resume();
   if(window.AlanNative)await refreshConfig()
  }catch(e){
@@ -120,7 +121,8 @@ function applySplit(){
  document.documentElement.style.setProperty('--left',val+'%')
 }
 function updateBar(){
- $('#boot').hidden=true;
+ if(embedded)window.dispatchEvent(new Event('alan-book-position'));
+ $('#boot').hidden=true;Assignment.refresh();
  $('#bookName').textContent=book.name;$('#sourceName').textContent=source().name;
  $('#undo').disabled=!undo.length;$('#redo').disabled=!redo.length;
  $$('[data-tool]').forEach(b=>b.classList.toggle('active',tool===b.dataset.tool));
@@ -147,8 +149,8 @@ function go(v,n){
   book.locations[book.active]=ix;save();loadSource()
  }else{
   if(book.at===n-1||n<1||n>book.pages.length)return;
-  book.at=n-1;undo.length=redo.length=0;
-  resetView(right);drawInk();updateBar();save()
+  Assignment.remember();book.at=n-1;undo.length=redo.length=0;
+  Assignment.restore();drawInk();updateBar();save()
  }
 }
 function buildPager(v){
@@ -209,11 +211,11 @@ function useSource(id){
  if(embedded)AlanWriter.focus(null);
  loadSource()
 }
-async function importFile(){
+async function importFile(camera=false){
  closeDialog();if(importFile.lock)return;importFile.lock=true;
  const target=book.id;
  try{
-  const d=await native('pick');
+  const d=await native('pick',{camera:camera===true});
   if(!d||target!==book.id)return;
   d.count=d.count||1;book.docs.unshift(d);useSource(d.id)
  }catch(e){fail(e)}finally{importFile.lock=false}
@@ -259,18 +261,18 @@ on('#pages',()=>{
  on('#insertPage',newPage);on('#dropPage',()=>{
   dialog('移除第 '+(book.at+1)+' 页？','<p>这一页的作答和手动批注将一起移除，操作无法撤销。</p>'+actions('确认移除'));
   submit(()=>{const id=page().id;book.pages.splice(book.at,1);if(!book.pages.length)book.pages.push(sheet());
-   book.at=Math.min(book.at,book.pages.length-1);undo.length=redo.length=0;resetView(right);drawInk();updateBar();save(id);closeDialog()})
+   book.at=Math.min(book.at,book.pages.length-1);undo.length=redo.length=0;Assignment.restore();drawInk();updateBar();save(id);closeDialog()})
  })
 });
 
 on('#export',()=>{
  const pages=book.pages;
  const marks=pages.some(p=>p.strokes.some(s=>s.mark)||activeCorrections(p).length);
- dialog('导出作业 PDF','<p>仅导出右侧答题纸。题目、提问框与聊天内容不会出现在文件中。</p><h3>文件名</h3><input id="pdfName" maxlength="72"><h3>导出范围</h3><select id="range"><option>全部 '+pages.length+' 页</option><option>仅当前第 '+(book.at+1)+' 页</option><option>指定页码</option></select><div id="customRange" class="row" hidden>第<input id="from" type="number" min="1" value="1">至<input id="to" type="number" value="'+pages.length+'">页</div><label><input type="checkbox" id="ruled">保留点阵、方格或横线底纹</label><label><input type="checkbox" id="withMarks" '+(!marks?'disabled':'')+'>保留手动批注和批改红圈</label><p>默认 A4 白纸，适合提交作业。</p>'+actions('选择保存位置'));
+ dialog('导出作业 PDF','<p>仅导出右侧答题纸。题目、提问框与聊天内容不会出现在文件中。</p><h3>文件名</h3><input id="pdfName" maxlength="72"><h3>导出范围</h3><select id="exportRange"><option>全部 '+pages.length+' 页</option><option>仅当前第 '+(book.at+1)+' 页</option><option>指定页码</option></select><div id="customRange" class="row" hidden>第<input id="from" type="number" min="1" value="1">至<input id="to" type="number" value="'+pages.length+'">页</div><label><input type="checkbox" id="ruled">保留点阵、方格或横线底纹</label><label><input type="checkbox" id="withMarks" '+(!marks?'disabled':'')+'>保留手动批注和批改红圈</label><p>默认 A4 白纸，适合提交作业。</p>'+actions('选择保存位置'));
  $('#pdfName').value=book.name;
- $('#range').onchange=()=>{$('#customRange').hidden=$('#range').selectedIndex!==2};
+ $('#exportRange').onchange=()=>{$('#customRange').hidden=$('#exportRange').selectedIndex!==2};
  submit(async()=>{
-  const index=$('#range').selectedIndex, start=+$('#from').value,end=+$('#to').value;
+  const index=$('#exportRange').selectedIndex, start=+$('#from').value,end=+$('#to').value;
   if(index===2&&(!Number.isInteger(start)||!Number.isInteger(end)||start<1||end<start||end>pages.length))return notify('请检查起止页码');
   const list=index===1?[page()]:index===2?pages.slice(start-1,end):pages,withMarks=$('#withMarks').checked,lined=$('#ruled').checked;
   const name=($('#pdfName').value.trim()||'我的作业').replace(/[\\/:*?"<>|]/g,'_').replace(/\.pdf$/i,'')+'.pdf';

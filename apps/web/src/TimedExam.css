@@ -14,3 +14,10 @@
 .timed-exam>button { margin:8px 12px 8px 0; }
 .exam-question { padding:16px 0; border-bottom:1px solid var(--line); }
 .exam-question>small,.timed-exam [role="status"] { color:var(--muted); }
+
+.exam-index{display:flex;gap:6px;flex-wrap:wrap;position:sticky;top:0;background:white;z-index:1;padding-block:8px}
+.exam-index button,.exam-question button{margin-right:6px;padding:6px 10px;background:#edf4ff;color:#245ba9;border-radius:8px}
+.exam-question{scroll-margin-top:78px}
+.exam-ink svg{display:block;width:100%;touch-action:none;background:white;border:1px solid #cbd7e9;border-radius:8px}
+.timed-exam .exam-opt{display:flex;align-items:center;gap:8px}
+.timed-exam .exam-opt input{width:16px;height:16px;margin:0}

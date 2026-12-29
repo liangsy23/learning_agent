@@ -20,11 +20,11 @@ function region(left:number,top:number,right:number,bottom:number,rotation:numbe
 }
 
 export type Crop={region?:number[];page:number;image:string;strokes?:InkStroke[];selection?:{tool:string;points:number[][]}};
-export function CoursePdf({asset, page, onPage,onReady,onFailure,userKey,onCrop,target,onPosition,onAskSelection,onTargetReady}: {
-  target?:ReaderTarget;onTargetReady?:(key:string)=>void;onPosition?:(position:PdfPosition)=>void;onAskSelection?:()=>void;userKey?:string;onCrop?:(crop:Crop)=>void;onFailure?:()=>void;asset:string; page:number; onPage:(page:number)=>void;onReady?:(page:number)=>void}) {
+export function CoursePdf({asset, page, onPage,onReady,onFailure,userKey,onCrop,target,onPosition,onAskSelection,onSaveSelection,onTargetReady}: {
+  target?:ReaderTarget;onTargetReady?:(key:string)=>void;onPosition?:(position:PdfPosition)=>void;onAskSelection?:()=>void;onSaveSelection?:()=>void;userKey?:string;onCrop?:(crop:Crop)=>void;onFailure?:()=>void;asset:string; page:number; onPage:(page:number)=>void;onReady?:(page:number)=>void}) {
   const frame = useRef<HTMLIFrameElement>(null);
-  const current = useRef({page,onPage,onReady,onFailure,onCrop,onPosition,onAskSelection,target,onTargetReady});
-  current.current = {page,onPage,onReady,onFailure,onCrop,onPosition,onAskSelection,target,onTargetReady};
+  const current = useRef({page,onPage,onReady,onFailure,onCrop,onPosition,onAskSelection,onSaveSelection,target,onTargetReady});
+  current.current = {page,onPage,onReady,onFailure,onCrop,onPosition,onAskSelection,onSaveSelection,target,onTargetReady};
   const first = useRef({asset,page});
   if(first.current.asset !== asset) first.current = {asset,page};
   function restore(){
@@ -42,6 +42,7 @@ export function CoursePdf({asset, page, onPage,onReady,onFailure,userKey,onCrop,
       if(event.data.type==='course-pdf-init')restore();
       if(event.data.type==='course-pdf-restored'&&current.current.target?.key===event.data.key)
         current.current.onTargetReady?.(event.data.key);
+      if(event.data.type==='course-pdf-save')current.current.onSaveSelection?.();
       if(event.data.type==='course-pdf-ask')current.current.onAskSelection?.();
       if(event.data.type==='course-pdf-position'&&next===current.current.page){
         const {left,top,zoom}=event.data;

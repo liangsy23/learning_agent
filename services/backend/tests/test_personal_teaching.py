@@ -50,6 +50,10 @@ def test_same_current_material_three_histories(client, accounts, profile, expect
         assert decide(db, guided)["stage"] == expected
         assert expected in str(guidance(db, guided, int(time.time())))
         monkeypatch.setenv("LEARNING_SHARED_MEMORY", "false")
+        # Personal study history and the cross-chat mirror are independent.
+        assert decide(db, run)["stage"] == expected
+    client.put("/api/assistant/evidence/settings", json={"enabled": False}).raise_for_status()
+    with sessions() as db:
         assert decide(db, run) is None
 
 

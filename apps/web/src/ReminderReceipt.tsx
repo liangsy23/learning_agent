@@ -9,7 +9,7 @@ const status:Record<string,string>={
   invalid:'这项提醒的时间无效，请重新设置',
 };
 
-export function ReminderReceipt({goal,open}:{goal:ReminderView;open:()=>void}){
+export function ReminderReceipt({goal,open}:{goal:ReminderView;open:(goalId:string)=>void}){
   const zone=goal.timezone||'Asia/Shanghai';
   const clock=new Intl.DateTimeFormat('zh-CN',{timeZone:zone,month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
   return <section className="chat-reminder" aria-label="提醒状态">
@@ -20,6 +20,6 @@ export function ReminderReceipt({goal,open}:{goal:ReminderView;open:()=>void}){
     {goal.notify_at&&goal.remind_at&&goal.notify_at>goal.remind_at?
       <span>安静时段结束后提醒 · {clock.format(goal.notify_at*1000)}</span>:null}
     <span>{status[goal.delivery]||'等待手机同步'}</span>
-    {goal.delivery!=='removed'&&<button type="button" onClick={open}>查看任务与跟进 ↗</button>}
+    {goal.delivery!=='removed'&&<button type="button" onClick={()=>open(goal.goal_id)}>查看事项</button>}
   </section>;
 }

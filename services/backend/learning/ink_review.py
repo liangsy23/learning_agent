@@ -339,21 +339,26 @@ def _recognize(image, owner=None):
         if model.startswith("deepseek-flash"):
             payload["thinking"] = {"type": "disabled"}
     start = time.monotonic()
+    usage, success = None, False
     try:
         response = httpx.post(url, json=payload, headers={"Authorization": "Bearer " + token},
                               timeout=httpx.Timeout(145, connect=8), trust_env=not route and url.host != "127.0.0.1",
                               follow_redirects=False)
         response.raise_for_status()
         result = response.json()
-        measure(model, "ink-review", result.get("usage"), time.monotonic() - start)
+        usage = result.get("usage")
         choice = result["choices"][0]
         content = choice["message"]["content"]
         if (choice.get("finish_reason") != "stop" or not isinstance(content, str)
                 or not content.strip() or len(content) > 32768):
             raise ValueError
-        return _decode(model, content)
+        review = _decode(model, content)
+        success = True
+        return review
     except (httpx.HTTPError, TypeError, KeyError, ValueError, IndexError, AttributeError, RecursionError):
         raise HTTPException(502, "未能取得完整识读结果，请重试或手动逐行核对。") from None
+    finally:
+        measure(model, "ink-review", usage, time.monotonic() - start, success)
 
 
 router.add_api_route("/ink-review", vision_info, methods=["GET"])

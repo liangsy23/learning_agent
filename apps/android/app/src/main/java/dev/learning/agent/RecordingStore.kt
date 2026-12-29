@@ -25,6 +25,7 @@ internal data class LocalRecording(
     val uploadedAt: Long? = null,
     // Derived from the actual file every time, never trusted from the metadata.
     val localAudio: File? = null,
+    val downloadedAt: Long? = null,
 ) {
     val markCount: Int get() = marksMs.size + pageMarks.size
     val offsets: List<Long> get() = (marksMs + pageMarks.map { it.offsetMs }).distinct().sorted()
@@ -62,6 +63,7 @@ internal class RecordingStore(private val directory: File) {
             size = json.optLong("size"),
             message = json.optString("message").takeIf(String::isNotEmpty),
             createdAt = json.getLong("createdAt"),
+            downloadedAt = json.optLong("downloadedAt").takeIf { it > 0 },
             uploadedAt = json.optLong("uploadedAt").takeIf { it > 0 },
             marksMs = marks,
             pagesPending = json.optBoolean("pagesPending"),
@@ -85,6 +87,7 @@ internal class RecordingStore(private val directory: File) {
                 .put("message", row.message)
                 .put("createdAt", row.createdAt)
                 .put("uploadedAt", row.uploadedAt)
+                .put("downloadedAt", row.downloadedAt)
                 .put("marksMs", marksArray)
                 .put("marks", row.pageMarks.payload())
                 .put("pagesPending", row.pagesPending)
@@ -154,6 +157,33 @@ internal class RecordingStore(private val directory: File) {
         )
     }
 
+    fun releaseLocal(row: LocalRecording, verifiedHash: String) {
+        val file = requireNotNull(row.localAudio)
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        java.security.DigestInputStream(file.inputStream(), digest).use { stream ->
+            val buf = ByteArray(65536)
+            while (stream.read(buf) > 0) { /* hash without loading the lecture into memory */ }
+        }
+        check(verifiedHash == digest.digest().joinToString("") { "%02x".format(it) }) {
+            "本机和云端原声不一致，已保留本机副本。"
+        }
+        synchronized(lock) {
+            val current = read(row.id)
+            check(current?.state == RecordingUploadState.UPLOADED && file == original(row.id)
+                && current.size == file.length() && file !in activeUploads) { "录音状态有变化，请刷新。" }
+            check(file.delete()) { "无法释放本机副本。" }
+            updated()
+        }
+    }
+
+    fun updateTimeMark(row: LocalRecording, offset: Long, remove: Boolean) = synchronized(lock) {
+        val current = read(row.id) ?: row
+        check(current.state != RecordingUploadState.UPLOADING) { "请等上传完成后再修改标记。" }
+        val offsets = if (remove) current.marksMs - offset else (current.marksMs + offset).distinct()
+        check(offsets.size <= 64 || current.state == RecordingUploadState.UPLOADED) { "本条录音最多 64 个标记。" }
+        save(current.copy(marksMs = offsets))
+    }
+
     fun original(id: String): File? {
         if (!validId(id)) return null
         return audio().firstOrNull { it.name.endsWith("_$id.wav") && it.length() > 44 }
@@ -163,7 +193,18 @@ internal class RecordingStore(private val directory: File) {
         require(validId(row.id) && row.state == RecordingUploadState.UPLOADED && row.size == file.length())
         if (original(row.id) == null) {
             val target = File(directory, "cloud_${row.id}.wav")
+            // Also persist the owner-scoped metadata for recordings from a different device.
+            save(row.copy(localAudio = null))
             check(file.renameTo(target))
+            save(row.copy(localAudio = null, downloadedAt = System.currentTimeMillis()))
+            updated()
+        }
+    }
+
+    fun forgetReleased(id: String) = synchronized(lock) {
+        check(validId(id))
+        if (read(id)?.state == RecordingUploadState.UPLOADED && original(id) == null) {
+            metadata(id).delete()
             updated()
         }
     }

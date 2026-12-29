@@ -54,7 +54,7 @@ internal fun AssessmentNotice(client: Client, changed:(Boolean)->Unit={}) {
             TextButton(onClick={managing=true}){Text("管理")}
         }
     }
-    if(managing)AlertDialog(
+    if(managing)EdgePanel(
         onDismissRequest={if(!busy){managing=false;confirm=false}},
         title={Text(if(confirm)"确认这场考核已交卷？" else "考核独立作答")},
         text={Column {

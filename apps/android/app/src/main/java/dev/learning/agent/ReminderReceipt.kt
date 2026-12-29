@@ -24,9 +24,9 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable
-internal fun ReminderReceipt(client: Client, goal: JSONObject, showGoal: (String) -> Unit) {
+internal fun ReminderReceipt(client: Client, goal: JSONObject, showGoal: ((String) -> Unit)? = null) {
     val context = LocalContext.current
-    val id = goal.getString("goal_id")
+    val id = goal.optionalText("goal_id") ?: goal.getString("id")
     val delivery = goal.optString("delivery")
     val due = goal.optLong("remind_at")
     val notify = goal.optLong("notify_at")
@@ -67,14 +67,14 @@ internal fun ReminderReceipt(client: Client, goal: JSONObject, showGoal: (String
     Surface(color = Color.White, shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth().testTag("reminder-$id")) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            if (goal.optString("title").isNotBlank()) Text(goal.getString("title"), fontWeight = FontWeight.Medium)
+            if (showGoal!=null && goal.optString("title").isNotBlank()) Text(goal.getString("title"), fontWeight = FontWeight.Medium)
             if (due > 0) {
                 Text("$zoneName " + clock.format(Instant.ofEpochSecond(due)), fontSize = 14.sp, color = CalmBlue)
             }
             if (notify > due) Text("安静时段结束后提醒 · " + clock.format(Instant.ofEpochSecond(notify)), fontSize = 14.sp)
             Text(status, color = CalmMuted, fontSize = 14.sp)
             if (delivery != "removed") Row {
-                TextButton(onClick = { showGoal(id) }) { Text("查看事项") }
+                if(showGoal!=null) TextButton(onClick = { showGoal(id) }) { Text("查看事项") }
                 when {
                     online && !canNotify -> TextButton(onClick = {
                         if (Build.VERSION.SDK_INT >= 33 && !requested && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)

@@ -20,7 +20,7 @@ internal fun CalmSecondaryPage(
     content: @Composable () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
-        CalmHeader(title, back, actions)
+        CalmHeader(title, back, actions = actions)
         status()
         Box(Modifier.weight(1f).fillMaxWidth()) { content() }
     }

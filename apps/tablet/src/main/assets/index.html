@@ -28,8 +28,10 @@
 <script defer src="shelves.js"></script>
 <script defer src="single-chat.js"></script>
 <script defer src="growth.js"></script>
+<script defer src="ink-sync.js"></script>
 <script defer src="book-sync.js"></script>
 <script defer src="hub.js"></script>
+<script defer src="assignment.js"></script>
 <script defer src="android-sources.js"></script>
 </head>
 <body class="hub-open">
@@ -70,7 +72,7 @@
 <main id="split">
  <section id="sourcePane">
   <div class="bar"><button id="sourceTitle" title="切换题目资料"><i data-i="BookOpenText"></i><b id="sourceName">题目资料</b><i data-i="ChevronDown"></i></button>
-   <div class="space"></div><button id="import"><i data-i="FolderOpen"></i><span>打开资料</span></button></div>
+   <div class="space"></div><button id="camera" aria-label="拍照导入题目">拍照</button><button id="import"><i data-i="FolderOpen"></i><span>打开资料</span></button></div>
   <div id="left" class="viewport"><div class="sheet"><canvas id="reference"></canvas><canvas class="overlay"></canvas></div></div>
   <div id="leftPager" class="pager"></div>
   <div id="reading" hidden><i data-i="LoaderCircle"></i>正在打开资料</div>

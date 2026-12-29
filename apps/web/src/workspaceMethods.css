@@ -83,3 +83,9 @@
   .wm-card .wm-row button{padding:4px 6px}
   .wm-card header span{font-size:11px}
 }
+
+.wm-mini{display:inline-block;width:122px;vertical-align:middle;margin-right:8px}.wm-mini svg{width:100%}.wm-card small{overflow-wrap:anywhere}
+
+.report-trials{padding:4px 16px;max-height:58%;overflow:auto;flex:none}.report-trials:empty{display:none}
+.report-trials button,.report-trials input,.research-mode select,.agent-research-plan select{margin:4px;padding:6px 10px;background:#f2f6fb;border-radius:8px;color:#1e4c84}
+.research-progress{max-height:240px;overflow:auto;line-height:1.55;font-size:13px;color:#556b82}

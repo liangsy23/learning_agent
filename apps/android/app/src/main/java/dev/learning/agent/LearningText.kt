@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -132,7 +133,8 @@ private fun textBlocks(text: String): List<TextBlock> = buildList {
 
 @Composable
 internal fun LearningText(text: String, modifier: Modifier = Modifier, streaming: Boolean = false) {
-    val blocks = remember(text) { textBlocks(text) }
+    val blocks = remember(text,streaming) { textBlocks(if(streaming)stableChatMath(text) else text) }
+    val clipboard=androidx.compose.ui.platform.LocalClipboardManager.current
     val bodyStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 28.sp)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (block in blocks) {
@@ -140,30 +142,47 @@ internal fun LearningText(text: String, modifier: Modifier = Modifier, streaming
                 TextBlockKind.HEADING ->
                     Text(inlineText(block.content), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 TextBlockKind.LIST ->
-                    if (!streaming && inline.containsMatchIn(block.content) && (block.content.contains('$') || block.content.contains("\\("))) FormulaView(block.content, inline = true, modifier = Modifier.padding(start = 5.dp))
+                    if (inline.containsMatchIn(block.content) && (block.content.contains('$') || block.content.contains("\\("))) FormulaView(block.content, inline = true, modifier = Modifier.padding(start = 5.dp))
                     else Text(inlineText(block.content), modifier = Modifier.padding(start = 5.dp), style = bodyStyle)
-                TextBlockKind.FORMULA -> if (streaming) {
-                    Text(formulaText(block.content), style = bodyStyle)
-                } else FormulaView(block.content)
-                TextBlockKind.TABLE -> if (streaming) {
-                    Text(inlineText(block.content), style = bodyStyle)
-                } else LearningTable(block.content, ::inlineText)
+                TextBlockKind.FORMULA -> FormulaView(block.content)
+                TextBlockKind.TABLE -> LearningTable(block.content, ::inlineText)
                 TextBlockKind.CODE -> Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     shape = RoundedCornerShape(8.dp),
                 ) {
+                    Column {
+                    TextButton(onClick={clipboard.setText(AnnotatedString(block.content))},
+                        modifier=Modifier.align(androidx.compose.ui.Alignment.End)){ Text("复制代码") }
                     Text(
-                        if (block.kind == TextBlockKind.FORMULA) formulaText(block.content) else block.content,
+                        block.content,
                         modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 9.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         fontFamily = FontFamily.Monospace,
                     )
+                    }
                 }
                 TextBlockKind.PARAGRAPH ->
-                    if (!streaming && inline.containsMatchIn(block.content) && (block.content.contains('$') || block.content.contains("\\("))) FormulaView(block.content, inline = true)
+                    if (inline.containsMatchIn(block.content) && (block.content.contains('$') || block.content.contains("\\("))) FormulaView(block.content, inline = true)
                     else Text(inlineText(block.content), style = bodyStyle)
             }
         }
     }
+}
+
+private val mathDelimiter=Regex("""```|`|\\[()\[\]$]|\$\$|\$""")
+internal fun stableChatMath(text:String):String {
+    var close=""
+    var start=-1
+    for (match in mathDelimiter.findAll(text)) {
+        val token=match.value
+        if(close.isNotEmpty()){
+            if(token==close) {close="";start=-1}
+            continue
+        }
+        if(token in setOf("\\$","\\)","\\]"))continue
+        close=when(token){"\\("->"\\)";"\\["->"\\]";else->token}
+        start=match.range.first
+    }
+    return if(start<0 || close.startsWith("`"))text else text.take(start)+" …"
 }

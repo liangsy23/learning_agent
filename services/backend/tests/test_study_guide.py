@@ -96,13 +96,19 @@ def local(client, text, path=None, **hint):
 
 
 def test_short_page_reference_round_trip_from_an_ordinary_conversation(room, client):
-    run, call, _, _ = begin(client, room, text="查一下这学期通信原理讲到哪儿了")
+    run, call, finish, _ = begin(client, room, text="查一下这学期通信原理讲到哪儿了")
     assert not run["payload"].get("guide_request")
     picked = call("materials", course="通信原理", query="二元对称")["files"][0]["material"]
     data = call("materials", material=picked, page=2)
     assert data["files"][0]["pages"] == [dict(page=2, excerpt=SOURCE, start=1)]
     assert "别的课程秘密" not in str(data) and "_id" not in str(data)
-    assert call("materials", course="数字通信", material=picked, page=2)["status"] == "no_match"
+    rejected = call("materials", course="数字通信", material=picked, page=2)
+    assert rejected == {"subject":room["owner"], "status":"no_match"}
+    with sessions() as db:
+        other = db.scalar(select(Asset.id).where(Asset.owner==room["owner"],Asset.course_id==room["other"]))
+    foreign = other.replace("-","")[:12]
+    assert call("materials",material=foreign,page=2) == rejected
+    assert call("materials",course="数字通信",material=foreign,page=2) == rejected
     call("materials", session={"session_id": "other"}, material=picked, page=2, status=403)
     with sessions.begin() as db:
         key = room["source"][:13] + uid()[13:]
@@ -110,6 +116,9 @@ def test_short_page_reference_round_trip_from_an_ordinary_conversation(room, cli
     assert call("materials", material=picked, page=2, offset=1)["status"] == "ambiguous_file"
     specific = call("materials", course="通信原理", material=picked, page=2)
     assert specific["files"][0]["pages"][0]["excerpt"] == SOURCE
+    # A late native read must still be scoped after the active run has ended.
+    finish(product=None)
+    assert call("materials",material=foreign,page=2) == rejected
 
 
 @pytest.fixture

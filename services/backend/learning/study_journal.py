@@ -27,19 +27,19 @@ edits = table("study_corrections",
 def limited(answer, level):
     if level == "完整讲解":
         return answer
-    first = re.split(r"(?<=[。！？])|\n", answer.strip(), maxsplit=1)[0].strip()
+    first = answer.strip()
     fallback = {
         "检查思路": "先对照题设，检查你的第一步是否用到了全部已知条件。",
         "指出疑点": "请检查从上一步到当前这一步时，是否有符号或条件发生改变。",
         "只给提示": "把你的结果放回题目的条件里，哪一条最容易核对？",
         "补一步": "下一步先将已知条件换成相同的单位或记号，再列出关系式。",
     }
-    if level == "只给提示" and (not first.endswith(("？", "?")) or re.search("是指|应选|应该是|等于|应为", first)):
+    if level == "只给提示" and (not first.endswith(("？", "?")) or re.search("应该是|等于|应为|是指", first)):
         return fallback[level]
-    if (not first or len(first) > 155 or re.search(r"答案|正确选项|选[择项]?\s*[A-D]|最终|故选|所以|因此|应为|结果为", first)
-            or (level != "补一步" and re.search(r"[=＝]|\b[A-D]\b", first))
-            or (level == "只给提示" and re.search(r"\d", first))):
-        return fallback.get(level, "请先核对题目中的条件。")
+    # Preserve complete thoughts. A symbol, coefficient, equality or ordinary
+    # letter inside an explanation is not evidence that the key was given.
+    if not first or re.search(r"正确答案|正确选项|应选|故选|答案(?:为|是|[：:])|选[择项]?\s*[A-D](?![a-z])|最终(?:值|结果)|结果为",first):
+        return fallback.get(level,"请先核对题目中的条件。")
     return first
 
 

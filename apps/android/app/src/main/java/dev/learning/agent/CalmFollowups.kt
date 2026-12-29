@@ -56,8 +56,10 @@ internal fun CalmFollowups(
     client: Client, requestedGoal: String?, goalOpened: () -> Unit,
     openStudy: (JSONObject) -> Unit, ask: (String) -> Unit,
     quiet: Boolean = false, askStudy: StudyQuestion = client::askStudy,
-    openTask: (String) -> Unit, openPractice: (String, String, String) -> Unit,
+    openExam: (String)->Unit, adding: Boolean = false, added: () -> Unit = {}, openPractice: (String, String, String) -> Unit,
 ) {
+    var task by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    task?.let { id -> TaskResult(client,id){ task=null } }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var goals by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -77,6 +79,15 @@ internal fun CalmFollowups(
     var actionError by remember { mutableStateOf("") }
 
     fun closeSheet() { selectedGoal = null; scheduledReview = null; editing = false }
+    // A quick reopen must see the acknowledged value during the separate alarm sync.
+    suspend fun changeFlag(path: String, goal: JSONObject, field: String) {
+        val saved = client.apiCall(path, "PATCH", JSONObject().put(field, !goal.optBoolean(field))) as JSONObject
+        val id = saved.getString("id")
+        goals = goals.map { current ->
+            if (current.getString("id") != id) current
+            else JSONObject(current.toString()).put(field, saved.getBoolean(field))
+        }
+    }
     fun perform(action: suspend () -> Unit) {
         if (busy) return
         busy = true
@@ -145,7 +156,7 @@ internal fun CalmFollowups(
     var checkError by remember {mutableStateOf("")}
     val previewScope=rememberCoroutineScope()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)) {
-        item {
+        if (adding) item {
             OutlinedTextField(line,{line=it.take(1000)},Modifier.fillMaxWidth().padding(bottom=14.dp),enabled=!checking,
                 shape=RoundedCornerShape(17.dp),maxLines=4,placeholder={Text("明晚八点提醒我复习信道容量",fontSize=14.sp)},
                 trailingIcon={IconButton(enabled=line.isNotBlank()&&!checking,modifier=Modifier.semantics { contentDescription="查看安排" },onClick={
@@ -159,11 +170,12 @@ internal fun CalmFollowups(
                 }){CalmGlyph(if(checking)"more" else "up")}})
             if(checkError.isNotBlank())Text(checkError,color=MaterialTheme.colorScheme.error)
         }
+        item(key="continuations"){ Column {FollowQueue(client,openStudy,openExam)} }
         item(key = "next-step") {
             StudyNow(client, NextPlace.Follow, openStudy, active = !quiet && !sentence &&
                 !editing && selectedGoal == null && scheduledReview == null, compose = ask, ask = askStudy)
         }
-        item(key = "saved-practicals") { SavedExperiments(client, openStudy, openTask) }
+
         if (recommendations.isNotEmpty() || history.isNotEmpty()) item {
             Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (recommendations.isNotEmpty()) Text("为你推荐", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -207,11 +219,11 @@ internal fun CalmFollowups(
             TextButton(onClick = { actionError = ""; revision++ }) { Text(reviewError.ifEmpty { actionError } + " · 刷新") }
         }
         item {
-            Text("已安排", fontSize = 18.sp, fontWeight = FontWeight.Medium,
+            if(goals.isNotEmpty()) Text("已安排", fontSize = 18.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(top = 24.dp, bottom = 7.dp))
             if (goalError.isNotEmpty()) TextButton(onClick = { revision++ }) { Text("$goalError · 重试") }
         }
-        item { AgentScheduledTasks(client, openTask, revision) }
+        item { AgentScheduledTasks(client, {task=it}, revision, goals.isEmpty()) }
         items(goals, key = { "goal-" + it.getString("id") }) { goal ->
             val tag = goal.optionalText("recommendation_id")?.let { Modifier.testTag("scheduled-review-$it") } ?: Modifier
             Column(Modifier.fillMaxWidth().then(tag).clickable { actionError = ""; selectedGoal = goal }.padding(vertical = 15.dp)) {
@@ -228,7 +240,7 @@ internal fun CalmFollowups(
         }
 
     }
-    if (sentence) preview?.let{ScheduleSentence(client,line,it,{sentence=false}){line="";revision++}}
+    if (sentence) preview?.let{ScheduleSentence(client,line,it,{sentence=false}){line="";added();revision++}}
     if (showHistory) ModalBottomSheet(onDismissRequest = { showHistory = false }) {
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -274,23 +286,54 @@ internal fun CalmFollowups(
                 } else selectedGoal?.let { goal ->
                     val path = "advice/goals/${goal.getString("id")}"
                     Text(goal.getString("title"), fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                    if (goal.optLong("remind_at")>0 || goal.optString("delivery")=="invalid") ReminderReceipt(client,goal)
                     goal.optionalText("recommendation_id")?.let { id ->
                         if (!goal.optBoolean("completed")) Button(enabled = !busy, onClick = { startReview(id) }) { Text("开始练习") }
                     }
                     TextButton(enabled = !busy, onClick = { perform {
-                        client.apiCall(path, "PATCH", JSONObject().put("paused", !goal.optBoolean("paused")))
+                        changeFlag(path, goal, "paused")
                     } }) { Text(if (goal.optBoolean("paused")) "继续提醒" else "暂停提醒") }
                     TextButton(enabled = !busy, onClick = {
                         title = goal.getString("title"); due = goal.optLong("remind_at"); editing = true
                     }) { Text("修改事项") }
-                    TextButton(enabled = !busy, onClick = { perform { client.apiCall(path, "PATCH", JSONObject().put("completed", true)) } }) {
-                        Text("完成事项")
+                    TextButton(enabled = !busy, onClick = { perform { changeFlag(path, goal, "completed") } }) {
+                        Text(if(goal.optBoolean("completed")) "撤销完成" else "完成事项")
                     }
-                    TextButton(enabled = !busy, onClick = { perform { client.apiCall(path, "DELETE") } }) { Text("结束跟进") }
+                    TextButton(enabled = !busy, onClick = { perform { client.apiCall(path, "DELETE")
+                        goals = goals.filterNot { it.getString("id") == goal.getString("id") }
+                    } }) { Text("结束跟进") }
                 }
                 if (actionError.isNotEmpty()) Text(actionError, color = MaterialTheme.colorScheme.error)
                 TextButton(enabled = !busy, onClick = ::closeSheet) { Text("关闭") }
             }
+        }
+    }
+}
+
+@Composable
+private fun TaskResult(client: Client, id:String, close:()->Unit) {
+    var result by remember(id) { mutableStateOf<JSONObject?>(null) }
+    var failed by remember(id) { mutableStateOf(false) }
+    var retry by remember { mutableStateOf(0) }
+    LaunchedEffect(id,retry) {
+        failed=false
+        try { result=client.apiCall("agent/conversations/$id",query="limit" to "60") as JSONObject }
+        catch(e: CancellationException){throw e}
+        catch(_: Exception){failed=true}
+    }
+    StudyDrawer(false,close) {
+        Column(Modifier.fillMaxSize()) {
+            CalmHeader("委托结果",close)
+            LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(16.dp)) {
+                val messages=result?.optJSONArray("messages")?.objects().orEmpty()
+                if(failed) item { TextButton(onClick={retry++}){Text("未能读取结果 · 重试")} }
+                else if(messages.isEmpty())item{Text(if(result==null)"正在读取…" else "尚无执行结果")}
+                items(messages) { msg ->
+                    Text(if(msg.optString("role")=="user") "任务" else "阿蓝",color=CalmMuted)
+                    LearningText(msg.optString("text"), Modifier.padding(vertical=12.dp))
+                }
+            }
+            TextButton(onClick=close){Text("返回跟进")}
         }
     }
 }

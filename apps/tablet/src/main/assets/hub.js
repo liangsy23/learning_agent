@@ -18,6 +18,7 @@
  function displayHub(value){
   hub.hidden=!value;document.body.classList.toggle('hub-open',value);
   if(embedded){
+   if(workbookParams.get('client')==='android')window.AlanNative?.workspaceView?.(!value);
    window.dispatchEvent(new CustomEvent('alan-workbook-view',{detail:{view}}));
    if(value)cache.write('prefs',{id:'workspace',view:'tasks'}).catch(fail)
   }
@@ -36,6 +37,7 @@
   if(!['chat','courses','tasks','growth'].includes(name))return;
   const id=++generation;
   if(view==='write'){
+   Assignment.remember();
    if(['select','box'].includes(tool))cancelSelection();
    closeCorrection();closeTutor(true);
    window.AlanWriter?.back()
@@ -85,8 +87,16 @@
  }
  async function openWork(id,pageId,record,newMeta){
   if(loading||openBusy)return false;
-  const meta=newMeta||books.find(b=>b.id===id);
-  if(!meta){notify('原作业已不在本机。');return false}
+  let meta=newMeta||books.find(b=>b.id===id);
+  if(!meta && embedded){
+   loading=true;
+   try{
+    meta=await window.AlanSync?.findBook(id);
+    if(meta && !books.some(b=>b.id===id))books.push(meta);
+   }catch{notify('没能取回这份作业，请检查网络或确认仍有访问权限。');return false}
+   finally{loading=false}
+  }
+  if(!meta){notify('找不到这份作业，仍可返回原处。');return false}
   loading=true;
   const prior=view;++generation;
   try{
@@ -141,7 +151,7 @@
   await show(embedded?'tasks':'chat')
  }
  for(const btn of nav.querySelectorAll('[data-hub]'))btn.onclick=()=>show(btn.dataset.hub);
- window.AlanHub={start,back,visible,go:show,is,openWork,newWork,patchBook,
+ window.AlanHub={start,back,visible,go:show,is,openWork,newWork,patchBook,get switching(){return loading||openBusy},
   get courses(){return courses},
   courseName:id=>courses.find(c=>c.id===id)?.name||'',
   status:meta=>AlanGrowth.status(meta),

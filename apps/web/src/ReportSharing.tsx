@@ -1,15 +1,27 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {agentCall} from './AgentClient';
+import type {StudySource} from './StudyWorkspace';
 
 type Recipient={id:string;name:string};
 type ReportVersion={file_id:string|null;name:string;sha256:string};
 type ReportDocument={title:string;markdown:string;references:unknown[];partial?:boolean};
 const message=(e:unknown)=>e instanceof Error?e.message:'暂时无法读取，请重试';
 
-export function ReportFrame({document}:{document:unknown}){
+export function ReportFrame({document,onSource}:{document:unknown;onSource?:(source:StudySource)=>void}){
  const frame=useRef<HTMLIFrameElement>(null);
+ const details=document as {private_materials?:{source:StudySource;label:string;match:string;marker:string}[]};
+ const display={...details,private_materials:onSource?details.private_materials?.map(({label,match,marker})=>({label,match,marker})):undefined};
+ useEffect(()=>{
+   const select=(e:MessageEvent)=>{
+     if(e.source!==frame.current?.contentWindow||e.data?.type!=='alan-report-material'||!Number.isInteger(e.data?.index))return;
+     const origin=details.private_materials?.[e.data.index]?.source;
+     if(origin)onSource?.(origin)
+   };
+   window.addEventListener('message',select);
+   return()=>window.removeEventListener('message',select)
+ },[document,onSource]);
  return <iframe ref={frame} title="研究报告" src="/report/index.html" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
-   referrerPolicy="no-referrer" onLoad={()=>frame.current?.contentWindow?.postMessage({type:'alan-report',document},'*')}/>;
+   referrerPolicy="no-referrer" onLoad={()=>frame.current?.contentWindow?.postMessage({type:'alan-report',document:display},'*')}/>;
 }
 
 export function ReportSharing({route,selected,onSelect,previewReady}:{route:string;selected:string;onSelect:(id:string)=>void;previewReady:boolean}){

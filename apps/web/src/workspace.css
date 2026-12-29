@@ -101,3 +101,59 @@
 .book-history section>button[aria-expanded=true]{font-weight:600}
 .book-history section{overflow-wrap:anywhere}
 .book-sources .book-source button:disabled{color:var(--muted);cursor:default}
+
+/* Short settings stay at their origin. Full editors and long lists use the edge. */
+.calm-app.desktop-app .desktop-overlay:not(:has(.desktop-account-menu)):not([hidden]){
+ display:flex;align-items:stretch;justify-content:flex-end;padding:0;background:#16213029
+}
+.calm-app.desktop-app .desktop-overlay:not(:has(.desktop-account-menu))>.desktop-dialog{
+ margin:0;max-height:100%;height:100%;border-radius:0;width:min(100%,510px);overflow-y:auto
+}
+.desktop-app .history-quick,.desktop-app .history-quick form{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0}
+.desktop-app .history-quick button{color:#2350a0;min-height:40px;padding:6px 9px}
+.desktop-app .desktop-overlay:has(.desktop-account-menu)>.desktop-dialog{margin:0;max-height:calc(100dvh - 82px);overflow:auto}
+.desktop-app .desktop-overlay:has(.desktop-account-menu){display:flex}
+.desktop-app .desktop-overlay[hidden]{display:none!important}
+.desktop-app .desktop-overlay .desktop-account-menu button{min-height:42px}
+.desktop-app .desktop-actions .desktop-mobile-account svg{width:20px;height:20px}
+.desktop-app :is(button,a,input,select,textarea):focus-visible{outline:2px solid #2664cc;outline-offset:-2px}
+.desktop-app .desktop-actions .alan-icon,.desktop-app .desktop-mobile-account{min-height:40px;min-width:40px;align-items:center;justify-content:center}
+@media(min-width:701px) and (max-width:1100px){
+ .desktop-app .desktop-rail .desktop-brand>.alan-brand{display:flex!important}
+ .desktop-app .desktop-brand>.alan-brand span,.desktop-app .rail-collapse-btn,.desktop-app .rail-expand-btn{display:none!important}
+ .desktop-app .desktop-rail .desktop-nav{display:flex;flex-direction:column}
+ .desktop-app .desktop-rail .desktop-nav button{min-height:62px}
+ .desktop-app .desktop-rail .desktop-user button{min-height:44px;min-width:44px}
+}
+@media(max-width:700px){
+ .desktop-app .desktop-mobile-account {display:inline-flex}
+ .desktop-app .desktop-actions .alan-mobile {display:flex}
+ .desktop-app .desktop-actions .alan-icon,.desktop-app .desktop-mobile-account,.desktop-app .assistant-tools button{min-height:44px;min-width:42px}
+ .desktop-app .desktop-breadcrumb{min-width:0;gap:4px}
+ .desktop-app .desktop-breadcrumb strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .desktop-app .desktop-actions .workspace-method{white-space:nowrap}
+ .desktop-app .desktop-body-chat .chat-footer:focus-within{max-height:55dvh}
+}
+@media(prefers-reduced-motion:reduce){
+ .desktop-app *,.desktop-app *::before,.desktop-app *::after{animation-duration:0.01ms!important;transition-duration:0.01ms!important;scroll-behavior:auto!important}
+}
+@media(forced-colors:active){
+ .desktop-app :is([aria-current=page],[aria-pressed=true],.active){outline:2px solid Highlight}
+ .desktop-app button{border:1px solid ButtonText}
+}
+
+.follow-queue{margin-block:0 28px}
+.follow-queue .fq-item{border-bottom:1px solid #e1e5ec;padding:16px 0}
+.follow-queue .fq-item h3{font-size:17px;margin:5px 0 6px;line-height:1.55}
+.follow-queue .fq-item p{white-space:pre-line;overflow-wrap:anywhere;line-height:1.7}
+.follow-queue .fq-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.follow-queue button,.follow-queue summary{cursor:pointer;min-height:40px;padding:8px 6px 8px 0;color:#2158a4}
+.follow-queue :is(.fq-actions.secondary button,small){font-size:13px;color:#536076}
+.follow-queue fieldset{border:1px solid #d5dfeb;border-radius:12px;margin:14px auto;padding:12px;min-width:0}
+.follow-queue fieldset label{display:flex;align-items:center;gap:10px;min-height:42px}
+.follow-queue fieldset input{width:18px;height:18px}
+.follow-queue fieldset textarea{width:100%;min-height:72px;padding:8px}
+.follow-queue button:disabled{opacity:.5;cursor:default}
+
+.calm-app.desktop-app[data-ime]{position:fixed;inset:var(--visible-top) 0 auto;height:var(--visible-height);min-height:0}
+.calm-app.desktop-app[data-ime] .desktop-mobile-nav{display:none}

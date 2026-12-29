@@ -1,12 +1,13 @@
 import {useEffect, useLayoutEffect, useRef, useState, type MutableRefObject} from 'react';
-import type {AgentMessage, LearningMethod} from './AgentClient';
+import {agentCall,type Conversation,type AgentMessage,type LearningMethod} from './AgentClient';
 import {workspaceApi} from './StudyControls';
 import './workspaceMethods.css';
 
-export type WaveState={kind:'wave';z0:number;zl:number;voltage:number;phase:number};
+export type WaveState={kind:'wave';z0:number;zl:number;voltage:number;phase:number;origin?:string};
 type TeachingState={kind:'feynman'|'socratic';session_id:string;step:number};
 export type MethodState=WaveState|TeachingState;
 type Saved={id:string;conversation_id:string;method:LearningMethod;state:MethodState;revision:number;
+  first_reference?:string;latest_reference?:string;
   status:'active'|'later'|'ignored'|'done';updated:number;first?:string;latest?:string;action:string;reason:string};
 type Ref=MutableRefObject<MethodState|undefined>;
 type Send=(text:string,state:MethodState)=>void;
@@ -14,6 +15,44 @@ async function listMethods(query:string):Promise<Saved[]>{
   const response=await workspaceApi('methods?'+query);
   if(!Array.isArray(response?.items))throw Error('暂时无法读取学习记录');
   return response.items;
+}
+type Parameter='z0'|'zl'|'voltage';
+const bounds={z0:[1,1000],zl:[0,1000],voltage:[-50,50]};
+const valid=(k:Parameter,n:number)=>Number.isFinite(n)&&n>=bounds[k][0]&&n<=bounds[k][1];
+export function waveTerms(raw:string){
+  const text=raw.replace(/[_{}^\\$]/g,'').replaceAll('₀','0').replaceAll('＋','+').replaceAll('⁺','+').replaceAll('−','-');
+  const values:Partial<Record<Parameter,number>>={};
+  const re=/(Z0|特性阻抗|ZL|负载(?:阻抗)?|V\+|入射(?:波)?(?:电压|幅度)?)\s*(?:调到|调整为|改成|改为|调为|设为|为|是|=|：)?\s*([+-]?\d+(?:\.\d+)?)\s*(Ω|Omega|欧姆|V|伏)?/gi;
+  for(const m of text.matchAll(re)){
+    if(!m[3]&&/[a-z千毫微]/i.test(text[m.index!+m[0].length]||''))continue;
+    const key:Parameter=/Z0|特性/i.test(m[1])?'z0':/ZL|负载/i.test(m[1])?'zl':'voltage';
+    if(m[3]&&/V|伏/i.test(m[3])!==(key==='voltage'))continue;
+    values[key]=Number(m[2])
+  }
+  return values
+}
+export function waveChange(text:string,s:WaveState):WaveState|null|false{
+  if(!/改成|改为|调整为|调到|调为|设为/.test(text))return null;
+  const fields=waveTerms(text),keys=Object.keys(fields) as Parameter[];
+  if(!keys.length||!keys.every(k=>valid(k,fields[k]!)))return false;
+  return {...s,...fields}
+}
+export function WaveEntry({text,title,source,...props}:{text:string;title:string;source?:string}&Parameters<typeof WaveBench>[0]){
+  const [captured]=useState(text);
+  const [draft,edit]=useState(()=>waveTerms(captured));
+  const [confirmed,confirm]=useState(false);
+  const keys:Parameter[]=['z0','zl','voltage'];
+  const complete=keys.every(k=>valid(k,draft[k]!));
+  const missing=keys.filter(k=>!valid(k,waveTerms(captured)[k]!));
+  if(!props.initialWave&&(!complete||(!confirmed&&missing.length)))return <section className="wm-card wm-wave">
+    <header><strong>{title||'电压反射试算'}</strong>{props.close&&<button type="button" onClick={props.close}>收起</button>}</header>
+    <p>补齐本题的参数后再试算。</p><div className="wm-inputs">
+    {keys.map(k=><label key={k}>{k==='z0'?'特性阻抗 1–1000 Ω':k==='zl'?'负载 0–1000 Ω':'入射 −50–50 V'}
+      <input type="number" step="any" min={bounds[k][0]} max={bounds[k][1]} defaultValue={draft[k]}
+        onChange={e=>edit({...draft,[k]:e.currentTarget.valueAsNumber})}/></label>)}</div>
+    <button type="button" disabled={!complete} onClick={()=>confirm(true)}>开始试算</button></section>;
+  const origin=[title,source].filter(Boolean).join(' · ').slice(0,360);
+  return <WaveBench {...props} initialWave={props.initialWave||{kind:'wave',z0:draft.z0!,zl:draft.zl!,voltage:draft.voltage!,phase:.74,origin}}/>
 }
 const initial:WaveState={kind:'wave',z0:50,zl:100,voltage:3,phase:.74};
 const format=(n:number)=>Number(n.toFixed(4)).toString();
@@ -68,10 +107,30 @@ function localWave(key?:string):WaveState{
   return initial;
 }
 
-export function WaveBench({initialWave,conversationId,storageKey,stateRef,send,disabled=false,close}:{
-  initialWave?:WaveState;conversationId?:string;storageKey?:string;stateRef?:Ref;send?:Send;disabled?:boolean;close?:()=>void;
+export function WaveBench({initialWave,courseId,topic,conversationId,storageKey,stateRef,send,disabled=false,close}:{
+  initialWave?:WaveState;courseId?:string;topic?:string;conversationId?:string;storageKey?:string;stateRef?:Ref;send?:Send;disabled?:boolean;close?:()=>void;
 }){
   const [wave,set]=useState<WaveState>(()=>initialWave??localWave(storageKey));
+  const baseline=useRef(wave);
+  function restore(value:WaveState){
+    baseline.current=value;
+    play(false);set(value);note('');
+  }
+  const [localTrials,setTrials]=useState<WaveState[]>(()=>{
+    try{return storageKey?JSON.parse(localStorage.getItem(storageKey+':trials')||'[]'):[]}catch{return []}
+  });
+  useEffect(()=>{
+    if(!stateRef)return;
+    const receive=(event:Event)=>{
+      const d=(event as CustomEvent).detail;
+      if(d?.ref!==stateRef)return;
+      const next=waveChange(d.text,wave);
+      if(next===null)return;
+      if(!next){note('参数缺失或超出范围，仍使用上一次数值。');d.reject=true;return}
+      adjust(next);stateRef.current=next;d.updated=next;
+    };
+    window.addEventListener('alan-wave-change',receive);return()=>window.removeEventListener('alan-wave-change',receive)
+  },[wave,stateRef]);
   const [playing,play]=useState(false),[saved,setSaved]=useState<Saved[]>([]);
   const [saving,busy]=useState(false),[notice,note]=useState(''),[loadError,fail]=useState(false);
   const request=useRef<{id:string;value:string}|undefined>(undefined);
@@ -106,18 +165,20 @@ export function WaveBench({initialWave,conversationId,storageKey,stateRef,send,d
     const value=JSON.stringify(wave);
     if(request.current?.value!==value)request.current={id:crypto.randomUUID(),value};
     try{
-      const entry:Saved=await workspaceApi('methods/waves',{id:request.current.id,conversation_id:conversationId,state:wave});
+      const entry:Saved=await workspaceApi('methods/waves',{id:request.current.id,conversation_id:conversationId,course_id:courseId||undefined,topic:topic?.slice(0,240),state:wave});
       setSaved(old=>[entry,...old.filter(i=>i.id!==entry.id)]);note('已保存到跟进');fail(false);
     }catch(e){note((e as Error).message||'未能保存。当前参数已保留。')}
     finally{busy(false)}
   }
   return <section className="wm-card wm-wave" aria-label="反射波试算">
     <header><strong>电压反射试算</strong><span>无损线 · 纯电阻负载</span>{close&&<button type="button" onClick={close}>收起</button>}</header>
+    {wave.origin&&<small>{wave.origin}</small>}
     <div className="wm-inputs">
       <NumberBox label="Z₀ / Ω" min={1} max={1000} value={wave.z0} onChange={z0=>adjust({z0})}/>
       <NumberBox label="ZL / Ω" min={0} max={1000} value={wave.zl} onChange={zl=>adjust({zl})}/>
       <NumberBox label="V⁺ / V" min={-50} max={50} value={wave.voltage} onChange={voltage=>adjust({voltage})}/>
     </div>
+    <small>Z₀ 1–1000 Ω · ZL 0–1000 Ω · V⁺ −50–50 V</small>
     <div className="wm-row wm-load">负载<input type="range" aria-label="负载" min="0" max={Math.min(1000,Math.max(wave.z0*3,wave.zl,100))}
       step=".5" value={wave.zl} onChange={e=>adjust({zl:e.target.valueAsNumber})}/>
       <button type="button" onClick={()=>adjust({zl:wave.z0})}>匹配</button></div>
@@ -125,15 +186,23 @@ export function WaveBench({initialWave,conversationId,storageKey,stateRef,send,d
     <div className="wm-row wm-player"><button type="button" onClick={()=>play(!playing)}>{playing?'暂停':'播放'}</button>
       <input aria-label="传播进度" type="range" min="0" max="1" step=".001" value={wave.phase}
         onChange={e=>adjust({phase:e.target.valueAsNumber})}/>
-      <button type="button" onClick={()=>adjust({phase:0})}>回到起点</button></div>
+      <button type="button" onClick={()=>adjust(baseline.current)}>复位</button></div>
     <div className="wm-result"><span>Γ <strong>{signed(gamma)}</strong></span>
       <span>反射电压 <strong>{signed(reflected)} V</strong></span></div>
     <details><summary>计算依据</summary><p>Γ = (ZL − Z₀) / (ZL + Z₀)，V⁻ = Γ × V⁺。源端匹配，图中分开画出两个电压分量。进度过半时，脉冲中心到达负载。试算不会改动作业条件。</p></details>
+    {!conversationId&&storageKey&&<div className="wm-row">
+      <button type="button" onClick={()=>{
+        play(false);const next=[wave,...localTrials].slice(0,30);
+        try{localStorage.setItem(storageKey+':trials',JSON.stringify(next));setTrials(next);note('已存本机')}catch{note('本机保存失败')}
+      }}>另存试算</button>
+      <select value="" aria-label="打开本题试算" onChange={e=>{if(e.target.value!=='')restore(localTrials[+e.target.value])}}>
+        <option value="">打开本题试算</option>{localTrials.map((s,i)=><option key={i} value={i}>{summary(s)}</option>)}
+      </select></div>}
     {conversationId&&<div className="wm-row wm-save">
       <button type="button" onClick={()=>void save()} disabled={saving}>{saving?'保存中…':'保存试算'}</button>
       {saved.length>0&&<select aria-label="打开试算" value="" onChange={e=>{
-        const selected=saved.find(c=>c.id===e.target.value);if(selected?.state.kind==='wave')adjust(selected.state);
-      }}><option value="">打开试算</option>{saved.map(c=><option key={c.id} value={c.id}>{date(c.updated)} · {c.state.kind==='wave'&&summary(c.state)}</option>)}</select>}
+        const selected=saved.find(c=>c.id===e.target.value);if(selected?.state.kind==='wave')restore(selected.state);
+      }}><option value="">打开试算</option>{saved.map(c=><option key={c.id} value={c.id}>{date(c.updated)} · {c.state.kind==='wave'&&[c.state.origin,summary(c.state)].filter(Boolean).join(' · ')}</option>)}</select>}
       {send&&<button type="button" className="wm-primary" disabled={disabled} onClick={()=>{
         play(false);send('请结合图上的当前参数，解释反射脉冲的方向、极性和幅值。',wave)
       }}>问这张图</button>}
@@ -145,13 +214,13 @@ export function WaveBench({initialWave,conversationId,storageKey,stateRef,send,d
 export function MethodMessage({state,open}:{state:MethodState;open:(method:LearningMethod,state:MethodState)=>void}){
   const label=state.kind==='wave'?summary(state):(state.kind==='feynman'?'费曼讲解':'苏格拉底引导')+' · 第 '+state.step+' 轮';
   return <button type="button" className="message-source wm-reopen" onClick={()=>open(state.kind==='wave'?'visual':state.kind,state)}>
-    {label} · {state.kind==='wave'?'重看图':'继续'}</button>;
+    {state.kind==='wave'&&<span className="wm-mini"><Pulse state={state}/></span>}{label} · {state.kind==='wave'?'放大交互图':'继续'}</button>;
 }
 
-type Props={method?:LearningMethod;user:string;conversationId:string;messages:AgentMessage[];disabled:boolean;
+type Props={courseId?:string;draft?:string;sourceText?:string;openSource?:(s:any)=>void;method?:LearningMethod;user:string;conversationId:string;messages:AgentMessage[];disabled:boolean;
    stateRef:Ref;close:()=>void;send:Send;replay?:{state:MethodState}};
 
-function Teaching({method,messages,stateRef,conversationId,replay,close}:Props&{method:TeachingState['kind']}){
+function Teaching({method,messages,stateRef,conversationId,replay,close,openSource}:Props&{method:TeachingState['kind']}){
   const previous=replay?.state?.kind===method?replay.state:undefined;
   const [key,select]=useState<string>(()=>previous?.session_id??crypto.randomUUID());
   const [history,setHistory]=useState<Saved[]>([]);
@@ -172,10 +241,32 @@ function Teaching({method,messages,stateRef,conversationId,replay,close}:Props&{
   const latest=turns.at(-1)?.data.context?.method_state;
   const count=Math.max(selected?.state.kind===method?selected.state.step:0,latest?.kind===method?latest.step:0,
     previous?.session_id===key?previous.step:0);
-  const initialText=selected?.first||turns[0]?.text;
+  const atStep=(step:number)=>turns.find(m=>{
+    const state=m.data.context?.method_state;
+    return state?.kind===method&&state.step===step
+  });
+  const initialText=selected?.first||atStep(1)?.text;
   const currentText=latest?.kind===method&&latest.step===count?turns.at(-1)?.text:selected?.latest;
   useLayoutEffect(()=>{stateRef.current={kind:method,session_id:key,step:count+1}},[method,key,count,stateRef]);
   const explain=method==='feynman';
+  const [sourceError,setSourceError]=useState('');
+  const reference=(step:number)=>{
+    const turn=atStep(step),ref=turn?.data.context;
+    const anchor=turn?(ref?.source||ref?.note_id?turn.id:undefined)
+      :step===1?selected?.first_reference:selected?.state.kind===method&&selected.state.step===step?selected.latest_reference:undefined;
+    if(!anchor||ref?.workspace_unavailable||!openSource)return <small>缺少可核对的依据</small>;
+    return <button type="button" onClick={async()=>{
+      setSourceError('');
+      try{
+        const page=await agentCall<Conversation>('conversations/'+conversationId+'/messages/'+anchor+'/context');
+        const ctx=page.messages.find(m=>m.id===anchor&&m.role==='user')?.data.context;
+        const state=ctx?.method_state;
+        if(!ctx||state?.kind!==method||state.session_id!==key||state.step!==step||
+           ctx.workspace_unavailable||(!ctx.source&&!ctx.note_id))throw Error();
+        openSource({...ctx.source,note_id:ctx.note_id,selection:ctx.workspace?.selection});
+      }catch{setSourceError('本轮依据暂时无法打开，请核对原件。')}
+    }}>回看本轮依据</button>
+  };
   return <section className="wm-card wm-teach" aria-label={explain?'费曼学习':'苏格拉底式引导'}>
     <header><strong>{explain?'用自己的话讲':'一步一步推理'}</strong>
       <span>{count?'已记录 '+count+' 轮':'新话题'}</span>
@@ -183,8 +274,9 @@ function Teaching({method,messages,stateRef,conversationId,replay,close}:Props&{
     <p>{explain?(count?'根据反馈，在下方把刚才的概念再讲一遍。':'在下方用自己的话讲一个概念，想象听众第一次接触它。')
       :(count?'在下方回答刚才的问题，阿蓝会接着你的思路问。':'在下方说说你卡在哪一步，阿蓝每次只问一个问题。')}</p>
     {initialText&&<details><summary>{explain?(count>1?'比较我的两次讲解':'查看我的第一遍讲解'):'回看我的推理'}</summary>
-      <div className="wm-compare"><article><b>第一轮</b><p>{initialText}</p></article>
-        {count>1&&<article><b>第 {count} 轮</b><p>{currentText}</p></article>}</div></details>}
+      <div className="wm-compare"><article><b>第一轮</b><p>{initialText}</p>{reference(1)}</article>
+        {count>1&&<article><b>第 {count} 轮</b><p>{currentText}</p>{reference(count)}</article>}</div>
+      {sourceError&&<small role="alert">{sourceError}</small>}</details>}
     <div className="wm-row">
       {history.length>0&&<select aria-label="继续上次讨论" value={selected?key:''} onChange={e=>select(e.target.value||crypto.randomUUID())}>
         <option value="">继续上次讨论</option>{history.map(h=><option key={h.id} value={h.id}>{date(h.updated)} · {h.first?.slice(0,38)}</option>)}
@@ -201,7 +293,8 @@ export function WorkspaceMethods(props:Props){
   useLayoutEffect(()=>{reset(n=>n+1)},[replay]);
   useLayoutEffect(()=>()=>{stateRef.current=undefined},[method,stateRef,user,conversationId]);
   const key=[user,conversationId,method,generation].join(':');
-  if(method==='visual')return <WaveBench key={key} initialWave={replay?.state.kind==='wave'?replay.state:undefined}
+  if(method==='visual')return <WaveEntry key={key} courseId={props.courseId} topic={props.sourceText||props.draft} title="电压反射试算"
+    text={props.sourceText||props.draft||props.messages.filter(m=>m.role==='user').at(-1)?.text||''} initialWave={replay?.state.kind==='wave'?replay.state:undefined}
     storageKey={'alan.wave.v1:'+user+':'+conversationId} stateRef={stateRef} send={props.send}
     disabled={props.disabled} conversationId={conversationId} close={props.close}/>;
   if(method==='feynman'||method==='socratic')return <Teaching key={key} {...props} method={method}/>;

@@ -55,8 +55,9 @@ def test_school_import_and_course_delete_are_idempotent_and_isolated(accounts, c
     assert response.status_code == 200, response.text
     assert response.json()["lessons"] == 3
     assert client.get("/api/classroom/lessons").json() == []
-    assert client.get("/api/classroom/recordings").json() == []
-    assert client.get(rec+"/audio").status_code == 404
+    archived = client.get("/api/classroom/recordings").json()
+    assert len(archived) == 1 and archived[0]["archived"] and archived[0]["lesson_id"] is None
+    assert client.get(rec+"/audio").content == raw
     assert any(r["id"] == file["id"] for r in client.get("/api/files").json())
     assert client.delete("/api/classroom/courses/"+course).status_code == 404
 

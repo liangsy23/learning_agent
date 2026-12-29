@@ -161,17 +161,39 @@ async def search(request: Request):
             "input": query,
         })
         packet = r.raise_for_status().json()
+        sources = search_sources(packet)
         report(packet, started, "search", "low")
-        return {"sources": search_sources(packet)}
-    except (ValueError, httpx.HTTPError):
+        return {"sources": sources}
+    except (ValueError, TypeError, KeyError, AttributeError, httpx.HTTPError):
+        report({"status":"failed"},started,"search","low")
         raise HTTPException(502, "Search unavailable") from None
 
 
-def report(packet, started, route, effort):
-    usage = packet.get("usage") or {}
+def report(packet, started, route, effort, first=None):
+    usage = packet.get("usage")
+    usage = usage if isinstance(usage,dict) else {}
+    details = usage.get("input_tokens_details")
+    def numeric(value):
+        return value if type(value) is int and value>=0 else None
+    cached = numeric(details.get("cached_tokens")) if isinstance(details,dict) else None
+    model = packet.get("model")
+    if not isinstance(model,str) or not model.startswith(MODEL + "-") or len(model)>128:
+        model = MODEL
+    status = packet.get("status")
+    if status not in ("completed","failed","incomplete","cancelled","interrupted"):
+        status = "failed"
+    row = dict(layer="gateway", model=model, operation=route, status=status, success=status=="completed",
+               seconds=round(time.monotonic()-started,3), first=first,
+               input=numeric(usage.get("input_tokens")), output=numeric(usage.get("output_tokens")), cached=cached)
+    # Same opt-in sink as the visual reader. No identity, text or media.
+    if path := os.getenv("ALAN_USAGE_FILE"):
+        try:
+            with Path(path).open("a",encoding="utf-8") as stream:
+                stream.write(json.dumps(row)+"\n")
+        except OSError:
+            log.warning("Usage log unavailable")
     log.info("Terra route=%s model=%s effort=%s status=%s seconds=%.2f input=%s cached=%s output=%s",
-             route, packet.get("model", MODEL), effort, packet.get("status"), time.monotonic() - started, usage.get("input_tokens"),
-             (usage.get("input_tokens_details") or {}).get("cached_tokens"), usage.get("output_tokens"))
+             route, model, effort, status, row["seconds"], row["input"], cached, row["output"])
 
 
 @app.post("/v1/chat/completions")
@@ -186,12 +208,21 @@ async def generate(request: Request):
         raise HTTPException(400, "Invalid model input") from None
     stream = bool(data.get("stream"))
     effort = (data.get("reasoning") or {}).get("effort", "default")
+    scenario = "legacy" if chat else "agent"
+    items=data.get("input")
+    if isinstance(items,list) and any(isinstance(item,dict) and isinstance(item.get("content"),list) and
+        any(isinstance(part,dict) and part.get("type")=="input_image" for part in item["content"]) for item in items):
+        scenario="vision"
+    elif data.get("tools"):
+        scenario="tools"
     client = request.app.state.http
     try:
         res = await client.send(client.build_request("POST", UPSTREAM, json=data), stream=stream)
     except httpx.HTTPError:
+        report({"status":"failed"},start,scenario,effort)
         raise HTTPException(502, "Model connection failed") from None
     if res.is_error:
+        report({"status":"failed"},start,scenario,effort)
         try:
             error = json.loads(await res.aread()).get("error") or {}
         except (ValueError, AttributeError):
@@ -206,19 +237,50 @@ async def generate(request: Request):
                             status_code=res.status_code)
     if stream:
         async def events():
+            first=None
+            reported=False
+            model=MODEL
+            terminal={"response.completed":"completed","response.failed":"failed",
+                      "response.incomplete":"incomplete","response.cancelled":"cancelled","error":"failed"}
             try:
                 async for line in res.aiter_lines():
-                    if line.startswith("data: ") and "response.completed" in line:
+                    if not reported and line.startswith("data:"):
                         try:
-                            event = json.loads(line[6:])
-                            if event.get("type") == "response.completed":
-                                report(event["response"], start, "agent", effort)
-                        except (KeyError, ValueError):
-                            pass
+                            event = json.loads(line[5:])
+                        except ValueError:
+                            event = None
+                        if isinstance(event,dict) and isinstance(event.get("type"),str):
+                            kind = event["type"]
+                            packet = event.get("response")
+                            if isinstance(packet,dict):
+                                model = packet.get("model") or model
+                            if kind in terminal:
+                                status = terminal[kind]
+                                if not isinstance(packet,dict):
+                                    packet, status = {}, "failed"
+                                report({**packet,"model":model,"status":status},start,scenario,effort,first)
+                                reported = True
+                            elif kind=="response.output_text.delta" and first is None:
+                                if isinstance(event.get("delta"),str) and event["delta"]:
+                                    first=round(time.monotonic()-start,3)
                     yield line + "\n"
             finally:
+                if not reported:
+                    report({"status":"interrupted","model":model},start,scenario,effort,first)
                 await res.aclose()
         return StreamingResponse(events(), media_type="text/event-stream")
-    packet = res.json()
-    report(packet, start, "legacy" if chat else "agent", effort)
-    return chat_result(packet) if chat else packet
+    try:
+        packet = res.json()
+        if not isinstance(packet,dict):
+            raise ValueError
+    except ValueError:
+        report({"status":"failed"},start,scenario,effort)
+        raise HTTPException(502,"Invalid model response") from None
+    try:
+        result = chat_result(packet) if chat else packet
+    except (HTTPException, KeyError, TypeError, AttributeError):
+        status = "incomplete" if packet.get("status") == "incomplete" else "failed"
+        report({**packet, "status":status},start,scenario,effort)
+        raise HTTPException(502, "Incomplete model response") from None
+    report(packet, start, scenario, effort)
+    return result

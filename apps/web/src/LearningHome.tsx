@@ -24,10 +24,12 @@ export function LearningHome({user,courses,lessons,notes,assets,recent,terms,ter
    return (seconds:number)=>f.format(seconds*1000)
  }
  const day=fmt({year:'numeric',month:'numeric',day:'numeric'}),clock=fmt({hour:'2-digit',minute:'2-digit',hourCycle:'h23'}),weekday=fmt({weekday:'short'})
- const {scene,label,detail,lesson:l}=lessonState(lessons,now,day)
+ const {scene,label,detail,lesson:l,next}=lessonState(lessons,now,day)
  const art=ui.scenes[scene],live=scene==='openBook'
  const course=courses.find(c=>c.id===l?.course_id)
- const material=assets.find(a=>a.id===l?.material_id&&!isAttachmentAsset(a))
+ const lessonFiles=l?assets.filter(a=>!isAttachmentAsset(a)&&(!a.course_id||a.course_id===l.course_id)
+   &&(l.material_id?a.id===l.material_id:!!l.id&&a.lesson_id===l.id)):[]
+ const material=lessonFiles.length===1?lessonFiles[0]:undefined
  const file=(a:CourseAsset)=>open({asset_id:a.id,name:a.name,course_id:a.course_id||undefined,course:a.course||undefined,page:1})
  const note=(n:Note)=>open({...n.source,note_id:n.id})
  const position=recent?.source
@@ -56,6 +58,13 @@ export function LearningHome({user,courses,lessons,notes,assets,recent,terms,ter
      <span><strong>{l.course}</strong>{l.location&&<small><CalmIcon name="pin"/>{l.location}</small>}</span>
     </button>{live&&material&&<button className="lh-open" onClick={()=>file(material)}><CalmIcon name="file"/>打开课件</button>}</div>
    </section>}
+   {!unavailable&&live&&next&&<section>
+    <small className="lh-date">下一节课<span>{day(next.starts)} · {weekday(next.starts)}</span></small>
+    <div className="lh-slot"><button onClick={()=>{const c=courses.find(c=>c.id===next.course_id);if(c)choose(c);else calendar()}}>
+     <span><time>{clock(next.starts)}</time><small>{clock(next.ends)}</small></span>
+     <span><strong>{next.course}</strong>{next.location&&<small><CalmIcon name="pin"/>{next.location}</small>}</span>
+    </button></div>
+   </section>}
   </div>
   {(current||recentNote||prior)&&<div className="lh-recent">
     {current&&position&&<button className="lh-read" onClick={()=>open(position)}><span className="lh-paper"><svg viewBox="0 0 100 120" aria-hidden="true" fill="none" stroke={thumb.colors[1]}>
@@ -69,9 +78,9 @@ export function LearningHome({user,courses,lessons,notes,assets,recent,terms,ter
    <div className="lh-modes">{['书架','列表','紧凑'].map((v,i)=><button key={v} aria-pressed={mode===i} onClick={()=>{setMode(i);try{localStorage.setItem(key,String(i))}catch{}}}><CalmIcon name={['grid','list','layers'][i]}/>{v}</button>)}</div>
   </div>
   <div className={'lh-courses mode-'+mode}>{visible.map((c,i)=>{
-   const {colors,path}=cover(c.name)
+   const {colors,path}=cover(c.name,c.cover)
    const n=notes.find(n=>n.source.course_id===c.id),a=assets.find(a=>a.course_id===c.id&&!isAttachmentAsset(a))
-   const caption=(!term&&terms.length>1?c.term:'')||n?.title||a?.name||c.teacher||''
+   const caption=c.category||(!term&&terms.length>1?c.term:'')||n?.title||a?.name||c.teacher||''
    return <div key={c.id}><button title={c.name} className="lh-cover" style={{background:mode===0?colors[0]:'',color:mode===0?colors[1]:''}} onClick={()=>choose(c)}>
     {mode===0&&<svg aria-hidden="true" viewBox="0 0 100 70"><path d={path} fill="none" stroke="currentColor" strokeWidth=".8"/></svg>}<strong>{c.name}</strong>{mode===0&&<i>{String(i+1).padStart(2,'0')}</i>}
    </button>

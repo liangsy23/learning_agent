@@ -20,9 +20,11 @@ import org.json.JSONObject
 import java.util.UUID
 
 @Composable
-internal fun MethodPanel(client: Client) {
+internal fun MethodPanel(client: Client,openFile:(JSONObject)->Unit) {
     val mode = client.mode
     val current = client.teaching
+    var showWave by remember{mutableStateOf<JSONObject?>(null)}
+    showWave?.let{WaveDialog(it,client){showWave=null}}
     var history by remember(client.conversationId, mode) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -34,6 +36,14 @@ internal fun MethodPanel(client: Client) {
             }
             CalmIcon("close", "返回普通对话") { client.chooseMode(LearningMode.Auto) }
         }
+        if(mode==LearningMode.Research)ResearchScope(client.researchScope){client.researchScope=it}
+        if(mode==LearningMode.Feynman)FeynmanInput(client)
+        if(mode==LearningMode.Visual)TextButton(onClick={
+            val selection=client.chatContext?.optJSONObject("workspace")?.optJSONObject("selection")?.optString("text").orEmpty()
+            val text=selection.ifBlank{client.chatDraft.ifBlank{client.messages.lastOrNull{it.role=="user"}?.text.orEmpty()}}
+            showWave=JSONObject().put("chat",true).put("text",text).put("state",client.wave?.json()).put("title",text.take(90))
+                .put("source",client.chatContext).put("back","返回对话")
+        }){Text(client.wave?.let{"试算 "+it.zl+" Ω · 反射 "+it.reflected+" V"}?:"打开反射波试算")}
         val error = client.methodError
         val hint = when {
             error != null -> error
@@ -45,19 +55,24 @@ internal fun MethodPanel(client: Client) {
         if (hint != null) Text(hint, fontSize = 13.sp, lineHeight = 18.sp,
             color = if (error != null) MaterialTheme.colorScheme.error else CalmMuted)
     }
-    if (history && current != null) TeachingHistory(client, mode, current) { history = false }
+    if (history && current != null) TeachingHistory(client, mode, current,openFile) { history = false }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TeachingHistory(client: Client, mode: LearningMode, current: TeachingSession, close: () -> Unit) {
+private fun TeachingHistory(client: Client, mode: LearningMode, current: TeachingSession,openFile:(JSONObject)->Unit, close: () -> Unit) {
     var sessions by remember { mutableStateOf(emptyList<TeachingSession>()) }
+    val scope=rememberCoroutineScope()
+    val conversation=client.conversationId
+    var anchors by remember(conversation,mode){mutableStateOf(emptyMap<String,JSONObject>())}
     var status by remember { mutableStateOf("正在查找这段对话中的讨论…") }
     LaunchedEffect(client.conversationId, mode) {
         try {
             val data = client.apiCall("workspace/methods", extraQuery = mapOf(
                 "conversation_id" to client.conversationId, "method" to current.kind)) as JSONObject
-            sessions = data.getJSONArray("items").objects().map { saved ->
+            val savedItems=data.getJSONArray("items").objects()
+            anchors=savedItems.associateBy{it.getString("id")}
+            sessions = savedItems.map { saved ->
                 TeachingSession(current.kind, saved.getString("id"), saved.getJSONObject("state").getInt("step"),
                     saved.optString("first"), saved.optString("latest"))
             }
@@ -72,13 +87,45 @@ private fun TeachingHistory(client: Client, mode: LearningMode, current: Teachin
                 Text(mode.label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 TextButton(onClick = { client.chooseMode(mode); close() }) { Text("换个话题") }
             }
-            val comparison = sessions.firstOrNull { it.id == current.id && it.step > current.step } ?: current
+            val comparison = sessions.firstOrNull { it.id == current.id && it.step >= current.step } ?: current
             if (comparison.first.isNotBlank()) {
                 Text("我的第一轮", color = CalmBlue)
+                val sources=client.messages.filter{it.role=="user"&&it.data.optJSONObject("context")
+                    ?.optJSONObject("method_state")?.optString("session_id")==comparison.id}
+                @Composable fun sourceLink(step:Int){
+                    val msg=sources.firstOrNull{it.data.optJSONObject("context")
+                        ?.optJSONObject("method_state")?.optInt("step")==step}
+                    val context=msg?.data?.optJSONObject("context")
+                    val anchorsForSession=anchors[comparison.id]
+                    val key=if(step==1)"first_reference" else "latest_reference"
+                    val anchor=if(msg!=null){
+                        if(context!=null&&!context.optBoolean("workspace_unavailable")&&
+                            (context.optJSONObject("source")!=null||context.optionalText("note_id")!=null))msg.id else null
+                    }else if(step==1||anchorsForSession?.optJSONObject("state")?.optInt("step")==step)
+                        anchorsForSession?.optionalText(key) else null
+                    if(anchor==null)Text("缺少可核对的依据",color=CalmMuted)
+                    else TextButton(onClick={scope.launch{
+                        try{
+                            val page=client.apiCall("agent/conversations/$conversation/messages/$anchor/context") as JSONObject
+                            val ctx=page.getJSONArray("messages").objects().first{it.getString("id")==anchor && it.getString("role")=="user"}
+                                .getJSONObject("data").getJSONObject("context")
+                            val state=ctx.getJSONObject("method_state")
+                            check(!ctx.optBoolean("workspace_unavailable") && state.getString("session_id")==comparison.id && state.getInt("step")==step)
+                            val ref=ctx.optJSONObject("source")?:JSONObject()
+                            ctx.optionalText("note_id")?.let{ref.put("note_id",it)}
+                            ctx.optJSONObject("workspace")?.let{ref.put("workspace",it)}
+                            check(ref.has("asset_id") || ref.has("recording_id") || ref.has("note_id"))
+                            close();openFile(ref)
+                        }catch(e:CancellationException){throw e}
+                        catch(_:Exception){status="本轮依据暂时无法打开，请核对原件。"}
+                    }}){Text("回看本轮依据")}
+                }
                 Text(comparison.first)
+                sourceLink(1)
                 if (comparison.step > 1) {
                     Text("我的第 " + comparison.step + " 轮", color = CalmBlue)
                     Text(comparison.latest)
+                    sourceLink(comparison.step)
                 }
                 HorizontalDivider()
             }
@@ -122,6 +169,7 @@ internal fun BackgroundResearch(client: Client, run: JSONObject) {
             finally { busy = false }
         }
     }
+    ResearchProgress(run.optJSONObject("research_progress"))
     val status = when (state) {
         "queued" -> "排队中"
         "waiting_input" -> "等待补充"

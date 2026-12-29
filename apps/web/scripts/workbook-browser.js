@@ -8,6 +8,15 @@
     location.replace('/workbook');
     return;
   }
+  let lastPosition='';
+  function publishPosition(){
+    if(!book || !book.pages?.[book.at] || !window.AlanHub?.is('write'))return;
+    const position={type:'book-position',id:book.id,title:book.name,pageId:book.pages[book.at].id,number:book.at+1};
+    const key=JSON.stringify(position);
+    if(lastPosition!==key){lastPosition=key;parent.postMessage(position,location.origin)}
+  }
+  addEventListener('alan-workbook-view',()=>{lastPosition='';queueMicrotask(publishPosition)});
+  addEventListener('alan-book-position',publishPosition);
   addEventListener('alan-workbook-view',event=>parent.postMessage({type:'workbook-view',view:event.detail.view},location.origin));
   addEventListener('message',event=>{
     if(event.origin!==location.origin||event.source!==parent||!book)return;
@@ -50,10 +59,11 @@
     pdf={id,doc};
     return doc;
   }
-  async function pick(){
+  async function pick(camera=false){
     const file=await new Promise(resolve=>{
       const picker=document.createElement('input');
       picker.type='file';picker.accept='.pdf,.ppt,.pptx,.jpg,.jpeg,.png,.webp';
+      if(camera){picker.accept='image/*';picker.setAttribute('capture','environment')}
       picker.onchange=()=>resolve(picker.files[0]);
       picker.oncancel=()=>resolve(null);
       picker.click();
@@ -113,11 +123,13 @@
     return {name};
   }
   const headers={'Content-Type':'application/json','X-Learning-Client':'1','X-Alan-Account-Scope':scope};
+  const jobs=new Map();
   async function handle(method,params){
+    if(method==='cancelAsk'){jobs.get(params.job)?.abort();return {}}
     if(method==='config'||method==='settings')return {enabled:true,embedded:true};
     if(['listBooks','readBook','saveBook'].includes(method)){
       const path='/api/workbook/books'+(method==='listBooks'?'':'/'+encodeURIComponent(params.id));
-      const response=await fetch(path,{method:method==='saveBook'?'PUT':'GET',
+      const response=await fetch(path,{method:method==='saveBook'?(params.edits?'PATCH':'PUT'):'GET',
         headers,
         body:method==='saveBook'?JSON.stringify(params):undefined});
       if(response.status===409)throw Error('revision_conflict');
@@ -125,7 +137,7 @@
       if(!response.ok||!result)throw Error(typeof result?.detail==='string'?result.detail:'作业同步暂时不可用，已保存的本机笔迹不受影响。');
       return result;
     }
-    if(method==='pick')return pick();
+    if(method==='pick')return pick(params.camera);
     if(method==='page')return pageImage(params);
     if(method==='binary'){
       const url=URL.createObjectURL(await fileFor(params.id));
@@ -134,12 +146,15 @@
     }
     if(method==='exportPdf')return exportPdf(params);
     if(method!=='ask')throw Error('当前浏览器不支持此操作。');
-    const response=await fetch('/api/workbook/ask',{method:'POST',
+    const controller=new AbortController();if(params.job)jobs.set(params.job,controller);
+    try{
+    const response=await fetch('/api/workbook/ask',{method:'POST',signal:controller.signal,
       headers,
       body:JSON.stringify({mode:params.grade?'grade':params.recheck?'recheck':'ask',prompt:params.prompt,images:params.images||[],sources:params.sources||[]})});
     const result=await response.json().catch(()=>({}));
     if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'未收到完整回答，请稍后重试。');
     return result;
+    }finally{if(params.job)jobs.delete(params.job)}
   }
   window.AlanNative={call(raw){
     const {id,method,params}=JSON.parse(raw);

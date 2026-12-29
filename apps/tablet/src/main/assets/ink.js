@@ -36,10 +36,41 @@ function inkStyle(mode){
  return {color,width,mark:false}
 }
 function writingMode(t){return ['pen','pencil','red','highlighter'].includes(t)}
+function pressurePath(ctx,s,start=1){
+ const pts=s.points;
+ ctx.lineCap='round';ctx.strokeStyle=inkColor(s);
+ for(let i=start;i<pts.length;i++){
+  const [x,y,p]=pts[i-1],[u,v,q]=pts[i];
+  ctx.lineWidth=s.width*(.32+.68*(p+q));
+  ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(u,v);ctx.stroke()
+ }
+}
+function stylusPoint(v,p,e){
+ const point=paperPoint(v,p);
+ if(e.pointerType==='pen'&&e.pressure>=0)point.push(Math.round(clamp(e.pressure,0,1)*100)/100);
+ return point
+}
 function stroke(ctx,s){
  const pts=s.points;if(!pts.length)return;
  ctx.beginPath();ctx.lineCap='round';ctx.lineJoin='round';
  ctx.lineWidth=s.width;ctx.fillStyle=ctx.strokeStyle=inkColor(s);
+ if(s.legacy){
+  const [x,y]=pts[0],[u,v]=pts.at(-1);ctx.save();
+  ctx.moveTo(x,y);
+  if(s.tool==='arrow'){
+   const angle=Math.atan2(v-y,u-x);
+   ctx.lineTo(u,v);
+   for(const a of [angle+.48,angle-.48]){
+    ctx.moveTo(u,v);ctx.lineTo(u-W*.017*Math.cos(a),v-W*.017*Math.sin(a))
+   }
+  }else{
+   for(const [a,b] of pts)ctx.lineTo(a,b);
+   if(pts.length===1)ctx.lineTo(x+.1,y+.1)
+  }
+  if(s.tool==='erase')ctx.globalCompositeOperation='destination-out';
+  ctx.stroke();ctx.restore();return
+ }
+ if(pts.length>1&&pts[0].length===3&&s.color.length===7)return pressurePath(ctx,s);
  let [x,y]=pts[0];ctx.moveTo(x,y);
  if(pts.length===1){ctx.arc(x,y,s.width/2,0,Math.PI*2);ctx.fill();return}
  for(let i=1;i<pts.length;i++){
@@ -47,8 +78,27 @@ function stroke(ctx,s){
  }
  ctx.lineTo(x,y);ctx.stroke()
 }
+const backgrounds=new Map();
 function paintPage(ctx,p,mark,ruled){
- background(ctx,ruled?p.paper:'plain');for(const s of p.strokes)if(!s.mark||mark)stroke(ctx,s)
+ background(ctx,ruled?p.paper:'plain');
+ if(p.background&&/^data:image\/(png|jpeg|webp);base64,/.test(p.background)){
+  let image=backgrounds.get(p.id);
+  if(!image){image=new Image();backgrounds.set(p.id,image);image.onload=()=>{if(page()===p)drawInk()};image.src=p.background}
+  if(image.naturalWidth){const scale=Math.min(W/image.naturalWidth,H/image.naturalHeight);ctx.drawImage(image,0,0,image.naturalWidth*scale,image.naturalHeight*scale)}
+ }
+ // Erasers in older PDF annotations cut only that transparent layer.
+ let legacy;
+ for(const s of p.strokes){
+  if(s.mark&&!mark||s.layer==='revision'&&Assignment.hideEdits)continue;
+  if(s.legacy){
+   if(!legacy){legacy=document.createElement('canvas');legacy.width=W*2;legacy.height=H*2;legacy.getContext('2d').scale(2,2)}
+   stroke(legacy.getContext('2d'),s)
+  }else{
+   if(legacy){ctx.drawImage(legacy,0,0,W,H);legacy=null}
+   stroke(ctx,s)
+  }
+ }
+ if(legacy)ctx.drawImage(legacy,0,0,W,H)
 }
 function drawInk(){
  if(!book)return;
@@ -61,6 +111,7 @@ function extendStroke(v,s,from){
  const pts=s.points;if(pts.length<=from)return;
  const ctx=v.over.getContext('2d');
  ctx.setTransform(2,0,0,2,0,0);
+ if(pts[0].length===3&&s.color.length===7)return pressurePath(ctx,s,from);
  // A translucent stroke must be composited only once at its joins.
  if(s.color.length===9){ctx.clearRect(0,0,W,H);stroke(ctx,s);return}
  ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=s.width;ctx.strokeStyle=s.color;
@@ -73,10 +124,10 @@ function extendStroke(v,s,from){
  ctx.stroke()
 }
 function push(before){
- undo.push(before);if(undo.length>70)undo.shift();redo.length=0;syncExplanation();rememberEditedStep();save();updateBar()
+ Assignment.record(before);undo.push(before);if(undo.length>70)undo.shift();redo.length=0;syncExplanation();rememberEditedStep();save();updateBar()
 }
 function moveHistory(a,b){
- if(!a.length)return;b.push(page().strokes);page().strokes=a.pop();drawInk();rememberEditedStep();save();updateBar()
+ if(!a.length)return;const before=page().strokes;b.push(before);page().strokes=a.pop();Assignment.record(before);drawInk();rememberEditedStep();save();updateBar()
 }
 on('#undo',()=>moveHistory(undo,redo));on('#redo',()=>moveHistory(redo,undo));
 function setTool(t){
@@ -137,7 +188,7 @@ function paperPoint(v,p){
 function eraseAt(pt){
  let gone=false;
  const list=page().strokes.filter(s=>{
-  if(!showMark&&s.mark)return true;
+  if(!showMark&&s.mark||s.layer==='revision'&&Assignment.hideEdits)return true;
   const rr=(Math.max(10,10*W/right.w)+s.width/2)**2;
   for(let i=0;i<s.points.length;i++){
    const [a,b]=s.points[i],[x,y]=s.points[i+1]||s.points[i],dx=x-a,dy=y-b;
@@ -155,7 +206,7 @@ function markSelection(v,path,mode){
  if(mode==='box')x.rect(a,b,u-a,z-b);else{for(const p of path)x.lineTo(...point(p));x.closePath()}
  x.stroke();x.fill();x.restore()
 }
-function snapshot(v,path=null,grading=false){
+function snapshot(v,path=null,grading=false,previewMode=''){
  const c=v.canvas;
  let x0=0,x1=1,y0=0,y1=1;
  if(path){
@@ -166,9 +217,14 @@ function snapshot(v,path=null,grading=false){
  }
  if(grading&&v===right)return gradingPicture([x0*W,y0*H,x1*W,y1*H],!path);
  const cx=(x1-x0)*c.width,cy=(y1-y0)*c.height;
- const tmp=document.createElement('canvas'),factor=Math.min(1,1550/Math.max(cx,cy));
- tmp.width=Math.round(cx*factor);tmp.height=Math.round(cy*factor);
+ const tmp=document.createElement('canvas'),factor=Math.min(1,(previewMode?850:1550)/Math.max(cx,cy));
+ tmp.width=Math.max(1,Math.round(cx*factor));tmp.height=Math.max(1,Math.round(cy*factor));
  const g=tmp.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,tmp.width,tmp.height);
+ if(previewMode==='select'&&path?.length>2){
+  g.beginPath();
+  for(const [x,y] of path)g.lineTo((x-x0)*tmp.width/(x1-x0),(y-y0)*tmp.height/(y1-y0));
+  g.closePath();g.clip()
+ }
  g.drawImage(c,x0*c.width,y0*c.height,cx,cy,0,0,tmp.width,tmp.height);
  return {url:tmp.toDataURL('image/jpeg',.93),side:v===left?'题目':'作答',number:v===left?srcNo():book.at+1,full:!path}
 }
@@ -187,6 +243,7 @@ function attach(v){
  v.box.onpointerdown=e=>{
   if(!book||(v===left&&busy)||(e.button!==0&&e.button!==5))return;
   if(penId!==null&&e.pointerId!==penId)return;
+  if(e.pointerType==='touch'&&Math.max(e.width,e.height)>=55)return;
   e.preventDefault();v.box.setPointerCapture(e.pointerId);
   if(e.pointerType==='pen'){penId=e.pointerId;rollback();pointers.clear()}
   const p=geom(v,e);pointers.set(e.pointerId,p);
@@ -201,7 +258,8 @@ function attach(v){
    if(writingMode(mode)&&activeExplanation(gesture.hit))gesture.hit=null;
   }
   if(writingMode(mode)){
-   gesture.s={id:uid(),points:[paperPoint(v,p)],...inkStyle(mode)};
+   gesture.s={id:uid(),points:[stylusPoint(v,p,e)],...inkStyle(mode),requirement:book.assignment?.version||'',
+    layer:['red','highlighter'].includes(mode)?'annotation':page().help?.length?'revision':'original'};
    const ctx=v.over.getContext('2d');ctx.setTransform(2,0,0,2,0,0);stroke(ctx,gesture.s)
   }
   if(mode==='erase')eraseAt(paperPoint(v,p))
@@ -225,7 +283,7 @@ function attach(v){
    const pts=g.s.points,from=pts.length;
    const samples=e.getCoalescedEvents?.()||[];
    for(const ev of samples.length?samples:[e]){
-    const q=paperPoint(v,geom(v,ev)),prev=pts[pts.length-1];
+    const q=stylusPoint(v,geom(v,ev),ev),prev=pts[pts.length-1];
     if(Math.hypot(q[0]-prev[0],q[1]-prev[1])>.45)pts.push(q)
    }
    extendStroke(v,g.s,from)
@@ -246,6 +304,7 @@ function attach(v){
    return
   }
   const g=gesture;gesture=null;clearTop(v);
+  if(v===right)Assignment.remember();
   if(!g)return;
   if(g.hit){showCorrection(g.hit);return}
   if(g.s){
@@ -255,7 +314,7 @@ function attach(v){
     const grading=selectMode==='grade'||(selectMode==='append'&&session?.grade);
     const img=snapshot(v,g.path,grading);
     if(!img)return notify(grading?'请完整圈住题目或已有作答笔迹':'请把需要提问的内容完整圈住');
-    selectionReady(img)
+    selectionReady(img);if(v===right&&embedded)Assignment.select(g.path,g.mode)
   }
  }
  v.box.onpointerup=e=>finish(e);v.box.onpointercancel=e=>finish(e,true);

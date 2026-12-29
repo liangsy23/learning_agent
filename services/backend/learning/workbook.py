@@ -1,5 +1,6 @@
 """Authenticated calls from the local notebook. The client selects crops, never a provider or URL."""
 import base64
+import re
 import hashlib
 import json
 import io
@@ -16,7 +17,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .auth import Db, Principal
 from .db import Base
-from .classroom_schema import lessons
+from .classroom_schema import lessons, recordings
+from .db import Asset
 from .workbook_sync import Identifier
 from .equation_check import linear_steps
 from .visual_study import measure, provider
@@ -46,11 +48,30 @@ def history(book_id: Identifier, user: Principal, db: Db):
     rows = db.execute(sa.select(c.id, c.created, c.text, c.sources, c.model)
                       .where(c.owner == user.id, c.book == book_id)
                       .order_by(c.created.desc())).mappings()
-    return [dict(row) for row in rows]
+    result = []
+    revisions = {}
+    for row in rows:
+        refs = []
+        for source in row.sources:
+            ref = Reference.model_validate(source)
+            key = ref.model_dump_json()
+            if key not in revisions:
+                try:
+                    revisions[key] = evidence_for(db, user.id, [ref])[0]["revision"]
+                except HTTPException as error:
+                    revisions[key] = "unavailable" if error.status_code in (404, 403) else "unknown"
+            status = revisions[key]
+            if status != source.get("revision"):
+                label = {"unavailable": "原件已不可用", "unknown": "暂时无法核实"}.get(status, "原件已变更")
+                source = {**source, "status": label}
+            refs.append(source)
+        result.append({**row, "sources": refs})
+    return result
 
 
 class Reference(Source):
     name: str | None = None
+    selection: dict | None = None
     start_ms: int | None = Field(default=None, ge=0)
     model_config = ConfigDict(extra="ignore")
 
@@ -154,8 +175,16 @@ def evidence_for(db, owner, sources):
             raise HTTPException(422, "作业依据缺少原件，请重新选择")
         original = resolve(db, owner, source)
         if source.recording_id and source.start_ms is not None and original["start_ms"] != source.start_ms:
-            raise HTTPException(409, "课堂转写位置已变化，请重新核对这段原声")
+            segments = db.scalar(sa.select(recordings.c.segments).where(recordings.c.id == str(source.recording_id)))
+            segment = (segments or [])[source.segment]
+            if not original["start_ms"] <= source.start_ms < segment.get("end_ms", 0):
+                raise HTTPException(409, "课堂转写位置已变化，请重新核对这段原声")
+            original = {**original, "start_ms": source.start_ms}
         row = {k:original[k] for k in ("name","page","excerpt","start_ms","quote","truncated","course","ocr") if k in original}
+        if source.selection:
+            # Selection coordinates remain associated with the original page.
+            row["selected_text"] = str(source.selection.get("text", ""))[:3000]
+            row["selected_rects"] = source.selection.get("rects", [])[:64]
         if source.recording_id:
             start = db.scalar(sa.select(lessons.c.starts).where(
                 lessons.c.owner == owner, lessons.c.id == original["lesson_id"]))
@@ -166,6 +195,63 @@ def evidence_for(db, owner, sources):
     return rows
 
 
+def _group_number(raw):
+    if raw.isdecimal():
+        return raw.lstrip("0") or "0"
+    digits = "零一二三四五六七八九"
+    if raw in digits:
+        return str(digits.index(raw))
+    if raw.count("十") == 1:
+        tens, ones = raw.split("十")
+        if (not tens or tens in digits[1:] and len(tens) == 1) and (not ones or ones in digits[1:] and len(ones) == 1):
+            return str(10 * (digits.index(tens) if tens else 1) + (digits.index(ones) if ones else 0))
+    return raw
+
+
+def _groups(text):
+    return {_group_number(number) for number in re.findall(r"第?\s*([零一二三四五六七八九十0-9]+)\s*组", text)}
+
+
+def find_group_record(db, owner, sources):
+    """Only append a unique, unselected record for one unambiguous meeting and group."""
+    chosen = {str(s.asset_id) for s in sources if s.asset_id}
+    references = set()
+    for source in sources:
+        if not source.recording_id:
+            continue
+        item = resolve(db, owner, source)
+        quote = item.get("quote", "")
+        if not re.search("本组|小组|实验记录|实测|组数据", quote):
+            continue
+        groups = _groups(quote)
+        if len(groups) > 1 or not item.get("course_id") or not item.get("lesson_id"):
+            return None
+        references.add((item["course_id"], item["lesson_id"], next(iter(groups), None)))
+    if len(references) != 1:
+        return None
+    course, lesson, group = references.pop()
+    rows = db.scalars(sa.select(Asset).where(
+        Asset.owner == owner, Asset.course_id == course, Asset.lesson_id == lesson,
+        Asset.internal_snapshot.is_(False)))
+    record = None
+    for file in rows:
+        name = file.name
+        if not re.search("实验|记录|实测|数据", name) or re.search("往届|上届|举例|示例|模板", name):
+            continue
+        if not name.lower().endswith((".md", ".txt", ".pdf", ".pptx")):
+            continue
+        groups = _groups(name)
+        if group is None:
+            if "本组" not in name or groups:
+                continue
+        elif groups != {group}:
+            continue
+        if str(file.id) in chosen or record is not None:
+            return None
+        record = Reference(asset_id=file.id, course_id=file.course_id, name=file.name)
+    return record
+
+
 @router.post("/ask")
 def answer(body: Question, user: Principal, db: Db):
     if body.book_id and (body.mode != "ask" or not body.sources):
@@ -173,7 +259,10 @@ def answer(body: Question, user: Principal, db: Db):
     owner = user.id
     if (body.mode == "grade" and not body.images) or (body.mode == "recheck" and len(body.images) != 1):
         raise HTTPException(422, "请确认批改或复查所需的选区。")
-    evidence = evidence_for(db, user.id, body.sources)
+    sources = list(body.sources)
+    if body.book_id and (record := find_group_record(db, owner, sources)):
+        sources.append(record)
+    evidence = evidence_for(db, user.id, sources)
     db.commit()
     route = terra.target(owner)
     url, model, key = route or provider()
@@ -204,6 +293,7 @@ def answer(body: Question, user: Principal, db: Db):
     if body.mode != "ask":
         payload["response_format"] = strict_schema(body.mode) if route else {"type": "json_object"}
     started = time.monotonic()
+    usage, success = None, False
     try:
         response = httpx.post(url, json=payload, headers={"Authorization": "Bearer " + key},
                               timeout=httpx.Timeout(145, connect=8), follow_redirects=False, trust_env=route is None)
@@ -212,7 +302,6 @@ def answer(body: Question, user: Principal, db: Db):
         response.raise_for_status()
         packet = response.json()
         usage = packet.get("usage") or {}
-        measure(model, "workbook-" + body.mode, usage, time.monotonic() - started)
         choice = packet["choices"][0]
         text = choice["message"]["content"].strip()
         limited = choice.get("finish_reason") == "length"
@@ -226,9 +315,10 @@ def answer(body: Question, user: Principal, db: Db):
             if check.status != "uncertain" and not check.observed.strip():
                 raise ValueError
             text = check.model_dump_json()
+        success = not limited
         if body.book_id and not limited:
             refs = []
-            for source, item in zip(body.sources, evidence):
+            for source, item in zip(sources, evidence):
                 ref = source.model_dump(mode="json", exclude_none=True)
                 ref.update({k: item[k] for k in ("revision", "name", "start_ms", "lesson_start_utc") if k in item})
                 refs.append(ref)
@@ -236,8 +326,11 @@ def answer(body: Question, user: Principal, db: Db):
                        created=datetime.now(timezone.utc), text=text, sources=refs, model=model))
             db.commit()
         return {"text": text, "limited": limited, "model": model,
+                "requirements": refs if body.book_id and not limited else None,
                 "sources": [{"source": item["source"], "revision": item["revision"]} for item in evidence],
                 "input": usage.get("prompt_tokens"),
                 "output": usage.get("completion_tokens")}
     except (httpx.HTTPError, TypeError, KeyError, ValueError, IndexError, AttributeError, RecursionError):
         raise HTTPException(502, "未能取得完整回答，请核对选区后重试。") from None
+    finally:
+        measure(model, "workbook-" + body.mode, usage, time.monotonic() - started, success)

@@ -122,6 +122,20 @@ internal data class PdfRegion(val page: Int, val x: Float, val y: Float, val w: 
     }
 }
 
+internal data class PdfViewport(val index:Int, val scroll:Int, val scale:Float, val offset:Offset) {
+    fun json()=JSONObject().put("index",index).put("scroll",scroll).put("scale",scale.toDouble())
+        .put("x",offset.x.toDouble()).put("y",offset.y.toDouble())
+
+    companion object {
+        fun restore(saved:JSONObject?,target:Int,pages:Int)=PdfViewport(
+            (saved?.optInt("index",target) ?: target).coerceIn(0,pages-1),
+            (saved?.optInt("scroll",0) ?: 0).coerceAtLeast(0),
+            (saved?.optDouble("scale",1.0)?.toFloat() ?: 1f).coerceIn(1f,3.5f),
+            Offset(saved?.optDouble("x",0.0)?.toFloat() ?: 0f,saved?.optDouble("y",0.0)?.toFloat() ?: 0f)
+        )
+    }
+}
+
 @Composable
 internal fun ContinuousPdfView(
     client: Client,
@@ -135,6 +149,9 @@ internal fun ContinuousPdfView(
     region: PdfRegion? = null,
     onSelect: (PdfRegion) -> Unit = {},
     onRevision: (String?) -> Unit = {},
+    highlights: List<JSONObject> = emptyList(),
+    resumeViewport: JSONObject? = null,
+    onViewport: (JSONObject) -> Unit = {},
 ) {
     var session by remember(assetId) { mutableStateOf<PdfSession?>(null) }
     var loading by remember(assetId) { mutableStateOf(true) }
@@ -228,9 +245,17 @@ internal fun ContinuousPdfView(
     val currentVisiblePage = anchor ?: centeredPage
     LaunchedEffect(active, jumpRequest) {
         val targetIdx = ((jumpRequest?.first ?: initialPage) - 1).coerceIn(0, active.pageCount - 1)
-        scale = 1f
-        offset = Offset.Zero
-        listState.scrollToItem(targetIdx)
+        val saved = resumeViewport?.takeIf { jumpRequest == null }
+        val view = PdfViewport.restore(saved,targetIdx,active.pageCount)
+        scale = view.scale
+        offset = view.offset
+        listState.scrollToItem(view.index,view.scroll)
+    }
+    LaunchedEffect(active, listState) {
+        snapshotFlow { listOf(listState.firstVisibleItemIndex,listState.firstVisibleItemScrollOffset,scale,offset.x,offset.y) }
+            .collect {
+                onViewport(PdfViewport(listState.firstVisibleItemIndex,listState.firstVisibleItemScrollOffset,scale,offset).json())
+            }
     }
 
     BoxWithConstraints(
@@ -344,7 +369,18 @@ internal fun ContinuousPdfView(
                                 preview = PdfRegion(index+1,x1,y1,x2-x1,y2-y1)
                             }
                         }
+                        val paint = remember(index,highlights) { highlights.filter { it.optInt("page") == index + 1 } }
                         Canvas(Modifier.fillMaxSize().then(input)) {
+                            paint.forEach { mark ->
+                                val rects = mark.optJSONArray("rects") ?: return@forEach
+                                repeat(rects.length()) { i ->
+                                    val rect = rects.getJSONArray(i)
+                                    val x = rect.getDouble(0).toFloat()
+                                    val y = rect.getDouble(1).toFloat()
+                                    drawRect(Color(0x66FFD338), Offset(size.width*x, size.height*y),
+                                        Size(size.width*(rect.getDouble(2).toFloat()-x),size.height*(rect.getDouble(3).toFloat()-y)))
+                                }
+                            }
                             if (overlay != null) {
                                 val origin = Offset(size.width * overlay.x, size.height * overlay.y)
                                 val extent = Size(size.width * overlay.w, size.height * overlay.h)

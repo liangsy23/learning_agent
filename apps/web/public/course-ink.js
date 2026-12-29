@@ -326,7 +326,7 @@ export function ink(asset,user,bus,viewer) {
     draw(page);
   }
   bus.on('pagerendered',e=>{if(!e.error)mount(e.pageNumber)});
-  bus.on('pagechanging',e=>{active=e.pageNumber;reset();tip.textContent='第 '+active+' 页'});
+  bus.on('coursepagechanged',e=>{active=e.pageNumber;reset();tip.textContent='第 '+active+' 页'});
   function capture(area,wholePage){
     if(!area||drag)return;
     const {page,tool,points}=area,base=viewer.getPageView(page-1)?.canvas;

@@ -107,7 +107,7 @@ private enum class SpeechStage { READING, READY, LISTENING, TRANSCRIBING, REVIEW
 
 @Composable
 internal fun SpeechPractice(client: Client, close: () -> Unit, prompt: String? = null,
-                            submitLabel: String = "给我反馈", canSubmit: Boolean = true,
+                            submitLabel: String = "给我反馈", canSubmit: Boolean = true, dictation: Boolean = false,
                             send: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -162,7 +162,7 @@ internal fun SpeechPractice(client: Client, close: () -> Unit, prompt: String? =
         stage = SpeechStage.READY
         if(read) begin() else error = "当前设备没能朗读这道题，你仍可以直接口述。"
     }
-    AlertDialog(onDismissRequest = close, title = { Text(if(prompt==null) "英语口述" else "听题作答") },
+    EdgePanel(onDismissRequest = close, title = { Text(if(dictation) "语音输入" else if(prompt==null) "英语口述" else "听题作答") },
         text = { Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (stage) {
                 SpeechStage.READING -> Text("正在朗读题目，读完后开始听你的答案。")
@@ -173,6 +173,7 @@ internal fun SpeechPractice(client: Client, close: () -> Unit, prompt: String? =
                     label = { Text("核对刚才说的话") }, minLines = 3)
                 SpeechStage.RETRY -> Unit
             }
+            if (dictation && client.chatDraft.length + words.trim().length + (if (client.chatDraft.isEmpty()) 0 else 1) > 16000) Text("超过消息上限，请缩短后继续。")
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
             if (stage in listOf(SpeechStage.REVIEW, SpeechStage.RETRY))
                 TextButton(enabled = classroom.phase == CapturePhase.IDLE, onClick = ::begin) { Text("重新口述") }
@@ -185,6 +186,7 @@ internal fun SpeechPractice(client: Client, close: () -> Unit, prompt: String? =
                     catch (e: Exception) { error = e.message ?: "录音没有保存"; stage = SpeechStage.READY }
                 }) { Text("我说完了") }
                 SpeechStage.REVIEW -> TextButton(enabled = words.trim().length in 1..16000 && canSubmit &&
+                    (!dictation || client.chatDraft.length + words.trim().length + (if (client.chatDraft.isEmpty()) 0 else 1) <= 16000) &&
                     (prompt!=null || !client.chatRunning && !client.chatBusy && client.chatLoaded && !client.chatNeedsRefresh),
                     onClick = { send(words.trim()); close() }) { Text(submitLabel) }
                 SpeechStage.RETRY -> TextButton(onClick = { audio?.let(::transcribe) }) { Text("重试转写") }

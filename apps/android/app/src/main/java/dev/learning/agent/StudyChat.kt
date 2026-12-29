@@ -578,7 +578,7 @@ internal fun LearningPreferences(client: Client, close: () -> Unit, openStudy: (
     }
     fun load()=work {data=client.apiCall("assistant/memory") as JSONObject}
     LaunchedEffect(Unit){load()}
-    AlertDialog(onDismissRequest=::closeOrConfirm,title={Text("关于你")},text={
+    EdgePanel(onDismissRequest=::closeOrConfirm,title={Text("关于你")},text={
         Column(Modifier.fillMaxWidth().heightIn(max=480.dp).verticalScroll(rememberScrollState()),
             verticalArrangement=Arrangement.spacedBy(8.dp)){
             if(error.isNotEmpty())Text(error,color=MaterialTheme.colorScheme.error)
@@ -623,6 +623,6 @@ internal fun LearningPreferences(client: Client, close: () -> Unit, openStudy: (
             }
         }
     },confirmButton={TextButton(enabled=!busy,onClick=::closeOrConfirm){Text("关闭")}})
-    if(discard)AlertDialog(onDismissRequest={discard=false},title={Text("放弃未保存的修改？")},
+    if(discard)EdgePanel(onDismissRequest={discard=false},title={Text("放弃未保存的修改？")},
         confirmButton={TextButton(onClick=close){Text("放弃")}},dismissButton={TextButton(onClick={discard=false}){Text("继续编辑")}})
 }

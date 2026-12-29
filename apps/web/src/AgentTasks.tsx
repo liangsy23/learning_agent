@@ -4,7 +4,7 @@ type Job={id:string;title:string;text:string;enabled:boolean;conversation_id?:st
 const repeatNames:Record<number,string>={1:'每天',7:'每周',14:'每两周'};
 const repeatLabel=(days:number)=>repeatNames[days]||('每隔 '+days+' 天');
 const post=(data:unknown)=>({method:'POST',body:JSON.stringify(data)});
-export function AgentTasks({onOpen,revision,children}:{onOpen:(conversation:string)=>void;revision:number;children?:ReactNode}){
+export function AgentTasks({onOpen,revision,children,hasGoals}:{hasGoals?:boolean;onOpen:(conversation:string)=>void;revision:number;children?:ReactNode}){
   const [jobs,setJobs]=useState<Job[]>([]),[selected,setSelected]=useState<Job|null>(null),[form,setForm]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const [title,setTitle]=useState(''),[text,setText]=useState(''),[at,setAt]=useState('');
   const [repeat,setRepeat]=useState(0);
@@ -48,6 +48,7 @@ export function AgentTasks({onOpen,revision,children}:{onOpen:(conversation:stri
     setForm(true);
   }
   return <section className="agent-tasks">
+    {(jobs.length>0||hasGoals)&&<h2 className="calm-page-title">已安排</h2>}
     {error&&<p role="alert">{error}</p>}{jobs.map(job=><button type="button" className="calm-task" key={job.id} onClick={()=>setSelected(job)}><strong>{job.title}</strong><small>阿蓝执行 · {status(job)}</small></button>)}
     {children}
     {(selected||form)&&<div className="calm-overlay" onClick={()=>{if(!busy){setSelected(null);setForm(false);}}}><section className="calm-sheet" role="dialog" aria-modal="true" aria-label={form?'安排任务':selected!.title} onClick={e=>e.stopPropagation()}><h2>{form?'安排任务':selected!.title}</h2>

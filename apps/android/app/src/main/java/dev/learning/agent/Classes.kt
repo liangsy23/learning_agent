@@ -253,6 +253,9 @@ internal class Classes(val context: Context) {
             .apply { mkdirs() }
 }
 
+internal fun canAutoRecord(optIn:Boolean,phase:CapturePhase,permission:Boolean,foregroundAllowed:Boolean) =
+    optIn && phase == CapturePhase.IDLE && permission && foregroundAllowed
+
 class LessonAlarm : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val c = Classes(context)
@@ -267,9 +270,9 @@ class LessonAlarm : BroadcastReceiver() {
         c.rearmCached(delivered = id)
         val item = c.lesson(id) ?: return
         if (item.getLong("starts") * 1000 > System.currentTimeMillis()) return
-        if (c.automaticRecording && Recorder.captureState.value.phase == CapturePhase.IDLE &&
-            context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED &&
-            (Build.VERSION.SDK_INT < 30 || MainActivity.visible)) {
+        if (canAutoRecord(c.automaticRecording, Recorder.captureState.value.phase,
+            context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED,
+            Build.VERSION.SDK_INT < 30 || MainActivity.visible)) {
             try {
                 context.startForegroundService(Recorder.automaticIntent(context, id))
                 return

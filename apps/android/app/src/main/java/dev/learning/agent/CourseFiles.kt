@@ -219,7 +219,7 @@ internal fun CourseFiles(
             })
     }
     client.files.find { it.id == deletingFile }?.let { file ->
-        AlertDialog(
+        EdgePanel(
             onDismissRequest = { deletingFile = null },
             title = { Text("删除这份资料？") },
             text = { Text(file.name) },
@@ -274,7 +274,7 @@ private fun AssignmentDialog(
     var showLessons by remember { mutableStateOf(false) }
     val matching = if (course == null) emptyList() else lessons.filter { it.optString("course_id") == course }
         .sortedByDescending { it.optLong("starts") }
-    AlertDialog(
+    EdgePanel(
         onDismissRequest = close,
         title = { Text(title) },
         text = {

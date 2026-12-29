@@ -6,7 +6,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 
@@ -64,6 +64,10 @@ class Notebook(BaseModel):
     sources: list[dict] = Field(default_factory=list)
     done: bool = False
     doneAt: int = 0
+    courseId: str = Field(default="", max_length=120)
+    assignment: dict = Field(default_factory=dict)
+    derivedFrom: str = Field(default="", max_length=120)
+    legacyId: str = Field(default="", max_length=256)
 
 
 class Save(BaseModel):
@@ -80,7 +84,9 @@ def conflict():
 
 @router.get("")
 def list_books(user: Principal, db: Db):
-    rows = db.execute(sa.select(books.c.id, books.c.revision, books.c.name, books.c.updated)
+    rows = db.execute(sa.select(books.c.id, books.c.revision, books.c.name, books.c.updated,
+                               books.c.content["courseId"].as_string().label("courseId"),
+                               books.c.content["assignment"]["number"].as_string().label("number"))
                       .where(books.c.owner == user.id).order_by(books.c.updated.desc())).mappings()
     return [dict(row) for row in rows]
 
@@ -96,18 +102,24 @@ def read_book(book_id: Identifier, user: Principal, db: Db):
 
 @router.put("/{book_id}")
 def save_book(book_id: Identifier, body: Save, user: Principal, db: Db):
+    return persist(book_id, body, user, db)
+
+
+def persist(book_id, body, user, db, fingerprint=None):
     book = body.book
     if body.id != book_id or book.id != book_id or book.at >= len(book.pages):
         raise HTTPException(422, "作业或页码不匹配")
     if len({p.id for p in book.pages}) != len(book.pages):
         raise HTTPException(422, "重复的页面")
+    if any(len(p.strokes) != len({s.id for s in p.strokes}) for p in book.pages):
+        raise HTTPException(422, "重复的笔画编号")
     if any(len(xy) < 2 for p in book.pages for stroke in p.strokes for xy in stroke.points):
         raise HTTPException(422, "笔迹坐标不完整")
     data = book.model_dump(mode="json", exclude_none=True)
     raw = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     if len(raw) > 8 * 1024 * 1024:
         raise HTTPException(413, "作业超过同步上限，已保留在本机")
-    digest = hashlib.sha256(str(body.revision).encode() + b":" + raw).hexdigest()
+    digest = fingerprint or hashlib.sha256(str(body.revision).encode() + b":" + raw).hexdigest()
     owner = user.id
     op = str(body.operation_id)
     receipts = sa.select(writes.c.fingerprint, writes.c.revision).where(
@@ -142,3 +154,74 @@ def save_book(book_id: Identifier, body: Save, user: Principal, db: Db):
             return prior
         raise conflict() from None
     return {"revision": revision}
+
+
+class PageEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Identifier
+    fields: dict = Field(default_factory=dict)
+    events: dict[Identifier, dict] = Field(default_factory=dict)
+    remove: list[Identifier] = Field(default_factory=list)
+    put: list[Stroke] = Field(default_factory=list)
+    order: list[Identifier] | None = None
+
+
+class Increment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: Identifier
+    revision: int = Field(ge=1, strict=True)
+    operation_id: UUID
+    fields: dict = Field(default_factory=dict)
+    order: list[Identifier] | None = None
+    edits: list[PageEdit]
+
+
+def apply_changes(data: dict, change: Increment) -> Notebook:
+    """The revision is checked before applying any operations. Revalidate the result as a full book."""
+    if set(change.fields) & {"id", "pages"}:
+        raise HTTPException(422, "作业标识或页面更新无效")
+    pages = {p["id"]: p for p in data["pages"]}
+    for edit in change.edits:
+        if set(edit.fields) & {"id", "strokes"}:
+            raise HTTPException(422, "页面标识或笔迹更新无效")
+        page = pages.get(edit.id, {"id": edit.id, "strokes": []})
+        strokes = {s["id"]: s for s in page["strokes"]}
+        for sid in edit.remove:
+            if sid not in strokes:
+                raise conflict()
+            del strokes[sid]
+        strokes.update({s.id: s.model_dump(mode="json") for s in edit.put})
+        keys = list(strokes) if edit.order is None else edit.order
+        if len(keys) != len(strokes) or set(keys) != set(strokes):
+            raise HTTPException(422, "笔画顺序不完整")
+        pages[edit.id] = {**page, **edit.fields, "strokes": [strokes[k] for k in keys]}
+        if edit.events:
+            pages[edit.id]["events"] = {**page.get("events", {}), **edit.events}
+    order = list(pages) if change.order is None else change.order
+    if not all(k in pages for k in order):
+        raise HTTPException(422, "作业页不存在")
+    try:
+        return Notebook.model_validate({**data, **change.fields, "pages": [pages[k] for k in order]})
+    except ValidationError:
+        raise HTTPException(422, "作业更新不完整") from None
+
+
+@router.patch("/{book_id}")
+def patch_book(book_id: Identifier, body: Increment, user: Principal, db: Db):
+    if book_id != body.id:
+        raise HTTPException(422, "作业不匹配")
+    digest = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+    row = db.execute(sa.select(books.c.content, books.c.revision).where(
+        books.c.id == book_id, books.c.owner == user.id).with_for_update()).first()
+    if not row:
+        raise HTTPException(404, "找不到这本作业")
+    if row.revision != body.revision:
+        receipt = db.execute(sa.select(writes.c.fingerprint, writes.c.revision).where(
+            writes.c.owner == user.id, writes.c.book == book_id,
+            writes.c.operation_id == str(body.operation_id))).first()
+        if receipt and receipt.fingerprint == digest:
+            return {"revision": receipt.revision}
+        raise conflict()
+    book = apply_changes(row.content, body)
+    return persist(book_id, Save(id=book_id, book=book, revision=body.revision,
+                                 operation_id=body.operation_id), user, db, digest)

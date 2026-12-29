@@ -307,7 +307,7 @@ internal fun AdviceSettings(
     var limit by remember { mutableStateOf(settings.getInt("daily_limit").toString()) }
     var saving by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
+    EdgePanel(
         onDismissRequest = { if (!saving) onDismiss() },
         title = { Text("提醒设置") },
         text = {

@@ -1,5 +1,5 @@
 import Markdown from "react-markdown";
-import {memo} from "react";
+import {memo,useState, type ReactNode} from "react";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -33,14 +33,47 @@ function normalizeMath(text: string) {
 function modelMarkdown(text: string) {
   return normalizeMath(cleanReply(text));
 }
-function ChatMarkdown({ text, note = false }: { text: string; note?: boolean }) {
+// Keep an incomplete math span out of the layout until the matching
+// delimiter arrives. Code fences, inline code and escaped dollars are literals.
+export function stableMath(text:string) {
+  let delimiter='', start=-1;
+  for(const match of text.matchAll(/```|`|\\[()[\]$]|\$\$|\$/g)){
+    const token=match[0];
+    if(delimiter){
+      if(token===delimiter){delimiter='';start=-1}
+      continue;
+    }
+    if(token==='\\$'||token==='\\)'||token==='\\]')continue;
+    delimiter=token==='\\('?'\\)':token==='\\['?'\\]':token;
+    start=match.index!;
+  }
+  return start<0||delimiter.startsWith('`')?text:text.slice(0,start)+' …';
+}
+
+function CodeBlock({children,source}:{children:ReactNode;source:string}){
+  const [feedback,setFeedback]=useState('');
+  return <section className="chat-code">
+    <button type="button" aria-label="复制代码" onClick={async()=>{
+      try{await navigator.clipboard.writeText(source.replace(/\n$/,''));setFeedback('已复制')}
+      catch{setFeedback('请选中代码复制')}
+    }}>{feedback||'复制代码'}</button>
+    <pre>{children}</pre>
+  </section>
+}
+
+function ChatMarkdown({ text, note = false,streaming=false }: { text: string; note?: boolean;streaming?:boolean }) {
   return <div className="chat-markdown"><Markdown skipHtml disallowedElements={note ? [] : ["img"]}
     remarkPlugins={[remarkGfm, remarkMath, chineseEmphasis]} rehypePlugins={[[rehypeKatex, { trust: false }]]}
     components={{
+      pre: ({children,node})=>{
+        const code=node?.children[0];
+        const source=code?.type==='element'?code.children.map(c=>c.type==='text'?c.value:'').join(''):'';
+        return <CodeBlock source={source}>{children}</CodeBlock>;
+      },
       img: ({src,alt}) => /^\/api\/files\/[0-9a-f-]{36}\/image$/.test(src || "") ? <img src={src} alt={alt || "笔记图片"} loading="lazy" style={{maxWidth:"100%",height:"auto"}}/> : <span>{alt}</span>,
       a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>,
       table: ({ children }) => <div className="chat-table"><table>{children}</table></div>,
-    }}>{note ? normalizeMath(text) : modelMarkdown(text)}</Markdown></div>;
+    }}>{note ? normalizeMath(text) : modelMarkdown(streaming?stableMath(text):text)}</Markdown></div>;
 }
 
 // Typing or streaming a new message shouldn't re-parse a semester of formulae.

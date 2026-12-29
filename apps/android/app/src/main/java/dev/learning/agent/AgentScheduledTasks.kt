@@ -33,7 +33,7 @@ private fun repeatLabel(days: Int) = when (days) {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun AgentScheduledTasks(client: Client, open: (String) -> Unit, revision: Int) {
+@Composable internal fun AgentScheduledTasks(client: Client, open: (String) -> Unit, revision: Int, header:Boolean=false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var jobs by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -99,6 +99,7 @@ private fun repeatLabel(days: Int) = when (days) {
         }
     }
     Column(Modifier.fillMaxWidth()) {
+        if(header && jobs.isNotEmpty()) Text("已安排",style=MaterialTheme.typography.titleMedium)
         jobs.forEach { job ->
             Column(Modifier.fillMaxWidth().clickable { selected=job; editing=false; error="" }.padding(vertical=18.dp)) {
                 Text(job.optString("title"),fontSize=17.sp)

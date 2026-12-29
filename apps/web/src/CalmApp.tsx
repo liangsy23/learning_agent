@@ -22,6 +22,7 @@ export function CalmApp({user,request,leave}:{user:{id:string;name:string};reque
  const [panel,setPanel]=useState(''),[memory,setMemory]=useState(false),[fileScope,setFileScope]=useState<any>(null);
  const [error,setError]=useState(''),[query,setQuery]=useState(''),[search,setSearch]=useState(false);
  const [recent,setRecent]=useState<any>(null),[prompt,setPrompt]=useState<any>(null),[sync,setSync]=useState(0);
+  const [requestedGoal,requestGoal]=useState<string>()
  const [menu,setMenu]=useState(false);const navSeq=useRef(0);
  async function refresh(){
   const r=await Promise.allSettled([request('files'),request('workspace/notes'),request('classroom/lessons'),request('workspace/reading-state')]);
@@ -48,7 +49,7 @@ export function CalmApp({user,request,leave}:{user:{id:string;name:string};reque
   <aside className="calm-rail"><div className="calm-brand"><Brand/></div><nav aria-label="主导航">{[['chat','chat','对话'],['learn','book','学习'],['follow','check','跟进']].map(([id,ic,title])=><button key={id} aria-current={tab===id?'page':undefined} onClick={()=>navigate(id)}><CalmIcon name={ic}/><span>{title}</span></button>)}</nav><button className="calm-account" onClick={()=>setMenu(!menu)}>{user.name} ···</button></aside>
   <main className="calm-main">
    <div className="calm-chat-pane" hidden={tab!=='chat'||!!source&&!split}>
-    <Assistant quiet={!!panel||menu} active={tab==='chat'} compact={split} adviceCount={0} openStudy={open} viewAdvice={()=>navigate('follow')} activeContext={context} onClearContext={()=>setContext(null)} externalPrompt={prompt} onOpenMemory={()=>setMemory(true)} onRecord={()=>setPanel('record')} onMenu={()=>setMenu(!menu)} onWorkspaceMutated={()=>{setSync(x=>x+1);void refresh()}} />
+    <Assistant quiet={!!panel||menu} active={tab==='chat'} compact={split} adviceCount={0} openStudy={open} viewAdvice={id=>{requestGoal(id);navigate('follow')}} activeContext={context} onClearContext={()=>setContext(null)} externalPrompt={prompt} onOpenMemory={()=>setMemory(true)} onRecord={()=>setPanel('record')} onMenu={()=>setMenu(!menu)} onWorkspaceMutated={()=>{setSync(x=>x+1);void refresh()}} />
    </div>
    {tab==='learn'&&!source&&<section className="calm-section">
     <header className="calm-head">{(selected||panel)&&icon('back','返回学习',()=>{setCourse(null);setPanel('');setQuery('')})}<h1>{label}</h1><div className="calm-head-actions">{!panel&&<button onClick={()=>setPanel('record')}>录音</button>}{icon('search','搜索课程与资料',()=>setSearch(!search))}{icon('more','管理学习资料',()=>setMenu(!menu))}</div></header>
@@ -75,7 +76,7 @@ export function CalmApp({user,request,leave}:{user:{id:string;name:string};reque
     </div>}
     </div>
    </section>}
-   {tab==='follow'&&!source&&<CalmFollowups request={request} openStudy={open} onMenu={()=>setMenu(!menu)} onAsk={(text,conversationId)=>{navigate('chat');setPrompt({seq:++navSeq.current,text,conversationId})}}/>}
+   {tab==='follow'&&!source&&<CalmFollowups requestedGoal={requestedGoal} onGoalOpened={()=>requestGoal(undefined)} request={request} openStudy={open} onMenu={()=>setMenu(!menu)} onAsk={(text,conversationId)=>{navigate('chat');setPrompt({seq:++navSeq.current,text,conversationId})}}/>}
    {source&&<div className="calm-reader-pane"><CalmReader key={source.note_id||source.asset_id||source.recording_id} request={request} source={source} userKey={user.id} sync={sync} onChange={s=>setSource(s)} onClose={()=>{setSource(null);setSplit(false);void refresh()}} onAsk={ask} onSaved={refresh}/></div>}
   </main>
   <nav className="calm-mobile-nav" aria-label="主导航" hidden={!!source&&!split}>{[['chat','chat','对话'],['learn','book','学习'],['follow','check','跟进']].map(([id,ic,title])=><button key={id} aria-current={tab===id?'page':undefined} onClick={()=>navigate(id)}><CalmIcon name={ic}/><span>{title}</span></button>)}</nav>

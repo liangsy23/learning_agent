@@ -1,4 +1,5 @@
 import {CompanionNote} from './CompanionNote';
+import {freezeReader,readRevision} from './workspaceReferences';
 import {SelectionEdit} from './SelectionEdit';
 import {useReadingProgress} from './useReadingProgress';
 import {usePageAnnotation} from './usePageAnnotation';
@@ -14,6 +15,7 @@ import ChatMarkdown from './ChatMarkdown';
 
 type Props={
   onCrop:(crop:Crop)=>void;
+  book?:(source:StudySource)=>void;
   returnLabel:string;
   target?:ReaderTarget;
   onPosition:(p:PdfPosition)=>void;
@@ -42,6 +44,7 @@ type Props={
   sync:number;
   onChange:(s:StudySource)=>void;
   onSaved:()=>void;
+  explain?:(text:string)=>void;
   onAsk:(s:StudySource,text?:string,study?:Record<string,unknown>,selection?:ReaderSelection)=>void;
 };
 
@@ -63,9 +66,9 @@ function stripDuplicateH1(content:string,title:string){
 }
 
 export function DesktopReader({
-  returnLabel,target,onPosition,onTargetReady,onOpenSource,onCrop,onReturnCrop,relatedAssets,relatedNotes,linkedNotes,onManage,courseName,assistant,initialCompanion=false,
+  returnLabel,target,onPosition,onTargetReady,onOpenSource,onCrop,book,onReturnCrop,relatedAssets,relatedNotes,linkedNotes,onManage,courseName,assistant,initialCompanion=false,
   onCloseAssistant,onLibrary,onLearn,onReplay,onOpenAsset,onOpenNote,onDoubt,onRecord,onResume,
-  request,source,userKey,sync,onChange,onSaved,onAsk,
+  request,source,userKey,sync,onChange,onSaved,onAsk,explain,
 }:Props){
   const key='calm-draft:'+userKey+':'+(source.note_id==='new'?'new:'+(source.course_id||''):source.note_id||source.asset_id);
   const [draft]=useState(()=>{
@@ -84,6 +87,7 @@ export function DesktopReader({
   const [note,setNote]=useState<Note|null>(null),[material,setMaterial]=useState<any>(null);
   const [title,setTitle]=useState(draft?.title||''),[content,setContent]=useState(draft?.content||'');
   const [editing,setEditing]=useState(!!draft||source.note_id==='new');
+  const [comparison,setComparison]=useState<Note>();
   const [editView,setEditView]=useState<'write'|'split'|'preview'>('split');
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[remoteChanged,setRemoteChanged]=useState(false);
   const [history,setHistory]=useState<any[]|null>(null),[old,setOld]=useState<any>(null);
@@ -187,6 +191,20 @@ export function DesktopReader({
     setContent((v:string)=>v.slice(0,s)+before+v.slice(s,e)+after+v.slice(e));
     requestAnimationFrame(()=>{el.focus();el.setSelectionRange(s+before.length,e+before.length);});
   }
+  function savePassage(){
+    const selected=selectedPassage(scroll.current);
+    if(selected.error||!selected.text||!source.asset_id){setError(selected.error||'请在原页中选择文字。');return}
+    const text=selected.text,at=selected.page||page,asset=source.asset_id;
+    const locator={asset_id:asset,course_id:source.course_id,page:at};
+    void run(async()=>{
+      const ref=await freezeReader(locator,{view_id:crypto.randomUUID(),focus_epoch:0,revision:readRevision(asset),
+        selection:{kind:'text',text,rects:selected.rects}});
+      if(!ref)throw Error('无法确认摘录位置，请重新打开资料。');
+      const n=await request('workspace/notes',jsonBody({id:crypto.randomUUID(),title:(source.name||'课件').slice(0,155)+' · 第 '+at+' 页摘录',
+        source:locator,snapshot_id:ref,content:text}));
+      onSaved();onOpenNote(n);
+    });
+  }
   function ask(){
     const selected=selectedPassage(scroll.current);
     if(selected.error){setError(selected.error);return;}
@@ -242,6 +260,12 @@ export function DesktopReader({
       </div>
       <div className="desktop-actions">
         {source.note_id?<>
+          {editing&&explain&&<button disabled={!content.trim()||storageFailed} onClick={()=>{
+            const el=editor.current;
+            const body=el&&el.selectionEnd>el.selectionStart?content.slice(el.selectionStart,el.selectionEnd):content;
+            if(body.length>16000){setError('请选中不超过 16000 字的一段再讲述。');return}
+            explain(body)
+          }}>让阿蓝听我讲</button>}
           {editing&&<div className="reader-seg" role="group" aria-label="编辑视图">
             <button type="button" aria-pressed={editView==='write'} onClick={()=>setEditView('write')}>写作</button>
             <button type="button" aria-pressed={editView==='split'} onClick={()=>setEditView('split')}>分栏预览</button>
@@ -262,10 +286,18 @@ export function DesktopReader({
           {onReturnCrop&&<button className="desktop-outline" type="button" onClick={()=>{
             setCompanionOpen(false);onReturnCrop();
           }}>回到圈选</button>}
+          {!pdf&&!image&&<button onMouseDown={e=>e.preventDefault()} onClick={savePassage}>摘录到笔记</button>}
           {mark.button}
           {!image&&<button className="desktop-primary" disabled={!ready} onClick={()=>{remember();onLearn({...source,page})}}>学这一页</button>}
           {(pdf||textMode)&&<button type="button" className={companionOpen?'desktop-primary':'desktop-outline'} onClick={()=>{const next=!companionOpen;setCompanionOpen(next);if(next&&assistant)onCloseAssistant();}}>对照笔记</button>}
         </>}
+        {!editing&&book&&source.asset_id&&!source.note_id&&<button className="desktop-link" onMouseDown={e=>e.preventDefault()} onClick={()=>{
+          const selected=selectedPassage(scroll.current);
+          if(selected.error){setError(selected.error);return}
+          remember();
+          book({asset_id:source.asset_id,course_id:source.course_id,page:selected.page||page,name:material?.name||source.name,
+            selection:selected.text?{kind:'text',text:selected.text,rects:selected.rects}:undefined});
+        }}>放进作业</button>}
         {!editing&&<button className="desktop-link" onMouseDown={e=>e.preventDefault()} onClick={()=>{assistant?onCloseAssistant():ask();}}>{assistant?'收起助手':source.note_id?'问这篇笔记':'问这一页'}{!assistant&&' ↗'}</button>}
       </div>
     </div>
@@ -278,8 +310,16 @@ export function DesktopReader({
   {progress.failed&&<p role="status" className="desktop-muted">阅读位置还没同步。<button type="button" onClick={remember}>重试</button></p>}
     {storageFailed&&<p role="alert">浏览器无法暂存草稿。请先保存再离开。</p>}
     {error&&<p className="desktop-error" role="alert">{error}</p>}
-    {remoteChanged&&<div className="desktop-notice">另一端或助手已更新笔记，当前草稿已保留。<button disabled={busy} onClick={()=>void save(true)}>另存为新笔记</button>{source.note_id!=='new'&&<button disabled={busy} onClick={()=>{if(confirm('读取最新正文会替换当前编辑区，继续吗？'))void latest()}}>读取最新版本</button>}</div>}
+    {remoteChanged&&<div className="desktop-notice">另一端或助手已更新笔记，当前草稿已保留。{source.note_id!=='new'&&<button disabled={busy} onClick={()=>void run(async()=>setComparison(await request('workspace/notes/'+source.note_id)))}>对照两稿</button>}<button disabled={busy} onClick={()=>void save(true)}>另存为新笔记</button>{source.note_id!=='new'&&<button disabled={busy} onClick={()=>{if(confirm('读取最新正文会替换当前编辑区，继续吗？'))void latest()}}>读取最新版本</button>}</div>}
 
+    {comparison&&<DesktopDialog title="对照最新版本" close={()=>setComparison(undefined)}>
+      <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:16,overflowWrap:'anywhere',whiteSpace:'pre-wrap'}}>
+        <article><b>本机草稿 · {title}</b><p>{content}</p></article>
+        <article><b>最新版本 · {comparison.title}</b><p>{comparison.content}</p></article>
+      </div>
+      <footer><button onClick={()=>setComparison(undefined)}>继续修改草稿</button>
+        <button onClick={()=>{setComparison(undefined);void save(true)}}>另存本机草稿</button></footer>
+    </DesktopDialog>}
     <div className="reader-stage">
       {/* Collapsible Left Drawer: TOC + Grouped Same-Course Switcher */}
       {drawerOpen&&<aside className="reader-drawer" aria-label="目录与同课资料">
@@ -358,7 +398,7 @@ export function DesktopReader({
           ):<p className="desktop-muted">正在读取笔记…</p>
         ):source.asset_id?(
           image?<article className="desktop-image-preview"><img src={'/api/files/'+source.asset_id+'/image'} alt={source.name||'学习资料'}/></article>:
-          pdf?<CoursePdf userKey={userKey} target={target} onPosition={onPosition} onTargetReady={onTargetReady} onAskSelection={ask} onCrop={crop=>{setCompanionOpen(false);onCrop(crop)}} onFailure={slides?()=>setTextMode(true):undefined} onReady={setRenderedPage} asset={source.asset_id} page={page} onPage={p=>onChange({...source,page:p})}/>:
+          pdf?<CoursePdf userKey={userKey} target={target} onPosition={onPosition} onTargetReady={onTargetReady} onAskSelection={ask} onSaveSelection={savePassage} onCrop={crop=>{setCompanionOpen(false);onCrop(crop)}} onFailure={slides?()=>setTextMode(true):undefined} onReady={setRenderedPage} asset={source.asset_id} page={page} onPage={p=>onChange({...source,page:p})}/>:
           material?.page===page?<article className="desktop-paper"><h1>{material.name}</h1><ChatMarkdown text={(textMode?material.text?.replace(/\n/g,'  \n'):material.text)||'本页没有可读取的文字。'} note/></article>:
           <div className="desktop-empty">{error?<a href={'/api/files/'+source.asset_id} download>下载原文件</a>:'正在打开资料…'}</div>
         ):null}

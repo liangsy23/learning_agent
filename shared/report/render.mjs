@@ -39,6 +39,26 @@ window.alanRenderReport=async function(document){
   try{const rendered=await mermaid.render('alan-diagram-'+(++index),code.textContent);diagram.innerHTML=DOMPurify.sanitize(rendered.svg);code.parentElement.replaceWith(diagram);}
   catch{failures++;code.parentElement.dataset.diagramError='true';const note=window.document.createElement('p');note.textContent='这幅图未能排版，下面保留原始图示内容。';code.parentElement.before(note);}
  }
+ // Local navigation is available only to the authenticated viewer. Never
+ // turn a URL in the report into a classroom or file request.
+ if(document.private_materials?.length){
+  for(const p of root.querySelectorAll('p,li,blockquote')){
+   if(p.querySelector('p,li'))continue;
+   const text=p.textContent,compact=text.replace(/\s+/g,'');
+   const explicit=/【本课依据\d+】/.test(text);
+   document.private_materials.forEach(({marker,match,label},index)=>{
+    if(!(text.includes(marker)||!explicit&&match&&compact.includes(match.replace(/\s+/g,''))))return;
+    const link=window.document.createElement('a');
+    link.textContent='查看 · '+label;link.className='course-reference';
+    link.style.cssText='display:inline-block;font-size:.86em;margin:4px 5px;padding:0 6px;background:#eef4ff;border-radius:5px;text-decoration:none';
+    link.href='https://appassets.androidplatform.net/report/material/'+index;
+    if(parent!==window)link.addEventListener('click',event=>{
+     event.preventDefault();parent.postMessage({type:'alan-report-material',index},'*')
+    });
+    p.append(link);
+   })
+  }
+ }
  if(document.references?.length){
   const details=window.document.createElement('details'),summary=window.document.createElement('summary');summary.textContent='参考资料';details.append(summary);
   const anchors=new Set();

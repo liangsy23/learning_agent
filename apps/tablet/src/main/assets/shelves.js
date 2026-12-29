@@ -4,7 +4,7 @@ window.AlanShelves=(()=>{
  const esc=escapeHTML;
  const names=['蓝色','青色','杏色','紫色'],symbols=['∫','∿','Ω','λ'];
  const coverPaths=new Map();
- let selected='',filter='全部',order='updated',pending=false;
+ let byCourse='',selected='',filter='全部',order='updated',pending=false;
  const status=meta=>hub().status(meta);
  const courseList=()=>[...hub().courses].sort((a,b)=>(a.created||0)-(b.created||0));
  const tone=c=>Number.isInteger(c?.tone)&&names[c.tone]?c.tone:0;
@@ -154,7 +154,7 @@ window.AlanShelves=(()=>{
  }
  function tasks(host){
   const list=courseList(),states=['全部','进行中','待订正','已订正','已完成'];
-  const rows=books.filter(b=>filter==='全部'||status(b)===filter);
+  const rows=books.filter(b=>(!byCourse||b.courseId===byCourse)&&(filter==='全部'||status(b)===filter));
   if(order==='course')rows.sort((a,b)=>(subject(a.courseId,list)?.name||'未分科').localeCompare(subject(b.courseId,list)?.name||'未分科','zh-CN')||newest(a,b));
   else if(order==='name')rows.sort((a,b)=>a.name.localeCompare(b.name,'zh-CN',{numeric:true}));
   else rows.sort(newest);
@@ -164,12 +164,13 @@ window.AlanShelves=(()=>{
     <div class="sh-filters"><div class="sh-tabs">${tabs}</div>
      <div class="sh-sort"><select aria-label="作业排序"><option value="updated">按最近编辑</option><option value="name">按作业名称</option><option value="course">按所属课程</option></select>${glyph('ChevronDown')}</div>
     </div>
+    ${embedded&&list.length?'<select id="taskCourse" aria-label="按课查找作业">'+option('','全部课程')+list.map(c=>option(c.id,c.name)).join('')+'</select>':''}
     <div class="sh-rows">${rows.map(b=>taskRow(b,list)).join('')||'<p class="sh-empty">'+(filter==='全部'?'还没有作业。':'没有「'+filter+'」的作业。')+'</p>'}</div>
     <div class="sh-hint">${action('growth','查看订正记录'+glyph('ChevronRight'),'ClipboardCheck')}</div>`,(act,b)=>{
      if(act==='new'){
       if(!embedded)return workForm();
       filter='全部';
-      return run(()=>hub().newWork('作业 '+(books.length+1)))
+      return Assignment.create(byCourse)
      }
      if(act==='growth')hub().go('growth');
      if(act==='filter'){filter=b.textContent;tasks(host)}
@@ -177,7 +178,10 @@ window.AlanShelves=(()=>{
   if(embedded){
    root.querySelector('.sh-hint').prepend(Object.assign(document.createElement('span'),{textContent:'本机自动保存 · 联网同步笔迹'}));
   }
-  const picker=root.querySelector('select');
+  Assignment.shelf(root);
+  const c=root.querySelector('#taskCourse');
+  if(c){c.value=byCourse;c.onchange=()=>{byCourse=c.value;tasks(host)}}
+  const picker=root.querySelector('.sh-sort select');
   picker.value=order;picker.onchange=()=>{order=picker.value;tasks(host)};
   return root
  }

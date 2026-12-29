@@ -23,15 +23,20 @@ def upgrade():
             db.execute(preferences.update().where(preferences.c.owner == owner)
                        .values(settings={**settings, "goals": goals_after_course_removal(goals, linked - live)}))
     # Only follow-up sessions carry practice_context. An ordinary course conversation stays accessible.
-    db.execute(sa.text("""
+    # Old OCR excerpts may contain escaped NULs, which break even unrelated PostgreSQL JSON lookups.
+    # Normalize the SQL projection only, leaving every saved message untouched.
+    db.execute(sa.text(r"""
         UPDATE agent_conversations c SET archived = true
         WHERE NOT c.archived AND EXISTS (
             SELECT 1 FROM agent_runs r
+            CROSS JOIN LATERAL (
+                SELECT CAST(replace(CAST(r.payload AS text), '\u0000', '\ufffd') AS json) AS payload
+            ) clean
             WHERE r.conversation_id = c.id AND r.owner = c.owner
-              AND r.payload -> 'practice_context' IS NOT NULL
-              AND r.payload -> 'source' ->> 'course_id' IS NOT NULL
+              AND clean.payload -> 'practice_context' IS NOT NULL
+              AND clean.payload -> 'source' ->> 'course_id' IS NOT NULL
               AND NOT EXISTS (SELECT 1 FROM courses s WHERE s.owner = c.owner
-                  AND s.id = r.payload -> 'source' ->> 'course_id')
+                  AND s.id = clean.payload -> 'source' ->> 'course_id')
         )
     """))
 

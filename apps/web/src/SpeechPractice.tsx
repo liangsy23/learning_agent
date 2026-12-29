@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 
-export function SpeechPractice({onSend,onClose}:{onSend:(text:string)=>void;onClose:()=>void}) {
+export function SpeechPractice({onSend,onClose,dictate=false,available=16000}:{dictate?:boolean;available?:number;onSend:(text:string)=>void;onClose:()=>void}) {
   const [phase,setPhase]=useState<'idle'|'starting'|'recording'|'working'|'review'|'retry'>('idle');
   const [error,setError]=useState(''), [text,setText]=useState('');
   const capture=useRef<{context:AudioContext;stream:MediaStream;node:AudioWorkletNode;parts:ArrayBuffer[]}|null>(null);
@@ -57,7 +57,7 @@ export function SpeechPractice({onSend,onClose}:{onSend:(text:string)=>void;onCl
     {phase==='recording'&&<><p role="status">正在听，你说完再点结束。</p><button type="button" onClick={finish}>我说完了</button></>}
     {phase==='working'&&<p role="status">正在整理这次口述…</p>}
     {phase==='review'&&<><label>核对刚才说的话<textarea rows={4} value={text} onChange={e=>setText(e.target.value)}/></label>
-      <button type="button" disabled={!text.trim()||text.length>16000} onClick={()=>onSend(text.trim())}>给我反馈</button></>}
+      <button type="button" disabled={!text.trim()||text.length>available} onClick={()=>onSend(text.trim())}>{dictate?'放入草稿':'给我反馈'}</button>{text.length>available&&<small role="alert">超过消息上限，请缩短后继续。</small>}</>}
     {error&&<p role="alert">{error}</p>}
     {phase==='retry'&&<button type="button" onClick={()=>void recognize()}>重试转写</button>}
     {(phase==='retry'||phase==='review')&&<button type="button" onClick={()=>void start()}>重新口述</button>}

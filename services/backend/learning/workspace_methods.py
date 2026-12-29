@@ -27,6 +27,7 @@ class Wave(Input):
     zl: float = Field(ge=0, le=1000, strict=True)
     voltage: float = Field(ge=-50, le=50, strict=True)
     phase: float = Field(ge=0, le=1, strict=True)
+    origin: str | None = Field(default=None, max_length=360, exclude_if=lambda value: value is None)
 
 
 class Teaching(Input):
@@ -39,6 +40,8 @@ class SaveTrial(Input):
     id: UUID
     conversation_id: UUID
     state: Wave
+    course_id: UUID | None = None
+    topic: str | None = Field(default=None, max_length=240)
 
 
 class Change(Input):
@@ -101,7 +104,10 @@ def method_prompt(run):
     if method == "feynman":
         guide = ("请听学生用自己的话解释。对照其第一遍解释和最新表述，指出已修正的地方和一个仍需讲清的概念，"
                  "用一个具体的反例或问题邀请学生再讲一遍。没有第一遍解释时请学生先讲，"
-                 "不要把你提供的示范当作学生已掌握的证据。")
+                 "不要把你提供的示范当作学生已掌握的证据。用学生原话复述其关键判断，指出缺失的前提。"
+                 "首轮选定一组具体反例并写出条件和结果。若讨论反射方向与极性，在 50 Ω 特性阻抗下"
+                 "分别试 100 Ω 和 25 Ω 负载。修订后必须保留首轮反例及其数值，逐项复验，说明哪一步发生变化。"
+                 "没有可核对的依据时只指出待补信息并提问，不评分、不声称已掌握。")
     else:
         guide = ("每轮先简短回应学生刚才的推理，再就一个尚未解决的关键点只问一个问题。"
                  "沿用原题已有条件，避免重复追问。若学生明确要求直接讲解，结束追问并按所选帮助程度回答。")
@@ -129,6 +135,8 @@ def describe(row):
     item = {k: row[k] for k in ("id", "conversation_id", "state", "method", "status",
                                  "resume_at", "revision", "updated")}
     if row.method == "visual":
+        item["state"] = dict(row.state)
+        item.update(item["state"].pop("placement", {}))
         item.update(result=compute(row.state), action="继续试算", reason="你保存了这组负载与入射电压")
     elif row.method == "feynman":
         item.update(action="再讲一遍", reason="已有第一遍解释" if row.state["step"] == 1 else "可核对两次解释的差异")
@@ -156,15 +164,29 @@ def recent(user: Principal, db: Db, conversation_id: UUID | None = None,
         query = query.where(cards.c.method == method)
     rows = db.execute(query.order_by(cards.c.updated.desc()).limit(limit)).mappings().all()
     keys = {key for row in rows for key in (row.first_run, row.latest_run) if key}
-    # Source and assistant content are deliberately absent. Only the student's
-    # own first and recent explanations are needed for a side-by-side view.
+    # Keep source details out of the feed. A comparison in a specific
+    # conversation can re-open the exact user message through the normal
+    # permission-checked context endpoint, even if it is on an earlier page.
     texts = dict(db.execute(select(runs.c.id, runs.c.text).where(
         runs.c.id.in_(keys), runs.c.owner == user.id)).all()) if keys else {}
+    anchors = {}
+    if keys and conversation_id:
+        from .agent_schema import messages
+        candidates = db.execute(select(messages.c.run_id, messages.c.id, messages.c.data).where(
+            messages.c.run_id.in_(texts), messages.c.conversation_id == str(conversation_id),
+            messages.c.role == "user"))
+        for run_id, message_id, data in candidates:
+            context = data.get("context") or {}
+            if context.get("source") or context.get("note_id"):
+                anchors[run_id] = message_id
     items = []
     for row in rows:
         item = describe(row)
         if row.first_run:
             item.update(first=texts.get(row.first_run, ""), latest=texts.get(row.latest_run, ""))
+            for label, run_id in (("first_reference", row.first_run), ("latest_reference", row.latest_run)):
+                if run_id in anchors:
+                    item[label] = anchors[run_id]
         items.append(item)
     return {"items": items}
 
@@ -175,7 +197,12 @@ def save_trial(body: SaveTrial, user: Principal, db: Db):
     cid, key = str(body.conversation_id), str(body.id)
     if owned_conversation(db, user.id, cid, lock=True).archived:
         raise HTTPException(409, "请先恢复原对话")
-    state = body.state.model_dump(mode="json")
+    state = body.state.model_dump(mode="json", exclude_defaults=True)
+    if body.course_id:
+        from .classroom import owned
+        from .classroom_schema import courses
+        course = owned(db, courses, body.course_id, user.id)
+        state["placement"] = dict(course_id=course.id, topic=(body.topic or "").strip())
     db.execute(insert(cards).values(owner=user.id, id=key, conversation_id=cid, method="visual",
         state=state, revision=1, status="active", updated=now()).on_conflict_do_nothing())
     row = db.execute(visible(user.id).where(cards.c.id == key)).mappings().first()

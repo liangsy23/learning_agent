@@ -397,6 +397,7 @@ internal fun PracticeCard(client: Client, activity: JSONObject, open: (JSONObjec
                         }
                     }
                 }
+                if(source.optString("basis")!="recall") PracticeHints(client,id,p,draft,blocked,answer!=null)
                 if (answer == null) {
                     ReviewPicker("这次作答",state.assistance,helpOptions,!blocked,state::markHelp)
                     if (writing || draft.reason.isNotEmpty()) {
@@ -466,5 +467,43 @@ internal fun PracticeCard(client: Client, activity: JSONObject, open: (JSONObjec
                 if (state.canRetry) TextButton(onClick = state::retry) { Text("重试") }
             }
         }
+    }
+}
+
+@Composable
+private fun PracticeHints(client:Client,id:String,product:JSONObject,draft:StudyDraft,blocked:Boolean,answered:Boolean){
+    val scope=rememberCoroutineScope()
+    var extra by remember(id) {mutableStateOf(emptyList<JSONObject>())}
+    var busy by remember(id){mutableStateOf(false)}
+    var open by rememberSaveable(id){mutableStateOf(false)}
+    var error by remember(id){mutableStateOf("")}
+    var level by rememberSaveable(id){mutableStateOf("只给提示")}
+    val events=(product.optJSONArray("help_history")?.objects().orEmpty()+extra).distinctBy{it.optLong("received")}
+    if(answered && events.isEmpty())return
+    TextButton(onClick={open=!open}){Text((if(answered)"提示后作答" else "需要帮助")+(if(events.isNotEmpty())" · ${events.size} 次" else ""))}
+    if(!open)return
+    if(!answered){
+        listOf("检查思路","指出疑点","只给提示","补一步").chunked(2).forEach { row->
+            Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                row.forEach{value->FilterChip(selected=value==level,onClick={level=value},label={Text(value)},enabled=!busy)}
+            }
+        }
+        TextButton(enabled=!busy && !blocked,onClick={
+            busy=true;error=""
+            val request=JSONObject().put("choice",draft.choice?:JSONObject.NULL).put("reason",draft.reason)
+                .put("level",level).put("version",product.optInt("version",1))
+            scope.launch {
+                try {extra=extra+(client.apiCall("workspace/activities/$id/help","POST",request) as JSONObject)}
+                catch(e:CancellationException){throw e}
+                catch(e:Exception){error=if(e is ApiRequestRejected)e.message.orEmpty() else "未取得帮助，请检查网络。"}
+                finally{busy=false}
+            }
+        }){Text(if(busy)"正在生成…" else "按所选程度求助")}
+    }
+    if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
+    events.forEach { event->
+        Text(event.optString("level")+" · 求助前 "+(if(event.isNull("choice"))"未选择" else ('A'+event.getInt("choice")).toString())+
+            " "+event.optString("reason"),fontSize=12.sp,color=CalmMuted)
+        LearningText(event.optString("text"))
     }
 }

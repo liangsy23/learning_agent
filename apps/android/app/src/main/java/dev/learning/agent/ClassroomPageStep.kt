@@ -44,7 +44,7 @@ internal fun ClassroomPageStep(client: Client, asset: String, page: Int, materia
             if (!opened && recordingId != null) saved = Recorder.markDoubt(context, recordingId, asset, page)
             opened = true
         }) { Text("这步没跟上") }
-        if (opened) AlertDialog(onDismissRequest = { opened = false },
+        if (opened) EdgePanel(onDismissRequest = { opened = false },
             title = { Text("课件第 ${page} 页") },
             text = { Column(Modifier.semantics { stateDescription = when {
                 explanation == null -> "正在核对课件"

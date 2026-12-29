@@ -173,6 +173,15 @@ def reopen(db, owner, key):
 
 def project(db, owner, items):
     """Batch-load only references whose source is still visible to the caller."""
+    from .workspace_schema import notes
+    note_ids = {ctx["note_id"] for item in items
+                if (ctx := item["data"].get("context")) and ctx.get("note_id")}
+    if note_ids:
+        available = set(db.scalars(select(notes.c.id).where(notes.c.owner==owner, notes.c.id.in_(note_ids))))
+        for item in items:
+            ctx=item["data"].get("context") or {}
+            if ctx.get("note_id") and ctx["note_id"] not in available:
+                item["data"]={**item["data"],"context":{"workspace_unavailable":True}}
     refs = {ctx["workspace_ref"] for item in items
             if (ctx := item["data"].get("context")) and ctx.get("workspace_ref")}
     if not refs:
@@ -201,15 +210,23 @@ def action_for(db, run):
     if not snapshot or snapshot.manifest["course_id"] != snapshot.Asset.course_id:
         return None
     manifest = snapshot.manifest
-    return {"run_id": run.id, "action_id": str(uuid5(NAMESPACE_URL, run.id + ":open:" + ref)),
-            "view_id": manifest["view_id"], "expected_focus_epoch": manifest["focus_epoch"],
+    origin = run.payload.get("navigation") or manifest
+    return {**({"explicit":True} if run.payload.get("navigation") else {}), "run_id": run.id, "action_id": str(uuid5(NAMESPACE_URL, run.id + ":open:" + ref)),
+            "view_id": origin["view_id"], "expected_focus_epoch": origin["focus_epoch"],
             "workspace_ref": ref, "op": "focus_region" if manifest.get("selection") else "open_page"}
 
 
 def pending_action(db, run):
-    if (run.cancel_requested or run.state != "completed" or not run.payload.get("workspace_ref")
+    if (run.cancel_requested or run.state != "completed" or not (run.payload.get("workspace_ref") or run.payload.get("destination"))
             or db.scalar(select(events.c.id).where(events.c.run_id == run.id, events.c.kind == "workspace_action_ack"))):
         return None
+    if run.payload.get("destination"):
+        from .chat_navigation import action as navigate, destination
+        try:
+            destination(db,run.owner,run.payload["destination"])
+        except HTTPException:
+            return None
+        return navigate(run)
     action = action_for(db, run)
     if not action:
         return None
@@ -269,7 +286,9 @@ def message_quote(db, owner, cid, mid):
         from .teaching_api import active
         if not active(db, owned_run(db, owner, row.run_id)):
             raise HTTPException(409, "原消息已更新，请重新选择")
-    quote = {"message_id": row.id, "role": row.role, "text": row.text[:12000], "truncated": len(row.text) > 12000}
+    from .reply_style import reply_text
+    text = reply_text(row.text,row.data) if row.role=="assistant" else row.text
+    quote = {"message_id": row.id, "role": row.role, "text": text[:12000], "truncated": len(text) > 12000}
     context = row.data.get("context") or {}
     state = context.get("method_state") or {}
     if state.get("kind") == "wave":

@@ -79,6 +79,12 @@ internal fun StudentWorkspace(
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    LaunchedEffect(initial) {
+        if(initial.has("_action") && initial.has("recording_id")) {
+            player=client.playCitation(Citation(initial.getString("recording_id"), initial.optLong("start_ms"),
+                initial.optString("course"), "", null, ""), onPlaying={client.actionReady(initial)})
+        }
+    }
     DisposableEffect(player) {
         val current = player
         onDispose { current?.release() }
@@ -160,7 +166,7 @@ internal fun StudentWorkspace(
             }
     }
     if (confirmLeave)
-        AlertDialog(
+        EdgePanel(
             onDismissRequest = { confirmLeave = false },
             title = { Text("有未保存的笔记或批注") },
             text = { Text("离开将放弃这次在工作空间中未保存的更改。") },
@@ -181,7 +187,7 @@ internal fun StudentWorkspace(
             },
         )
     if (confirmDelete)
-        AlertDialog(
+        EdgePanel(
             onDismissRequest = { confirmDelete = false },
             title = { Text("删除这篇笔记？") },
             confirmButton = {

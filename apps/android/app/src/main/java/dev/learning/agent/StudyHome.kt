@@ -30,6 +30,7 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private fun String.ink() = Color(android.graphics.Color.parseColor(this))
 private fun String.vector() = PathParser.createPathFromPathData(this)!!.asComposePath()
@@ -43,7 +44,7 @@ private class StudyUI(val json:JSONObject) {
     val fallback=json.getJSONArray("fallback").strings()
     val shapes=json.getJSONObject("shapes").let { obj -> obj.keys().asSequence().associateWith { obj.getString(it).vector() } }
     val colors=json.getJSONArray("colors")
-    fun match(name:String):Cover {
+    fun match(name:String,choice:String?=null):Cover {
         val title=Normalizer.normalize(name,Normalizer.Form.NFKC).lowercase(Locale.ROOT)
         val normalized=title.replace(Regex("[^\\p{L}\\p{N}+]"),"")
         val english=" "+title.replace(Regex("[^a-z+]+")," ")+" "
@@ -58,6 +59,7 @@ private class StudyUI(val json:JSONObject) {
                 best=score;art=subject.id;palette=subject.palette
             }
         }
+        subjects.find { it.id == choice }?.let { art=it.id;palette=it.palette }
         val pair=colors.getJSONArray(palette)
         return Cover(pair.getString(0).ink(),pair.getString(1).ink(),shapes.getValue(art))
     }
@@ -77,7 +79,7 @@ private class StudyUI(val json:JSONObject) {
         Box(Modifier.fillMaxSize()){
             Box(Modifier.matchParentSize().pointerInput(Unit){detectTapGestures{close()}})
             Surface(Modifier.align(if(left)Alignment.CenterStart else Alignment.CenterEnd)
-                .fillMaxHeight().fillMaxWidth(.88f).graphicsLayer{translationX=side*size.width*progress.value}
+                .fillMaxHeight().widthIn(max=540.dp).fillMaxWidth(.92f).graphicsLayer{translationX=side*size.width*progress.value}
                 .pointerInput(left){
                     var distance=0f
                     detectHorizontalDragGestures(onDragStart={distance=0f},onDragEnd={if(distance*side>size.width*.18f)close()}){_,d->distance+=d}
@@ -166,11 +168,29 @@ private data class Layer(val path:Path,val fill:Color?,val stroke:Color?)
                     l.optionalText("location")?.let{Row(verticalAlignment=Alignment.CenterVertically){CalmGlyph("pin",Modifier.size(15.dp)); Text(" "+it,fontSize=13.sp,color=CalmMuted)}}
                 }
             }
-            if(live)client.files.firstOrNull{!it.isAttachment()&&(it.id==l.optionalText("material_id")||it.lessonId==l.optionalText("id")&&it.lessonId!=null)}?.let{a->
+            if(live) valid.firstOrNull { it.optLong("starts") > now }?.let { next ->
+                val at = next.getLong("starts")
+                Column(Modifier.fillMaxWidth().clickable { choose(next.getString("course_id")) }.padding(vertical=6.dp)) {
+                    Text("下一节课 · " + fmt(at, "M月d日 EEE HH:mm") + "–" + fmt(next.getLong("ends"), "HH:mm"),
+                        fontSize=13.sp,color=CalmMuted)
+                    Text(listOfNotNull(next.optionalText("course"),next.optionalText("location")).joinToString(" · "),
+                        fontSize=15.sp,fontWeight=FontWeight.Medium)
+                }
+            }
+            if(live)lessonMaterial(l,client.files)?.let{a->
                 OutlinedButton(onClick={read(a.studySource())},shape=RoundedCornerShape(10.dp)){CalmGlyph("file",Modifier.size(17.dp));Text(" 打开课件")}
             }
         }
     }
+}
+
+internal fun lessonMaterial(lesson:JSONObject, files:List<Asset>):Asset? {
+    val course=lesson.optionalText("course_id")
+    fun readable(file:Asset)=!file.isAttachment() && (file.courseId==null || course==null || file.courseId==course)
+    val bound=lesson.optionalText("material_id")
+    if(bound!=null)return files.firstOrNull{it.id==bound && readable(it)}
+    val id=lesson.optionalText("id") ?: return null
+    return files.singleOrNull{it.lessonId==id && readable(it)}
 }
 
 internal fun Asset.studySource()=JSONObject().put("asset_id",id).put("name",name).put("course_id",courseId).put("course",course).put("page",1)
@@ -187,9 +207,9 @@ internal fun Asset.studySource()=JSONObject().put("asset_id",id).put("name",name
     }
 }
 
-@Composable internal fun ShelfCourse(name:String,index:Int,layout:Int,caption:String,captionIcon:String,choose:()->Unit,open:()->Unit){
+@Composable internal fun ShelfCourse(name:String,index:Int,layout:Int,caption:String,captionIcon:String,choose:()->Unit,choice:String?=null,open:()->Unit){
     val ui=studyUI()
-    val cover=remember(name){ui.match(name)}
+    val cover=remember(name,choice){ui.match(name,choice)}
     Column {
         if(layout==0){
             Box(Modifier.fillMaxWidth().height(108.dp).clip(RoundedCornerShape(11.dp)).background(cover.bg).clickable(onClick=choose)){
@@ -213,27 +233,60 @@ internal fun Asset.studySource()=JSONObject().put("asset_id",id).put("name",name
     }
 }
 
-@Composable internal fun AnswerActions(client:Client,text:String,source:JSONObject?,suggest:Boolean,save:(JSONObject)->Unit,skill:String="",follow:(String)->Unit){
-    val ui=studyUI()
-    val action=remember(text,suggest,skill){if(suggest)ui.suggestion(text,skill) else null}
+@Composable internal fun AnswerActions(client:Client, message:ChatMessage, assessment:Boolean,
+    open:(JSONObject)->Unit, error:(String)->Unit) {
+    if(message.role!="assistant" || message.ordinal<=0 || message.data.optString("kind")=="question") return
+    val text=message.data.optionalText("action_text") ?: message.text.ifBlank {
+        message.data.optJSONArray("files")?.objects()?.joinToString("\n"){it.optString("name")}.orEmpty().ifBlank{"学习成果"}
+    }
     val clipboard=androidx.compose.ui.platform.LocalClipboardManager.current
-    val context=LocalContext.current
-    Row(verticalAlignment=Alignment.CenterVertically){
+    val scope=rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+    val next=message.data.optJSONObject("next_action")?.takeUnless{assessment}
+    val cid=client.conversationId
+    Row(verticalAlignment=Alignment.CenterVertically) {
         CompositionLocalProvider(LocalContentColor provides CalmMuted){
             CalmIcon("copy","复制"){clipboard.setText(androidx.compose.ui.text.AnnotatedString(text))}
             CalmIcon("edit","存入笔记"){
-                val target=JSONObject().put("note_id","new").put("draft_title","学习笔记").put("draft_content",text.take(64000))
-                source?.optionalText("course_id")?.let{target.put("course_id",it)}
-                save(target)
+                if (!saving) scope.launch {
+                    saving=true
+                    try {
+                        val body=JSONObject()
+                        if (message.data.optJSONArray("products")?.objects()?.any{it.has("visualization")}==true)
+                            body.put("visualization",0)
+                        val note=client.apiCall("agent/conversations/$cid/messages/${message.id}/collect","POST",body) as JSONObject
+                        if(client.conversationId==cid) {
+                            val saved=(note.optJSONObject("source")?:JSONObject()).put("note_id",note.getString("id"))
+                            if(note.optBoolean("created"))saved.put("undo_revision",note.getInt("revision"))
+                            open(saved)
+                        }
+                    }catch(e:kotlinx.coroutines.CancellationException){throw e}
+                    catch(_:Exception){error("暂时无法保存这条回答，请检查网络和来源权限。")}
+                    finally{saving=false}
+                }
             }
-            Text("“",Modifier.clickable{
-                val quote="> "+text.take(600).replace("\n","\n> ")+(if(text.length>600)"…" else "")+"\n\n"
-                if(client.chatDraft.length+quote.length<=16000)client.chatDraft=quote+client.chatDraft
-                else android.widget.Toast.makeText(context,"草稿过长，请缩短后再引用",android.widget.Toast.LENGTH_SHORT).show()
-            }.size(44.dp).wrapContentSize().semantics{contentDescription="引用"}.padding(top=7.dp),fontWeight=FontWeight.Bold,fontSize=28.sp)
-            if(action!=null)TextButton(onClick={follow(action.getString("prompt")+"\n\n引用的讲解片段：\n"+text.take(900))},enabled=client.canAskStudy,colors=ButtonDefaults.textButtonColors(contentColor=CalmMuted)){
-                CalmGlyph(if(action.getString("label")=="试一道题") "check" else "book",Modifier.size(17.dp));Spacer(Modifier.width(5.dp));Text(action.getString("label"),fontSize=13.sp)
+            Text("“", Modifier.clickable{ client.quote=message.copy(text=text) }.size(44.dp).wrapContentSize()
+                .semantics{contentDescription="引用"}.padding(top=7.dp),fontWeight=FontWeight.Bold,fontSize=28.sp)
+            if(next!=null)TextButton(onClick={
+                val activity=next.optionalText("activity_id")
+                if (activity!=null) client.askStudy("换个条件，再考我一道变式题",JSONObject().put("activity_id",activity))
+                else scope.launch {
+                    try {
+                        val target=next.optionalText("workspace_ref")?.let{client.openSnapshot(it)} ?: next.getJSONObject("source")
+                        if(client.conversationId==cid)open(target)
+                    } catch(e:kotlinx.coroutines.CancellationException){throw e}
+                    catch(_:Exception){error("来源暂时不可用，请检查资料权限。")}
+                }
+            },enabled=client.canAskStudy,colors=ButtonDefaults.textButtonColors(contentColor=CalmMuted)){
+                Text(next.getString("label"),fontSize=13.sp)
             }
         }
+    }
+    message.data.optJSONObject("preferences")?.let { prefs ->
+        val level=when(prefs.optString("help_level")){"light"->"轻度帮助";"medium"->"中度帮助";"deep"->"深度帮助";else->"自动帮助"}
+        val effort=if(prefs.optString("reasoning_effort")=="high") "深度思考" else "自动思考"
+        val method=LearningMode.entries.find{it.method==prefs.optionalText("method") && it.method!=null}?.label
+        Text(listOfNotNull(method,level,effort,if(prefs.optBoolean("profile"))"已附个人偏好" else null).joinToString(" · "),
+            fontSize=12.sp,color=CalmMuted)
     }
 }

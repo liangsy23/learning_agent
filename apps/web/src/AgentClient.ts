@@ -8,13 +8,18 @@ export type StudyPage = StudySource & {index?:number; marks?:string[]; role?:'to
 export type Question = {id:string; prompt:string; header?:string; multi_select?:boolean; options?:{label:string; description?:string}[]};
 export type MasteryCard = {question_id:string; prompt:string; question_type?:string; objective?:{name?:string}; options?:{label:string; body:string}[]; questions?:MasteryCard[]};
 export type MasteryGrade = {question_id:string; is_correct:boolean|null; final?:boolean; needs_clarification?:boolean; feedback?:string; explanation?:string; correct_label?:string; correct_body?:string; learner_answer?:string};
-export type ResearchOutline = {topic:string;sub_topics:{title:string;overview?:string}[];research_config?:Record<string,unknown>};
+export type ResearchProgress={scope:'web'|'course';stage:string;effort:string;materials:string[];tools:{name:string;status:string;host?:string}[]};
+export type ResearchOutline = {progress?:ResearchProgress;topic:string;sub_topics:{title:string;overview?:string}[];research_config?:Record<string,unknown>};
 export type Visualization = {schema_version:string;render_type:string;payload:{format:string;data:unknown};presentation?:{title?:string;description?:string;alt_text?:string}};
 export type Product = {mastery_question?:MasteryCard; mastery_grade?:MasteryGrade; mastery_closed?:{question_id:string}; research_outline?:ResearchOutline;visualization?:Visualization;research_report?:{partial?:boolean;failed_block_titles?:string[]}; [key:string]:unknown};
-export type ChatFile = {id:string; name:string; size:number; preparation?:string};
+export type ChatFile = {id:string; name:string; size:number; preparation?:string; coverage?:{missing:string;included:string;count:number;first:number}};
 export type AgentMessage = {id:string; ordinal?:number; role:string; text:string; run_id?:string; data:{
-  products?:Product[]; kind?:string;title?:string;state?:string;
-  context?:{method?:LearningMethod;method_state?:MethodState;workspace_unavailable?:boolean;workspace_ref?:string;workspace?:WorkspaceRef;quoted_message_id?:string;knowledge_ids?:string[];knowledge_titles?:string[];source?:StudySource;note_id?:string};
+  research_progress?:ResearchProgress;research_from?:string;research_state?:string;research_origin?:StudySource;research_outline_items?:ResearchOutline['sub_topics'];
+  products?:Product[]; kind?:string;title?:string;state?:string;action_text?:string;
+  context?:{explicit?:boolean;method?:LearningMethod;method_state?:MethodState;workspace_unavailable?:boolean;workspace_ref?:string;workspace?:WorkspaceRef;quoted_message_id?:string;knowledge_ids?:string[];knowledge_titles?:string[];source?:StudySource;note_id?:string;
+    help_level?:'light'|'medium'|'deep';reasoning_effort?:'auto'|'high';research_scope?:'course'|'web'};
+  can_restore?:boolean;preferences?:{help_level:string;reasoning_effort:string;profile:boolean;method?:LearningMethod};
+  next_action?:{label:string;activity_id?:string;source?:StudySource;workspace_ref?:string};
   files?:ChatFile[]; mastery_answer?:{question_id:string;text:string}; completed_skip?:{question_id:string}; receipts?:any[];
   study_skill?:string; activities?:Activity[]; study_source?:StudySource; study_receipt?:string;
   study_now?:{id:string;action:string;anchor?:string};
@@ -40,10 +45,10 @@ export type AgentMessage = {id:string; ordinal?:number; role:string; text:string
   study_resumed?:string;
 }};
 export type ReminderView = {goal_id:string; title?:string; remind_at?:number; notify_at?:number; timezone?:string; delivery:string};
-export type AgentRun = {id:string; conversation_id:string; engine:string; capability:string; state:string; answer:string; background_research?:boolean;waiting?:{text:string; questions:Question[]}|null; error:string};
-export type Conversation = {id:string; before?:number|null; title:string; updated:number; messages:AgentMessage[]; active_run:AgentRun|null;research_run?:AgentRun|null};
+export type AgentRun = {may_open?:boolean;workspace_action?:WorkspaceAction;research_progress?:ResearchProgress;id:string; conversation_id:string; engine:string; capability:string; state:string; answer:string; background_research?:boolean;waiting?:{text:string; questions:Question[]}|null; error:string};
+export type Conversation = {supports_high?:boolean;id:string; before?:number|null; title:string; updated:number; messages:AgentMessage[]; active_run:AgentRun|null;research_run?:AgentRun|null};
 export type LearningMethod='visual'|'research'|'exam'|'socratic'|'feynman';
-export type TurnOptions = {help_level?:'light'|'medium'|'deep';reasoning_effort?:'auto'|'high';method?:LearningMethod;method_state?:MethodState;workspace_ref?:string;quoted_message_id?:string;attachment_ids?:string[];engine?:string; capability?:string; config?:Record<string,unknown>; source?:Record<string,unknown>; note_id?:string;knowledge_ids?:string[];research_from?:string; mastery_answer?:{question_id:string; text:string; answers?:Record<string,string>}; mastery_skip?:{question_id:string}};
+export type TurnOptions = {view_id?:string;focus_epoch?:number;help_level?:'light'|'medium'|'deep';reasoning_effort?:'auto'|'high';method?:LearningMethod;method_state?:MethodState;workspace_ref?:string;quoted_message_id?:string;attachment_ids?:string[];engine?:string; capability?:string; config?:Record<string,unknown>; source?:Record<string,unknown>; note_id?:string;knowledge_ids?:string[];research_from?:string; mastery_answer?:{question_id:string; text:string; answers?:Record<string,string>}; mastery_skip?:{question_id:string}};
 export const terminal = (state:string) => ['completed','failed','cancelled','interrupted'].includes(state);
 
 export class AgentError extends Error { constructor(message:string, readonly status=0) {super(message);} }
@@ -75,7 +80,7 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
   const cursors=useRef(new Map<string,number>());
   const selected=useRef<string|null>(initialConversationId ?? null), alive=useRef(true), epoch=useRef(0),running=useRef<AgentRun|null>(null);
   running.current=run;
-  type PendingTurn={conversation:string; body:Record<string,unknown>;accepted?:()=>void};
+  type PendingTurn={conversation:string; body:Record<string,unknown>;accepted?:()=>void;rejected?:()=>void};
   const pending=useRef<PendingTurn|null>(null);
   const lastCommand=useRef<{run:string; kind:string; body:Record<string,unknown>}|null>(null);
 
@@ -93,6 +98,7 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
       const value=selected.current?await agentCall<Conversation>('conversations/'+selected.current+'?limit=60'):await agentCall<Conversation>('current?limit=60',post({}));
       if(!alive.current||token!==epoch.current)return;
       selected.current=value.id; apply(value);setConnecting(false);
+      return value;
     }catch(e){if(alive.current&&token===epoch.current){setError(errorText(e));setConnecting(false);}}
   },[apply]);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;epoch.current++;};},[]);
@@ -175,6 +181,7 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
           setConnecting(true);failures++;
           // Re-read a durable snapshot before attaching to the cursor again.
           try{const current=await agentCall<AgentRun>('runs/'+key,{},controller.signal);setRun(current);
+            if(current.workspace_action&&current.workspace_action.run_id===key)actionHandler.current?.(current.workspace_action);
             if(terminal(current.state)){cursors.current.delete(key);if(current.error)setError(current.error);await reload();return;}
           }catch{ /* The existing task stays intact while the connection recovers. */ }
           await new Promise<void>(resolve=>{const timer=window.setTimeout(resolve,Math.min(3000,failures*500));controller.signal.addEventListener('abort',()=>{clearTimeout(timer);resolve();},{once:true});});
@@ -192,18 +199,30 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
       pending.current=null;
       if(value.background_research)setConversation(old=>old?{...old,research_run:value}:old);
       else{setRun(value);setPartial(value.answer)}
-      request.accepted?.();await reload();
+      request.accepted?.();
+      const fresh=await reload();
+      // A local action may finish before React subscribes to its stream.
+      // Fetch its still-pending action only for the originating submission.
+      if(value.may_open && fresh && !fresh.active_run && selected.current===request.conversation) {
+        const finished=value.workspace_action?value:await agentCall<AgentRun>('runs/'+value.id).catch(()=>null);
+        const action=finished?.workspace_action;
+        if(action && action.run_id===value.id && alive.current && selected.current===request.conversation)
+          actionHandler.current?.(action);
+      }
     }catch(e){
       if(!alive.current)return;
-      if(e instanceof AgentError&&e.status){pending.current=null;setRetryable(false);await reload();}
+      // A gateway timeout can occur after the backend accepted this UUID.
+      if(e instanceof AgentError&&e.status&&![502,504].includes(e.status)){
+        pending.current=null;setRetryable(false);request.rejected?.();await reload();
+      }
       else setRetryable(true);
       setError(errorText(e));throw e;
     }finally{if(alive.current)setSubmitting(false);}
   };
-  const send=async(text:string,options:TurnOptions={},files:ChatFile[]=[],accepted?:()=>void)=>{
+  const send=async(text:string,options:TurnOptions={},files:ChatFile[]=[],accepted?:()=>void,rejected?:()=>void)=>{
     if(!conversation||submitting||pending.current||run&&!terminal(run.state))return false;
     const id=crypto.randomUUID();
-    const request={conversation:conversation.id,accepted,body:{id,text,engine:'qwenpaw',capability:'chat',...options}};
+    const request={conversation:conversation.id,accepted,rejected,body:{id,text,engine:'qwenpaw',capability:'chat',...options}};
     pending.current=request;
     setConversation(value=>value?{...value,messages:[...value.messages,{id,role:'user',text,data:{files}}]}:value);
     await submit(request);return true;

@@ -20,12 +20,13 @@ native_sessions = sa.Table(
     sa.Column("conversation_id", sa.ForeignKey("agent_conversations.id"), nullable=False),
     sa.Column("engine", sa.String(16), nullable=False),
     sa.Column("origin", sa.String, nullable=False),
+    sa.Column("course_scope", sa.String(36), nullable=False, server_default=""),
     sa.Column("session_id", sa.String(240)),
     sa.Column("chat_id", sa.String(240)),
     sa.Column("user_id", sa.String(240), nullable=False),
     sa.Column("agent_id", sa.String(240), nullable=False),
     sa.Column("synced_order", sa.BigInteger, nullable=False),
-    sa.UniqueConstraint("conversation_id", "engine", "origin"),
+    sa.UniqueConstraint("conversation_id", "engine", "origin", "course_scope", name="uq_native_session_scope"),
     sa.UniqueConstraint("engine", "origin", "agent_id", "user_id", "session_id", name="uq_agent_native_identity"),
 )
 runs = sa.Table(
@@ -62,6 +63,23 @@ def readable_payload():
     projection so unrelated grants can still be checked without rewriting data.
     """
     return sa.cast(sa.func.replace(sa.cast(runs.c.payload, sa.Text), r"\u0000", r"\ufffd"), sa.JSON)
+
+
+def course_scope(payload):
+    """Resolve the same scope for admission, engine handoff and history tools."""
+    return ((payload.get("source") or {}).get("course_id") or
+            (payload.get("source_info") or {}).get("course_id") or
+            (payload.get("guide_request") or {}).get("course_id") or payload.get("course_hint") or "")
+
+
+def in_course(scope):
+    # Historical runs predate scoped sessions. Resolve these using their
+    # explicit source, never a guessed association from another turn.
+    previous = readable_payload()
+    return sa.func.coalesce(previous["source"]["course_id"].as_string(),
+        previous["source_info"]["course_id"].as_string(),
+        previous["guide_request"]["course_id"].as_string(),
+        previous["course_hint"].as_string()) == str(scope)
 
 
 ACTIVE_STATES = ("queued", "running", "recovering", "waiting_input", "cancelling")

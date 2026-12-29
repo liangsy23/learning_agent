@@ -72,7 +72,7 @@ async def write_brief(pipeline, writer, budget, *, topic, blocks, citations, str
         step = await writer._run_labeled_step(client=client, messages=messages, tool_schemas=None,
             protocol=pipeline._PROTOCOL_REPORT_SECTION, stream=stream, stage="reporting",
             iter_meta=meta, max_tokens=writer._budgets["report_section"]["max_tokens"],
-            reasoning_effort="none", final_meta=None)
+            reasoning_effort="high", final_meta=None)
         raw = (step.text or "").strip()
         if not raw or step.label != pipeline.LABEL_SECTION or step.stream_idle_timeout or pipeline.finish_was_truncated(step.finish_reason or ""):
             messages.append({"role":"user","content":"Write the complete short report again with the SECTION label."})

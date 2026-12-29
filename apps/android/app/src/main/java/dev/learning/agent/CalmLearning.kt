@@ -94,6 +94,9 @@ internal fun CalmLearning(
     read: (JSONObject) -> Unit,
     calendar: () -> Unit,
     manage: (FileAssignment) -> Unit,
+    recordings: (String) -> Unit = { calendar() },
+    showWeek: Boolean = false,
+    toggleWeek: (Boolean) -> Unit = {},
     cancelSearch: () -> Unit = { onSearch(false) },
     onMessage: (String) -> Unit = {},
 ) {
@@ -113,7 +116,7 @@ internal fun CalmLearning(
         }catch(e:CancellationException){throw e}
         catch(_:Exception){chatHint="暂时无法搜索对话"}
     }
-    var libFilter by remember(searching) { mutableStateOf("all") }
+    var libFilter by rememberSaveable(searching) { mutableStateOf("all") }
     var selectedTerm by rememberSaveable { mutableStateOf("") }
     var termMenuOpen by remember { mutableStateOf(false) }
 
@@ -159,6 +162,18 @@ internal fun CalmLearning(
     val courseName = selected?.optString("course").orEmpty()
     val groupedIds = if(course.isBlank()) emptySet() else setOf(course)
 
+    var weekShift by rememberSaveable { mutableIntStateOf(0) }
+    var showProducts by remember { mutableStateOf(false) }
+    if (showProducts && course.isNotBlank()) CourseProducts(client,course,read) { showProducts=false }
+    var editStyle by remember { mutableStateOf(false) }
+    if (showWeek && course.isBlank() && !searching) QuickWeek(client, weekShift, { weekShift = it },
+        { course = it; courseTab = "notes" }, { toggleWeek(false); calendar() }, { toggleWeek(false) })
+    if (editStyle && selected != null) CourseStyleDialog(client, selected, { editStyle=false }) { saved ->
+        catalogue = catalogue.map { if (it.optString("course_id") == course)
+            JSONObject(it.toString()).put("category", saved.optString("category")).put("cover", saved.optString("cover"))
+            else it }
+        editStyle=false
+    }
     val inSubpage = course.isNotBlank() || searching
     LaunchedEffect(inSubpage) { onSubpageChange(inSubpage) }
 
@@ -173,7 +188,7 @@ internal fun CalmLearning(
             return@LaunchedEffect
         }
         bodySearching = true
-        val extra = mapOf("detail" to "true")
+        val extra = mapOf("detail" to "true","expand" to "true")
         delay(220)
         try {
             for (attempt in 0..8) {
@@ -209,7 +224,11 @@ internal fun CalmLearning(
             course.isNotBlank() -> { course = ""; onQuery("") }
         }
     }
-    LaunchedEffect(query, course, courseTab, searching, libFilter) { list.scrollToItem(0) }
+    val filterKey = listOf(query,course,courseTab,searching,libFilter).joinToString("|")
+    var lastFilter by rememberSaveable { mutableStateOf(filterKey) }
+    LaunchedEffect(filterKey) {
+        if(lastFilter!=filterKey) { lastFilter=filterKey; list.scrollToItem(0) }
+    }
 
     Column(Modifier.fillMaxSize().background(if (inSubpage) Color(0xFFFAFBFC) else Color.White)) {
         // Sticky Fixed Header for Course Detail or Full Library (NEVER scrolls off-screen!)
@@ -285,7 +304,7 @@ internal fun CalmLearning(
                         CalmIcon("back", "返回") { cancelSearch() }
                         TextField(
                             query, onQuery,
-                            placeholder = { Text("搜索对话、资料、笔记或课程…", fontSize = 14.sp) },
+                            placeholder = { Text("搜索对话、资料、录音、作业本…", fontSize = 14.sp) },
                             singleLine = true,
                             modifier = Modifier.weight(1f).focusRequester(focus).padding(end = 8.dp),
                             shape = RoundedCornerShape(14.dp),
@@ -303,7 +322,7 @@ internal fun CalmLearning(
                     ) {
                         listOf(
                             "all" to "全部",
-                            "chat" to "对话", "files" to "资料", "notes" to "笔记", "courses" to "课程",
+                            "chat" to "对话", "files" to "资料", "notes" to "笔记", "courses" to "课程", "audio" to "录音", "books" to "作业本",
                             "unassigned" to if (unassignedCount > 0) "未归类 ($unassignedCount)" else "未归类",
                         ).forEach { (id, label) ->
                             FilterChip(
@@ -335,7 +354,7 @@ internal fun CalmLearning(
 
             // ============ 1. LEARN HOME ============
             if (!inSubpage && query.isBlank()) {
-                item { StudyStatus(client,timezone.toZoneId(),calendar,{course=it;courseTab="notes"},read) }
+                item { StudyStatus(client,timezone.toZoneId(),{toggleWeek(true)},{course=it;courseTab="notes"},read) }
                 val src=recent?.optJSONObject("source")
                 val lastNote=notes.filter{it.optionalText("id")!=src?.optionalText("note_id")}.maxByOrNull{it.optDouble("updated_at",0.0)}
                 val previous=history.mapNotNull{id->client.files.find{it.id==id&&!it.isAttachment()&&it.id!=src?.optionalText("asset_id")}}.firstOrNull()
@@ -390,7 +409,7 @@ internal fun CalmLearning(
                             val caption=if(termOnly)c.optString("term") else n?.optionalText("title")?:a?.name?:c.optionalText("teacher").orEmpty()
                             val choose={course=id;courseTab="notes"}
                             Box(Modifier.weight(1f)){
-                                ShelfCourse(c.optString("course"),visibleCourses.indexOf(c),layout,caption,when{termOnly->"calendar";n!=null->"edit";a!=null->"file";else->"user"},choose){
+                                ShelfCourse(c.optString("course"),visibleCourses.indexOf(c),layout,c.optionalText("category")?:caption,when{termOnly->"calendar";n!=null->"edit";a!=null->"file";else->"user"},choose,c.optionalText("cover")){
                                     when{termOnly->choose();n!=null->read(n.asReaderNote());a!=null->read(a.studySource());else->choose()}
                                 }
                             }
@@ -398,11 +417,24 @@ internal fun CalmLearning(
                         if(pair.size<cols)Spacer(Modifier.weight(1f))
                     }
                 }
-                if(visibleCourses.isEmpty())item{OutlinedButton(onClick=calendar){Text("导入与管理课表")}}
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        TextButton(onClick={manage(FileAssignment())}) { Text("管理课程资料") }
+                        if(visibleCourses.isEmpty())TextButton(onClick=calendar){ Text("导入与管理课表") }
+                    }
+                }
             }
 
             // ============ 2. COURSE DETAIL (SEGMENTED TABS) ============
             else if (!searching && course.isNotBlank()) {
+                item {
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        TextButton(onClick = { recordings(course) }) { Text("课堂录音与转写") }
+                        TextButton(onClick = { showProducts=true }) { Text("作业与成果") }
+                        TextButton(onClick = { editStyle=true }) { Text("分类与封面") }
+                        TextButton(onClick = calendar) { Text("管理课表") }
+                    }
+                }
                 when (courseTab) {
                     "notes" -> {
                         val courseNotes = notes.filter { it.optJSONObject("source")?.optString("course_id") in groupedIds }
@@ -447,9 +479,6 @@ internal fun CalmLearning(
                             }
                         }
                     }
-                }
-                item {
-                    TextButton(onClick = calendar) { Text("查看课堂与录音 ›", fontSize = 13.sp) }
                 }
             }
 
@@ -515,11 +544,16 @@ internal fun CalmLearning(
                 }
 
                 // Full-text body search hits from backend /api/workspace/library-search
-                if (q.length >= 2 && (showFiles||showNotes)) {
+                if (q.length >= 2 && (showFiles||showNotes||libFilter=="audio"||libFilter=="books")) {
                     val matches=bodyMatches.filter { hit->
                         val src=hit.optJSONObject("source")
                         val note=src?.optionalText("note_id")!=null
-                        (if(note)showNotes else showFiles) && (libFilter!="unassigned" || src?.optionalText("course_id")==null)
+                        (when {
+                            note -> showNotes
+                            src?.optionalText("book_id")!=null -> libFilter=="all" || libFilter=="books"
+                            src?.optionalText("recording_id")!=null -> libFilter=="all" || libFilter=="audio"
+                            else -> showFiles
+                        }) && (libFilter!="unassigned" || src?.optionalText("course_id")==null)
                     }
                     item {
                         Text(
@@ -535,7 +569,7 @@ internal fun CalmLearning(
                     }
                     items(matches, key = { item ->
                         val s = item.optJSONObject("source")
-                        "body-${s?.optString("asset_id")}-${s?.optString("note_id")}-${s?.optInt("page")}"
+                        "body-${s?.optString("book_id")}-${s?.optString("recording_id")}-${s?.optInt("segment")}-${s?.optString("asset_id")}-${s?.optString("note_id")}-${s?.optInt("page")}"
                     }) { item ->
                         val src = item.optJSONObject("source") ?: JSONObject()
                         val p = src.optInt("page", 0)

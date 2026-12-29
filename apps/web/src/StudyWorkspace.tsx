@@ -5,6 +5,8 @@ import "./StudyWorkspace.css";
 import ChatMarkdown from "./ChatMarkdown";
 
 export type StudySource = {
+  snapshot_id?:string;
+  selection?:import('./CoursePdf').ReaderSelection;status?:string;
   folder?: string;
   tags?: string[];
   related_notes?: string[];

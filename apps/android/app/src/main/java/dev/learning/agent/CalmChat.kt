@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import kotlinx.coroutines.flow.collect
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -43,6 +44,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
+internal fun studyWriteTarget(receipt:org.json.JSONObject):org.json.JSONObject? {
+    val note=receipt.optString("kind")=="note"
+    if(!note && receipt.optString("kind")!="annotation")return null
+    val key=if(note)"note_id" else "asset_id"
+    val id=receipt.optionalText(key) ?: return null
+    if(runCatching{java.util.UUID.fromString(id).toString()}.getOrNull()!=id)return null
+    val target=org.json.JSONObject().put(key,id)
+    if(note) {
+        if(receipt.opt("created")==true && receipt.opt("revision")==1)
+            target.put("undo_revision",1)
+    } else {
+        val page=receipt.optInt("page")
+        if(page<=0)return null
+        target.put("page",page)
+    }
+    return target
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CalmChat(client: Client, openExam: () -> Unit, record: () -> Unit, upload: () -> Unit, openFile: (org.json.JSONObject) -> Unit, saveFile: (Asset) -> Unit, showGoal: (String) -> Unit = {}, quiet: Boolean = false, camera: () -> Unit = {}, pendingMessage:String="", consumed:()->Unit={}, resumeReader:(()->Unit)?=null, dismissResume:()->Unit={}) {
@@ -50,6 +69,10 @@ internal fun CalmChat(client: Client, openExam: () -> Unit, record: () -> Unit, 
     var query by rememberSaveable { mutableStateOf("") }
     var add by remember { mutableStateOf(false) }
     var speech by remember { mutableStateOf(false) }
+    var dictation by remember { mutableStateOf(false) }
+    var materials by remember { mutableStateOf(false) }
+    var html by remember(client.conversationId) {mutableStateOf<org.json.JSONObject?>(null)}
+    html?.let { file -> ChatHtml(client,file){html=null} }
     var selected by remember { mutableStateOf<String?>(null) }
     var selectedMessage by remember { mutableStateOf<ChatMessage?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -90,10 +113,58 @@ internal fun CalmChat(client: Client, openExam: () -> Unit, record: () -> Unit, 
     }
     val pendingPage = mayContinue && client.messages.takeLast(60).any { it.data.has("page_wait") }
     val window = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(client,client.conversationId) {onDispose{client.leaveChatView()}}
+    val requested=client.pendingWorkspaceAction
+    LaunchedEffect(requested) {
+        val action=requested ?: return@LaunchedEffect
+        if(!window.hasWindowFocus() || client.chatSearchOpen || client.chatHistoryOpen || add || speech || materials ||
+            contextPage!=null || selected!=null || !following){
+            client.acknowledgeWorkspace(action,"deferred");return@LaunchedEffect
+        }
+        try {
+            val target=action.getJSONObject("target")
+            val source=when(action.optString("op")) {
+                "open_page","focus_region"->client.openSnapshot(action.getString("workspace_ref")).also{
+                    require(it.getString("asset_id")==target.getString("id") && it.getInt("page")==target.getInt("page") &&
+                        it.getJSONObject("workspace").getJSONObject("target").getString("revision")==target.getString("revision"))
+                }
+                "open_note"->org.json.JSONObject().put("note_id",target.getString("id"))
+                "open_recording","open_html"->org.json.JSONObject(target.toString())
+                else->{client.acknowledgeWorkspace(action,"rejected");return@LaunchedEffect}
+            }
+            if(!window.hasWindowFocus() || !client.startWorkspace(action)) {
+                client.acknowledgeWorkspace(action,"deferred");return@LaunchedEffect
+            }
+            source.put("_action",action.getString("action_id"))
+            if (action.optString("op")=="open_html") html=source else openFile(source)
+        }catch(e:kotlinx.coroutines.CancellationException){throw e}
+        catch(_:Exception){client.acknowledgeWorkspace(action,"failed");searchError="未能定位，原件可能已变更。"}
+    }
     LaunchedEffect(pendingPage, client.conversationId) {
         while (pendingPage) {
             kotlinx.coroutines.delay(10_000)
             if (window.hasWindowFocus()) client.refreshPageRequests()
+        }
+    }
+    var backFromQuote by remember(client.conversationId) { mutableStateOf<(() -> Unit)?>(null) }
+    fun followQuote(id:String) {
+        val history=contextPage
+        val pos=list.firstVisibleItemIndex
+        val offset=list.firstVisibleItemScrollOffset
+        val cid=client.conversationId
+        scope.launch {
+            try {
+                val page=if(visibleMessages.none { it.id==id })
+                    (client.apiCall("agent/conversations/$cid/messages/$id/context") as org.json.JSONObject)
+                    .getJSONArray("messages").objects().map(ChatMessage::from) else history
+                if(cid!=client.conversationId)return@launch
+                backFromQuote={
+                    focused="";contextPage=history;backFromQuote=null
+                    list.requestScrollToItem(pos,offset)
+                }
+                contextPage=page;focused=id
+            } catch(e:kotlinx.coroutines.CancellationException){throw e}
+            catch(_:Exception){searchError="这条引用消息暂时无法读取"}
         }
     }
     LaunchedEffect(client.conversationId){contextPage=null;focused=""}
@@ -189,7 +260,8 @@ internal fun CalmChat(client: Client, openExam: () -> Unit, record: () -> Unit, 
                 }}){Text(item.getString("text").take(135),maxLines=2,overflow=TextOverflow.Ellipsis)}
             }
         }
-        if(contextPage!=null)TextButton(onClick={contextPage=null;focused="";list.requestScrollToItem(0)}){Text("回到最新消息")}
+        if(backFromQuote!=null)TextButton(onClick={backFromQuote?.invoke()}){Text("返回引用处")}
+        else if(contextPage!=null)TextButton(onClick={contextPage=null;focused="";list.requestScrollToItem(0)}){Text("回到最新消息")}
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 state = list, reverseLayout = true, modifier = Modifier.fillMaxSize().testTag("chat-messages").pointerInput(newestStudy?.id) {
@@ -227,209 +299,260 @@ internal fun CalmChat(client: Client, openExam: () -> Unit, record: () -> Unit, 
                     }
                 }
                 items(visibleMessages, key = ::chatItemKey) { message ->
-                    val teaching = message.data.optJSONObject("teaching")
-                    val opportunity = message.data.optJSONObject("opportunity")?.takeUnless { assessment }
-                    val cards = message.data.optJSONArray("activities")?.objects().orEmpty().filter { studyNames.containsKey(it.optString("kind")) }
-                    val quizzes = cards.filter { it.optString("kind") == "quiz" }
-                    val issue = message.data.optJSONObject("study_issue")
-                    val retrySkill = message.data.optString("study_retry").takeIf { it.isNotEmpty() }
-                    val materials = message.data.optJSONArray("study_materials")?.objects().orEmpty()
-                    val found = message.data.optJSONArray("study_pages")?.objects().orEmpty()
-                    if (found.isNotEmpty()) {
-                        StudyPages(client, message, found, pendingGuide != null, openFile) { text, hint ->
-                            query = ""; contextPage = null; focused = ""
-                            client.askStudy(text, hint)
-                            scrollOnSend = true
-                        }
-                        if (opportunity != null) ExperimentCard(client, opportunity, openFile)
-                        return@items
-                    }
-                    val resumed = message.data.has("study_resumed")
-                    val guide = message.data.optJSONObject("study_guide")
-                    if (guide != null && cards.size == 1) {
-                        val clue = pendingGuide != null && guide.optString("root") == pendingGuide.optString("root") &&
-                            guide.optInt("step") < pendingGuide.optInt("step")
-                        var expanded by rememberSaveable(message.id, clue) { mutableStateOf(!clue) }
-                        if (clue) TextButton(onClick = { expanded = !expanded }) {
-                            Text(if (expanded) "收起提示" else "回看第 " + guide.optInt("step") + " 步 · 含解题线索",
-                                color = CalmBlue)
-                        }
-                        if (expanded) GuidedStep(client, guide, message.text, cards.first(), openFile) { text, hint ->
-                            query = ""; contextPage = null; focused = ""
-                            client.askStudy(text, hint)
-                            scrollOnSend = true
-                        }
-                        if (expanded && teaching != null) TeachingCard(client, teaching, openFile)
-                        if (expanded && opportunity != null) ExperimentCard(client, opportunity, openFile)
-                        return@items
-                    }
-                    if (cards.isNotEmpty() || issue != null || retrySkill != null || resumed || materials.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            val ask: StudyQuestion = { text, hint ->
+                    // Reverse only turn order. Compose otherwise reverses separate children in each item too.
+                    Column(Modifier.fillMaxWidth()) messageContent@{
+                        val teaching = message.data.optJSONObject("teaching")
+                        val opportunity = message.data.optJSONObject("opportunity")?.takeUnless { assessment }
+                        val cards = message.data.optJSONArray("activities")?.objects().orEmpty().filter { studyNames.containsKey(it.optString("kind")) }
+                        val quizzes = cards.filter { it.optString("kind") == "quiz" }
+                        val issue = message.data.optJSONObject("study_issue")
+                        val retrySkill = message.data.optString("study_retry").takeIf { it.isNotEmpty() }
+                        val materials = message.data.optJSONArray("study_materials")?.objects().orEmpty()
+                        val found = message.data.optJSONArray("study_pages")?.objects().orEmpty()
+                        if (found.isNotEmpty()) {
+                            StudyPages(client, message, found, pendingGuide != null, openFile) { text, hint ->
                                 query = ""; contextPage = null; focused = ""
                                 client.askStudy(text, hint)
                                 scrollOnSend = true
                             }
-                            StudyMaterials(client, message, materials, ask, openFile)
-                            if (quizzes.isNotEmpty()) {
-                                var current by rememberSaveable(message.id) {
-                                    mutableIntStateOf(quizzes.indexOfFirst { it.isNull("answer") && it.optJSONObject("draft")?.optBoolean("skipped") != true }.coerceAtLeast(0))
-                                }
-                                val index = current.coerceIn(quizzes.indices)
-                                if (quizzes.size > 1) StudyPager(index, quizzes.size, "题") { current = it }
-                                val quiz = quizzes[index]
-                                key(quiz.getString("id")) { StudySheet(client, quiz, openFile, ask) }
+                            if (opportunity != null) ExperimentCard(client, opportunity, openFile)
+                            AnswerActions(client,message,assessment,{target->
+                                if(target.optString("name").substringAfterLast('.').lowercase() in setOf("html","htm"))
+                                    html=org.json.JSONObject(target.toString()).put("id",target.getString("asset_id"))
+                                else openFile(target)
+                            }){searchError=it}
+                            return@messageContent
+                        }
+                        val resumed = message.data.has("study_resumed")
+                        val guide = message.data.optJSONObject("study_guide")
+                        if (guide != null && cards.size == 1) {
+                            val clue = pendingGuide != null && guide.optString("root") == pendingGuide.optString("root") &&
+                                guide.optInt("step") < pendingGuide.optInt("step")
+                            var expanded by rememberSaveable(message.id, clue) { mutableStateOf(!clue) }
+                            if (clue) TextButton(onClick = { expanded = !expanded }) {
+                                Text(if (expanded) "收起提示" else "回看第 " + guide.optInt("step") + " 步 · 含解题线索",
+                                    color = CalmBlue)
                             }
-                            cards.filterNot { it.optString("kind") == "quiz" }.forEach { card ->
-                                key(card.getString("id")) {
-                                    var expanded by rememberSaveable { mutableStateOf(quizzes.isEmpty()) }
-                                    if (quizzes.isNotEmpty()) TextButton(onClick = { expanded = !expanded }) {
-                                        Text(if (expanded) "收起提示" else "查看" + studyNames[card.getString("kind")] + " · 含解题线索")
+                            if (expanded) GuidedStep(client, guide, message.text, cards.first(), openFile) { text, hint ->
+                                query = ""; contextPage = null; focused = ""
+                                client.askStudy(text, hint)
+                                scrollOnSend = true
+                            }
+                            if (expanded && teaching != null) TeachingCard(client, teaching, openFile)
+                            if (expanded && opportunity != null) ExperimentCard(client, opportunity, openFile)
+                            AnswerActions(client,message,assessment,{target->
+                                if(target.optString("name").substringAfterLast('.').lowercase() in setOf("html","htm"))
+                                    html=org.json.JSONObject(target.toString()).put("id",target.getString("asset_id"))
+                                else openFile(target)
+                            }){searchError=it}
+                            return@messageContent
+                        }
+                        if (cards.isNotEmpty() || issue != null || retrySkill != null || resumed || materials.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                val ask: StudyQuestion = { text, hint ->
+                                    query = ""; contextPage = null; focused = ""
+                                    client.askStudy(text, hint)
+                                    scrollOnSend = true
+                                }
+                                StudyMaterials(client, message, materials, ask, openFile)
+                                if (quizzes.isNotEmpty()) {
+                                    var current by rememberSaveable(message.id) {
+                                        mutableIntStateOf(quizzes.indexOfFirst { it.isNull("answer") && it.optJSONObject("draft")?.optBoolean("skipped") != true }.coerceAtLeast(0))
                                     }
-                                    if (expanded) StudySheet(client, card, openFile, ask)
+                                    val index = current.coerceIn(quizzes.indices)
+                                    if (quizzes.size > 1) StudyPager(index, quizzes.size, "题") { current = it }
+                                    val quiz = quizzes[index]
+                                    key(quiz.getString("id")) { StudySheet(client, quiz, openFile, ask) }
                                 }
-                            }
-                            if (resumed) Text("已在后面的消息中继续", color = CalmMuted, fontSize = 14.sp)
-                            if (retrySkill != null) {
-                                Text(message.text, color = CalmMuted)
-                                TextButton(enabled = client.canAskStudy, onClick = {
-                                    ask("重试刚才的" + (studyNames[retrySkill] ?: "学习活动"),
-                                        org.json.JSONObject().put("retry_skill", message.runId))
-                                }) { Text("用原资料重试") }
-                            }
-                            if (issue != null) {
-                                Text(issue.getString("message"), color = CalmMuted)
-                                TextButton(enabled = client.canAskStudy,
-                                    onClick = { ask("只补剩下的题", org.json.JSONObject().put("retry_run", message.runId)) }) {
-                                    Text("只补 " + issue.optInt("missing") + " 道")
+                                cards.filterNot { it.optString("kind") == "quiz" }.forEach { card ->
+                                    key(card.getString("id")) {
+                                        var expanded by rememberSaveable { mutableStateOf(quizzes.isEmpty()) }
+                                        if (quizzes.isNotEmpty()) TextButton(onClick = { expanded = !expanded }) {
+                                            Text(if (expanded) "收起提示" else "查看" + studyNames[card.getString("kind")] + " · 含解题线索")
+                                        }
+                                        if (expanded) StudySheet(client, card, openFile, ask)
+                                    }
                                 }
-                            }
-                        }
-                        if (opportunity != null) ExperimentCard(client, opportunity, openFile)
-                        return@items
-                    }
-                    CalmBubble(if (message.data.optJSONArray("products")?.objects()?.any { it.has("visualization")||it.has("research_report") } == true) "" else message.text, message.role == "user", highlighted = focused==message.id, extra = {
-                        if (message.data.has("guide_retry") || message.data.has("guide_options") || message.data.has("guide_material")) {
-                            GuideChoices(client, message.data) { text, hint ->
-                                query = ""; contextPage = null; focused = ""
-                                client.askStudy(text, hint)
-                                scrollOnSend = true
-                            }
-                        }
-                        if (teaching != null) TeachingCard(client, teaching, openFile)
-                        if (opportunity != null) ExperimentCard(client, opportunity, openFile)
-                        message.data.optJSONObject("study_now")?.let {
-                            StudyNow(client, NextPlace.Link, openFile, link = it)
-                        }
-                        message.data.optionalText("study_week")?.let {
-                            StudyWeek(client, openFile, anchor = it)
-                        }
-                        val references = message.data.optJSONArray("reference_pages")?.objects().orEmpty()
-                        if (references.isNotEmpty()) {
-                            val fallback = message.data.optBoolean("page_fallback")
-                            var expanded by rememberSaveable(message.id, pendingGuide != null) {
-                                mutableStateOf(fallback && pendingGuide == null)
-                            }
-                            TextButton(onClick = { expanded = !expanded }) {
-                                Text(when {
-                                    expanded -> "收起参考原文"
-                                    pendingGuide != null -> "回看参考原文 · 含解题线索"
-                                    fallback -> "查到的原页"
-                                    else -> "本次参考 · 查看原文或接着练"
-                                }, color = CalmBlue)
-                            }
-                            if (expanded) StudyPages(client, message, references, false, openFile) { text, hint ->
-                                query = ""; contextPage = null; focused = ""
-                                client.askStudy(text, hint)
-                                scrollOnSend = true
-                            }
-                        }
-                        val location = message.data.optJSONObject("study_source")
-                        message.data.optJSONObject("study_prompt")?.let { original ->
-                            var expanded by rememberSaveable(message.id) { mutableStateOf(false) }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { expanded = !expanded }) {
-                                    Text(if (expanded) "收起原题" else "查看原题与选项")
-                                }
-                                if (!assessment && !message.data.isNull("study_receipt") && location?.optBoolean("unavailable") != true && location?.optBoolean("changed") != true) {
+                                if (resumed) Text("已在后面的消息中继续", color = CalmMuted, fontSize = 14.sp)
+                                if (retrySkill != null) {
+                                    Text(message.text, color = CalmMuted)
                                     TextButton(enabled = client.canAskStudy, onClick = {
-                                        query = ""; contextPage = null; focused = ""
-                                        client.askStudy("换个条件，再考我一道变式题", org.json.JSONObject()
-                                            .put("activity_id", message.data.getString("study_receipt")))
-                                        scrollOnSend = true
-                                    }) { Text("再练一道") }
+                                        ask("重试刚才的" + (studyNames[retrySkill] ?: "学习活动"),
+                                            org.json.JSONObject().put("retry_skill", message.runId))
+                                    }) { Text("用原资料重试") }
+                                }
+                                if (issue != null) {
+                                    Text(issue.getString("message"), color = CalmMuted)
+                                    TextButton(enabled = client.canAskStudy,
+                                        onClick = { ask("只补剩下的题", org.json.JSONObject().put("retry_run", message.runId)) }) {
+                                        Text("只补 " + issue.optInt("missing") + " 道")
+                                    }
                                 }
                             }
-                            if (expanded) {
-                                LearningText(original.getString("question"))
-                                val choices = original.getJSONArray("options")
-                                repeat(choices.length()) { n -> LearningText(('A' + n) + "  " + choices.getString(n)) }
+                            if (opportunity != null) ExperimentCard(client, opportunity, openFile)
+                            AnswerActions(client,message,assessment,{target->
+                                if(target.optString("name").substringAfterLast('.').lowercase() in setOf("html","htm"))
+                                    html=org.json.JSONObject(target.toString()).put("id",target.getString("asset_id"))
+                                else openFile(target)
+                            }){searchError=it}
+                            return@messageContent
+                        }
+                        CalmBubble(if (message.data.optJSONArray("products")?.objects()?.any { it.has("visualization")||it.has("research_report") } == true) "" else message.text, message.role == "user", highlighted = focused==message.id, extra = {
+                            if (message.data.has("guide_retry") || message.data.has("guide_options") || message.data.has("guide_material")) {
+                                GuideChoices(client, message.data) { text, hint ->
+                                    query = ""; contextPage = null; focused = ""
+                                    client.askStudy(text, hint)
+                                    scrollOnSend = true
+                                }
                             }
-                        }
-                        location?.let { StudyLocation(it, openFile) }
-                        message.data.optJSONArray("reminders")?.objects()?.forEach { goal ->
-                            ReminderReceipt(client, goal, showGoal)
-                        }
-                        message.data.optJSONArray("products")?.objects()?.forEach { product ->
-                            product.optJSONObject("mastery_question")?.let { card -> AgentMasteryCard(client, card) }
-                            product.optJSONObject("research_outline")?.let { outline -> AgentResearchOutline(client, message, outline) }
-                            product.optJSONObject("visualization")?.let { value -> AgentVisualization(value) }
-                            product.optJSONObject("research_report")?.let { AgentReport(client,message) }
-                            if (product.optJSONObject("research_report")?.optBoolean("partial") == true) Text("部分研究未完成，可补充资料后继续。", color = CalmMuted)
-                        }
-                        if(message.data.optString("kind")=="scheduled_result")Text(message.data.optString("title","安排的工作")+" · "+when(message.data.optString("state")){"success"->"运行结果";"error"->"运行未成功";"cancelled"->"已停止";else->"运行结果"},fontSize=12.sp,color=CalmMuted)
-                        val products=message.data.optJSONArray("products")?.objects().orEmpty()
-                        val visuals=products.count{ it.has("visualization") }
-                        val report=products.any{ it.has("research_report") }
-                        if(visuals>0||report){
-                            val action:(Int?)->Unit={index->scope.launch{
-                                try{
-                                    val body=org.json.JSONObject()
-                                    if(index!=null)body.put("visualization",index)
-                                    val source=client.chatContext?.optionalText("course_id")
-                                    if(source!=null)body.put("course_id",source)
-                                    val result=client.apiCall("agent/conversations/${client.conversationId}/messages/${message.id}/collect","POST",body) as org.json.JSONObject
-                                    openFile((result.optJSONObject("source")?:org.json.JSONObject()).put("note_id",result.getString("id")))
-                                }catch(e:kotlinx.coroutines.CancellationException){throw e}
-                                catch(_:Exception){searchError="学习成果暂时无法保存"}
-                            }}
-                            if(report)TextButton(onClick={action(null)}){Text("收进资料库")}
-                            repeat(visuals){index->TextButton(onClick={action(index)}){Text(if(visuals>1)"保存图 "+(index+1)+" 到资料库" else "收进资料库")}}
-                        }
-                        message.data.optJSONArray("files")?.objects()?.forEach { file ->
-                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                                TextButton(onClick={openFile(org.json.JSONObject().put("asset_id",file.getString("id")).put("name",file.getString("name")))},modifier=Modifier.weight(1f)){
-                                    Column {
-                                        Text(file.getString("name"),color=MaterialTheme.colorScheme.onSurface)
-                                        file.optString("preparation").takeIf { it.isNotBlank() }?.let {
-                                            Text(it,fontSize=12.sp,lineHeight=17.sp,color=CalmMuted)
+                            if (teaching != null) TeachingCard(client, teaching, openFile)
+                            if (opportunity != null) ExperimentCard(client, opportunity, openFile)
+                            message.data.optJSONObject("study_now")?.let {
+                                StudyNow(client, NextPlace.Link, openFile, link = it)
+                            }
+                            message.data.optionalText("study_week")?.let {
+                                StudyWeek(client, openFile, anchor = it)
+                            }
+                            val references = message.data.optJSONArray("reference_pages")?.objects().orEmpty()
+                            if (references.isNotEmpty()) {
+                                val fallback = message.data.optBoolean("page_fallback")
+                                var expanded by rememberSaveable(message.id, pendingGuide != null) {
+                                    mutableStateOf(fallback && pendingGuide == null)
+                                }
+                                TextButton(onClick = { expanded = !expanded }) {
+                                    Text(when {
+                                        expanded -> "收起参考原文"
+                                        pendingGuide != null -> "回看参考原文 · 含解题线索"
+                                        fallback -> "查到的原页"
+                                        else -> "本次参考 · 查看原文或接着练"
+                                    }, color = CalmBlue)
+                                }
+                                if (expanded) StudyPages(client, message, references, false, openFile) { text, hint ->
+                                    query = ""; contextPage = null; focused = ""
+                                    client.askStudy(text, hint)
+                                    scrollOnSend = true
+                                }
+                            }
+                            message.data.optJSONObject("study_prompt")?.let { original ->
+                                var expanded by rememberSaveable(message.id) { mutableStateOf(false) }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(onClick = { expanded = !expanded }) {
+                                        Text(if (expanded) "收起原题" else "查看原题与选项")
+                                    }
+                                }
+                                if (expanded) {
+                                    LearningText(original.getString("question"))
+                                    val choices = original.getJSONArray("options")
+                                    repeat(choices.length()) { n -> LearningText(('A' + n) + "  " + choices.getString(n)) }
+                                }
+                            }
+                            message.data.optJSONObject("context")?.optJSONObject("method_state")?.takeIf{it.optString("kind")=="wave"}?.let{state->
+                                WaveTrial.read(state)?.let{wave->
+                                    var expanded by remember(message.id){mutableStateOf(false)}
+                                    WavePreview(wave)
+                                    TextButton(onClick={expanded=true}){Text("放大交互图 · "+wave.zl+" Ω")}
+                                    if(expanded)WaveDialog(org.json.JSONObject().put("state",state).put("back","返回消息"),client){expanded=false}
+                                }
+                            }
+                            message.data.optJSONObject("study_source")?.let { StudyLocation(it, openFile) }
+                            if(message.role=="assistant")message.data.optJSONArray("receipts")?.objects()?.forEach { receipt ->
+                                studyWriteTarget(receipt)?.let { target ->
+                                    val label=if(target.has("note_id"))"查看已保存的笔记" else "查看原页批注"
+                                    val page=receipt.optInt("page")
+                                    TextButton(onClick={openFile(target)}) {
+                                        Text(label+if(page>0)" · 第 $page 页" else "")
+                                    }
+                                }
+                            }
+                            message.data.optJSONArray("reminders")?.objects()?.forEach { goal ->
+                                ReminderReceipt(client, goal, showGoal)
+                            }
+                            message.data.optJSONArray("products")?.objects()?.forEach { product ->
+                                product.optJSONObject("mastery_question")?.let { card -> AgentMasteryCard(client, card) }
+                                product.optJSONObject("research_outline")?.let { outline -> AgentResearchOutline(client, message, outline) }
+                                product.optJSONObject("visualization")?.let { value -> AgentVisualization(value) }
+                                product.optJSONObject("research_report")?.let { AgentReport(client,message,openFile=openFile) }
+                                if (product.optJSONObject("research_report")?.optBoolean("partial") == true) Text("部分研究未完成，可补充资料后继续。", color = CalmMuted)
+                            }
+                            if(message.data.optString("kind")=="scheduled_result")Text(message.data.optString("title","安排的工作")+" · "+when(message.data.optString("state")){"success"->"运行结果";"error"->"运行未成功";"cancelled"->"已停止";else->"运行结果"},fontSize=12.sp,color=CalmMuted)
+                            val products=message.data.optJSONArray("products")?.objects().orEmpty()
+                            val visuals=products.count{ it.has("visualization") }
+                            val report=products.any{ it.has("research_report") }
+                            if(visuals>0||report){
+                                val action:(Int?)->Unit={index->scope.launch{
+                                    try{
+                                        val body=org.json.JSONObject()
+                                        if(index!=null)body.put("visualization",index)
+                                        val result=client.apiCall("agent/conversations/${client.conversationId}/messages/${message.id}/collect","POST",body) as org.json.JSONObject
+                                        openFile((result.optJSONObject("source")?:org.json.JSONObject()).put("note_id",result.getString("id")))
+                                    }catch(e:kotlinx.coroutines.CancellationException){throw e}
+                                    catch(_:Exception){searchError="学习成果暂时无法保存"}
+                                }}
+                                if(report)TextButton(onClick={action(null)}){Text("收进资料库")}
+                                repeat(visuals){index->TextButton(onClick={action(index)}){Text(if(visuals>1)"保存图 "+(index+1)+" 到资料库" else "收进资料库")}}
+                            }
+                            message.data.optJSONArray("files")?.objects()?.forEach { file ->
+                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                    TextButton(onClick={
+                                        if(file.getString("name").substringAfterLast('.').lowercase() in setOf("html","htm")) html=file
+                                        else openFile(org.json.JSONObject().put("asset_id",file.getString("id")).put("name",file.getString("name")))
+                                    },modifier=Modifier.weight(1f)){
+                                        Column {
+                                            Text(file.getString("name"),color=MaterialTheme.colorScheme.onSurface)
+                                            file.optString("preparation").takeIf { it.isNotBlank() }?.let {
+                                                Text(it,fontSize=12.sp,lineHeight=17.sp,color=CalmMuted)
+                                            }
                                         }
                                     }
+                                    TextButton(onClick={saveFile(Asset(file.getString("id"),file.getString("name"),file.getLong("size")))}){Text("保存")}
                                 }
-                                TextButton(onClick={saveFile(Asset(file.getString("id"),file.getString("name"),file.getLong("size")))}){Text("保存")}
+                                file.optJSONObject("coverage")?.let{ coverage ->
+                                    var expanded by remember { mutableStateOf(false) }
+                                    val missing=coverage.optString("missing")
+                                    var page by remember{mutableStateOf(coverage.optInt("first").toString())}
+                                    TextButton(onClick={expanded=!expanded}){Text("缺页或部分正文 · $missing")}
+                                    if(expanded) {
+                                        Text("已附正文或页图 · "+coverage.optString("included").ifBlank{"无"})
+                                        OutlinedTextField(page,{page=it.filter(Char::isDigit).take(6)},label={Text("补读页码")},singleLine=true)
+                                        TextButton(onClick={
+                                            client.ask(org.json.JSONObject().put("engine","qwenpaw").put("capability","chat")
+                                                .put("config",org.json.JSONObject().put("auto_route",false))
+                                                .put("quoted_message_id",message.id)
+                                                .put("attachment_ids",org.json.JSONArray().put(file.getString("id"))),
+                                                "请补读第 $page 页，核对补读内容是否影响原问题的结论。")
+                                        },enabled=client.canAskStudy && (page.toIntOrNull()?:0) in 1..coverage.getInt("count")){Text("补读这一页")}
+                                    }
+                                }
                             }
+                        }) { selectedMessage = message.takeIf { it.ordinal > 0 && it.role in setOf("user","assistant") }; selected = it }
+                        if(message.role=="user"&&message.data.optBoolean("can_restore"))
+                            TextButton(onClick={client.restoreQuestion(message)},enabled=!client.chatBusy&&!client.chatSubmitting&&!client.chatWaiting&&!client.chatNeedsRefresh){Text("未完成 · 取回原问题")}
+                        val reference = message.data.optJSONObject("context")
+                        ResearchProgress(message.data.optJSONObject("research_progress"))
+                        if(message.data.has("research_from")&&message.data.optString("research_state")!="completed")
+                            ContinueResearch(client,message)
+                        reference?.optionalText("quoted_message_id")?.let { id ->
+                            TextButton(onClick={followQuote(id)}) {Text("“ " + (client.messages.find{it.id==id}?.text?.take(56)?:"查看引用消息"),maxLines=2)}
                         }
-                    }) { selectedMessage = message.takeIf { it.ordinal > 0 && it.role in setOf("user","assistant") }; selected = it }
-                    val snapshot = message.data.optJSONObject("context")?.optJSONObject("workspace")
-                    if (snapshot != null) {
-                        val target = snapshot.optJSONObject("target")
-                        TextButton(onClick = { scope.launch {
-                            try { openFile(client.openSnapshot(snapshot.getString("workspace_ref"))) }
-                            catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                            catch (_: Exception) { searchError = "暂时无法打开原页，请检查网络和资料权限。" }
-                        } }) { Text("查看" + (if (snapshot.has("selection")) "选区" else "原件") +
-                            " · " + snapshot.optString("title") + " 第 " + target?.optInt("page") + " 页") }
-                    }
-                    if(message.role!="user"&&message.text.isNotBlank()&&message.data.optString("kind") !in listOf("question","scheduled_result")&&
-                        message.data.optJSONArray("products")?.objects()?.none{it.has("visualization")||it.has("research_report")}!=false){
-                        val source=message.data.optJSONObject("study_source")
-                        AnswerActions(client,message.text,source,!assessment&&!message.data.has("study_prompt")&&!message.data.has("study_now")&&
-                            source?.optBoolean("unavailable")!=true&&source?.optBoolean("changed")!=true&&
-                            (message.data.optJSONArray("reminders")?.length()?:0)==0,openFile,message.data.optionalText("study_skill").orEmpty()){prompt->
-                            query="";contextPage=null;focused=""
-                            client.askStudy(prompt,null)
-                            scrollOnSend=true
+                        if(reference?.optBoolean("workspace_unavailable")==true)Text("引用的原件已不可用",color=CalmMuted)
+                        reference?.optionalText("note_id")?.let { note ->
+                            TextButton(onClick={openFile(org.json.JSONObject().put("note_id",note))}) {Text("查看笔记")}
                         }
+                        val snapshot = reference?.optJSONObject("workspace")
+                        if (snapshot != null) {
+                            val target = snapshot.optJSONObject("target")
+                            TextButton(onClick = { scope.launch {
+                                try { openFile(client.openSnapshot(snapshot.getString("workspace_ref"))) }
+                                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                catch (_: Exception) { searchError = "暂时无法打开原页，请检查网络和资料权限。" }
+                            } }) { Text("查看" + (if (snapshot.has("selection")) "选区" else "原件") +
+                                " · " + snapshot.optString("title") + " 第 " + target?.optInt("page") + " 页") }
+                        }
+                        AnswerActions(client,message,assessment,{target->
+                                if(target.optString("name").substringAfterLast('.').lowercase() in setOf("html","htm"))
+                                    html=org.json.JSONObject(target.toString()).put("id",target.getString("asset_id"))
+                                else openFile(target)
+                            }){searchError=it}
                     }
                 }
                 if(contextPage==null&&client.olderChatBefore>0)item(key = "chat-older") {
@@ -453,7 +576,7 @@ internal fun CalmChat(client: Client, openExam: () -> Unit, record: () -> Unit, 
         if (client.chatNotice.isNotBlank()) Row(
             Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(client.chatNotice, Modifier.weight(1f), fontSize = 13.sp, color = CalmMuted)
+            Text(displayChatNotice(client.chatNotice), Modifier.weight(1f), fontSize = 13.sp, color = CalmMuted)
             TextButton(onClick = client::loadChat) { Text("重试") }
         }
         if (!showEmpty && client.messages.isNotEmpty()) key(client.conversationId) {
@@ -479,12 +602,30 @@ internal fun CalmChat(client: Client, openExam: () -> Unit, record: () -> Unit, 
             CalmIcon("close","收起阅读入口",dismissResume)
         }
         Column(Modifier.heightIn(max = 210.dp).verticalScroll(rememberScrollState())) {
-            ChatContextAndFiles(client)
+            ChatContextAndFiles(client, openFile, ::followQuote)
+            client.rejectedDraft?.let { saved ->
+                Row(Modifier.padding(horizontal=16.dp), verticalAlignment=Alignment.CenterVertically) {
+                    Text("上条未发送 · " + saved.take(40), Modifier.weight(1f), maxLines=2)
+                    TextButton(onClick={client.rejectedDraft=client.chatDraft.takeIf{it.isNotBlank()};client.chatDraft=saved}){Text("切换草稿")}
+                    CalmIcon("close","移除未发送的草稿"){client.rejectedDraft=null}
+                }
+            }
         }
+        if (!client.chatWaiting && !client.supportsHigh && client.chatNotice.isBlank() &&
+            (client.reasoningEffort=="high" || client.mode==LearningMode.Research))
+            Text(if(client.mode==LearningMode.Research) "深度研究需要支持深度思考的账号。当前输入会保留。" else "当前账号不支持深度思考，请改选自动思考。",
+                modifier=Modifier.padding(horizontal=18.dp),fontSize=13.sp,color=CalmMuted)
+        if (!client.chatWaiting) ChatPreferences(client, openExam)
         ChatComposer(client, add = { add = true }, send = ::send)
     }
-    if (add) ChatAddSheet(client, upload, record, camera, openExam, speak = { speech = true }, close = { add = false })
+    if (add) ChatAddSheet(client, upload, record, camera, { materials=true;client.loadFiles() },
+        dictate={dictation=true}, speak = { speech = true }, close = { add = false })
+    if (dictation) SpeechPractice(client, {dictation=false}, dictation=true, submitLabel="放入草稿") { reviewed ->
+        client.chatDraft = if (client.chatDraft.isEmpty()) reviewed else client.chatDraft + "\n" + reviewed
+    }
+    if (materials) ChatMaterials(client) { materials=false }
     if (speech) SpeechPractice(client, { speech = false }) { reviewed ->
+        if (client.mode == LearningMode.Feynman){client.chatDraft=reviewed;return@SpeechPractice}
         list.requestScrollToItem(0)
         client.ask(org.json.JSONObject().put("engine","qwenpaw").put("capability","chat")
             .put("config",org.json.JSONObject().put("speaking_practice",true)), utterance = reviewed)
@@ -495,6 +636,9 @@ internal fun CalmChat(client: Client, openExam: () -> Unit, record: () -> Unit, 
         Column(Modifier.padding(24.dp)) {
             TextButton(onClick = { clipboard.setText(AnnotatedString(selected!!)); selected = null }) { Text("复制") }
             selectedMessage?.let { item ->
+                if(item.role=="user"&&client.mode==LearningMode.Feynman)TextButton(onClick={
+                    client.chatDraft=item.text;client.quote=item;selected=null
+                }){Text("用我的原话讲述")}
                 TextButton(onClick = { client.quote = item; selected = null }) { Text("“ 引用这条消息") }
             }
             TextButton(onClick = {
@@ -510,21 +654,34 @@ internal fun CalmChat(client: Client, openExam: () -> Unit, record: () -> Unit, 
 }
 
 @Composable
-private fun ChatContextAndFiles(client: Client) {
+internal fun ChatContextAndFiles(client: Client, openFile: (org.json.JSONObject) -> Unit, followQuote:(String)->Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     client.quote?.let { item ->
         Row(Modifier.padding(horizontal=20.dp),verticalAlignment=Alignment.CenterVertically) {
-            Text("“ " + item.text, Modifier.weight(1f), maxLines=2, overflow=TextOverflow.Ellipsis, color=CalmMuted)
+            Text("“ " + item.text, Modifier.weight(1f).clickable{followQuote(item.id)}, maxLines=2, overflow=TextOverflow.Ellipsis, color=CalmMuted)
             CalmIcon("close","移除引用"){ client.quote=null }
         }
     }
-    if (client.mode != LearningMode.Auto) MethodPanel(client)
+    if (client.mode != LearningMode.Auto) MethodPanel(client,openFile)
     client.chatContext?.let { ctx ->
+        val scope=rememberCoroutineScope()
+        var failure by remember(ctx){mutableStateOf("")}
+        if (failure.isNotBlank()) Text(failure,color=MaterialTheme.colorScheme.error)
         Row(Modifier.padding(start = 24.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(ctx.optString("note_title", ctx.optString("asset_name", ctx.optString("course", "当前资料"))) +
+            val stamp=if(ctx.has("recording_id")&&ctx.has("start_ms")){
+                val seconds=ctx.optLong("start_ms")/1000
+                " · "+(seconds/60)+":"+(seconds%60).toString().padStart(2,'0')+" · 第 "+(ctx.optInt("segment")+1)+" 段"
+            }else ""
+            Text(ctx.optString("note_title", ctx.optString("asset_name", ctx.optString("course", "当前资料"))) + stamp +
                 if (ctx.has("asset_id") && ctx.has("page")) " · 第 " + ctx.optInt("page") + " 页" +
                     (if (ctx.optJSONObject("workspace")?.has("selection") == true) "选区" else "") else "",
                 Modifier.weight(1f), fontSize = 12.sp, color = CalmMuted, maxLines = 2)
+            if(ctx.has("workspace_ref"))TextButton(enabled=client.canAskStudy,
+                onClick={ client.explainSelection(ctx) }) { Text("讲解这里") }
+            if(ctx.has("workspace_ref"))TextButton(onClick={scope.launch{
+                runCatching{client.openSnapshot(ctx.getString("workspace_ref"))}
+                    .onSuccess{openFile(it)}.onFailure{failure="原引用已失效或暂时无法读取，请重新选择。"}
+            }}){Text("查看选区")}
             CalmIcon("close", "移除当前关联上下文") { client.chatContext = null }
         }
     }
@@ -543,6 +700,7 @@ private fun ChatContextAndFiles(client: Client) {
                         Text(file?.name ?: uploadTask?.name ?: "附件", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val status = uploadTask?.error ?: when {
                             file != null -> null
+                            uploadTask?.state == FileUploadState.QUEUED -> "等待上传"
                             uploadTask != null -> "正在上传…"
                             else -> "文件已移除"
                         }
@@ -550,8 +708,10 @@ private fun ChatContextAndFiles(client: Client) {
                     }
                     if (uploadTask?.state == FileUploadState.FAILED) {
                         TextButton(onClick = { client.retryFile(context.contentResolver, id) }) { Text("重试") }
+                    } else if (uploadTask != null && !client.chatSubmitting) {
+                        TextButton(onClick = { client.cancelChatUpload(id) }) { Text("取消上传") }
                     }
-                    if ((file != null || uploadTask == null || uploadTask.state == FileUploadState.FAILED) && !client.chatNeedsRefresh) {
+                    if (!client.chatNeedsRefresh && !client.chatSubmitting) {
                         CalmIcon("close", "从消息移除附件") { client.removeChatAttachment(id) }
                     }
                 }
@@ -641,25 +801,29 @@ private fun ChatAddSheet(
     upload: () -> Unit,
     record: () -> Unit,
     camera: () -> Unit,
-    openExam: () -> Unit,
+    materials: () -> Unit,
+    dictate: () -> Unit,
     speak: () -> Unit,
     close: () -> Unit,
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val tools = listOfNotNull(
-        if (client.chatAttachmentIds.size < 5) Triple("拍照解题", "camera", camera) else null,
-        if (client.chatAttachmentIds.size < 5) Triple("添加图片或文件", "file", upload) else null,
-        Triple("选学习资料", "book") { client.chatKnowledgeOpen = true },
-        Triple("课堂录音", "mic", record),
-        Triple("英语口述", "chat") { speak() },
+    val tools = listOf(
+        Triple("拍照解题", "camera", camera), Triple("添加图片或文件", "file", upload),
+        Triple("已有资料", "book", materials), Triple("语音输入", "mic", dictate),
+        Triple("资料组", "book") { client.chatKnowledgeOpen = true },
+        Triple("课堂录音", "mic", record), Triple("英语口述", "chat", speak),
     )
+    val full = client.chatAttachmentIds.size >= 5
     ModalBottomSheet(onDismissRequest = { close() }, sheetState = sheet, containerColor = Color.White) {
+        if (full) Text("本条已附 5 件。可先移除一件或分次发送。",Modifier.padding(16.dp))
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
             .padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             tools.chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { (label, icon, run) ->
-                        FilledTonalButton(onClick = { close(); run() }, Modifier.weight(1f)) {
+                        FilledTonalButton(onClick = { close(); run() }, Modifier.weight(1f),
+                            enabled = label !in listOf("拍照解题","添加图片或文件","已有资料") ||
+                                (!full && client.chatLoaded && !client.chatBusy && !client.chatWaiting && !client.chatNeedsRefresh)) {
                             CalmGlyph(icon, Modifier.size(19.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(label)
@@ -667,15 +831,25 @@ private fun ChatAddSheet(
                     }
                 }
             }
-            Text("学习方法", color = CalmMuted, fontSize = 13.sp)
-            LearningMode.entries.chunked(2).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { choice ->
-                        FilterChip(selected = client.mode == choice, onClick = {
-                            close()
-                            if (choice == LearningMode.Exam) openExam()
-                            else if (client.mode != choice) client.chooseMode(choice)
-                        }, label = { Text(choice.label) }, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatMaterials(client: Client, close:()->Unit) {
+    var search by remember { mutableStateOf("") }
+    val files = client.files.filter { it.name.contains(search.trim(),ignoreCase=true) }
+    ModalBottomSheet(onDismissRequest=close, sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
+        OutlinedTextField(search,{search=it},label={Text("按文件名查找")},modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp))
+        if (files.isEmpty()) Text("没有匹配的资料",Modifier.padding(20.dp))
+        LazyColumn(Modifier.heightIn(max=440.dp).imePadding()) {
+            items(files,key={it.id}) { file ->
+                TextButton(onClick={client.attachExisting(file.id);close()},enabled=file.id !in client.chatAttachmentIds,
+                    modifier=Modifier.fillMaxWidth().padding(horizontal=12.dp)) {
+                    Column(Modifier.fillMaxWidth()) {
+                        Text(file.name)
+                        Text(listOfNotNull(file.course ?: "未归课",file.term).joinToString(" · "),color=CalmMuted,fontSize=12.sp)
                     }
                 }
             }
@@ -723,10 +897,46 @@ private fun CalmBubble(text: String, mine: Boolean, highlighted:Boolean=false, s
 }
 
 @Composable
+private fun ChatPreferences(client: Client, openExam: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.SpaceEvenly) {
+        ChatChoice("学习方法", client.mode.name, LearningMode.entries.associate { it.name to it.label },
+            if (client.mode == LearningMode.Auto) "方法" else client.mode.label) {
+            val selected=LearningMode.valueOf(it)
+            if (selected == LearningMode.Exam) openExam() else if (selected != client.mode) client.chooseMode(selected)
+        }
+        val levels = mapOf("auto" to "自动帮助","light" to "轻度 · 提示","medium" to "中度 · 补一步","deep" to "深度 · 讲解")
+        ChatChoice("AI 帮助程度",client.helpLevel,levels,levels[client.helpLevel]?.substringBefore(" · ")?:"自动帮助") {
+            client.changeHelp(level=it)
+        }
+        val efforts=mapOf("auto" to "自动思考","high" to "深度思考")
+        ChatChoice("思考投入",client.reasoningEffort,efforts,efforts.getValue(client.reasoningEffort)) {
+            client.changeHelp(effort=it)
+        }
+    }
+}
+
+@Composable
+private fun RowScope.ChatChoice(label:String, current:String, items:Map<String,String>, title:String, choose:(String)->Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(Modifier.weight(1f)) {
+        TextButton(onClick={expanded=true},modifier=Modifier.fillMaxWidth().semantics{contentDescription=label},
+            contentPadding=PaddingValues(horizontal=2.dp)) {
+            Text("$title ▾",fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+        }
+        DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) {
+            items.forEach { (id,name) ->
+                DropdownMenuItem(text={Text((if(id==current)"✓ " else "")+name)},
+                    onClick={expanded=false;choose(id)})
+            }
+        }
+    }
+}
+
+@Composable
 internal fun ChatPreferences(client: Client) {
     Text("帮助程度", color=CalmMuted, fontSize=13.sp)
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        listOf("light" to "轻度", "medium" to "中度", "deep" to "深度").forEach { (id, name) ->
+        listOf("auto" to "自动","light" to "轻度", "medium" to "中度", "deep" to "深度").forEach { (id, name) ->
             FilterChip(selected=client.helpLevel==id, onClick={client.changeHelp(level=id)}, label={ Text(name) })
         }
     }

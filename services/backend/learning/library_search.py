@@ -90,9 +90,51 @@ def _file_hits(db, owner, courses, needle):
     return matches, pending, incomplete
 
 
+def workspace_hits(db, owner, needle, courses=()):
+    """Use named columns only; never read notebook strokes or expose another user's sources."""
+    from .classroom_schema import recordings as rec, courses as course
+    from .advice_schema import schedule as lesson
+    from .workbook_sync import books
+    q = (select(rec.c.id, rec.c.segments, course.c.name, lesson.c.course_id, lesson.c.starts)
+         .select_from(rec.outerjoin(lesson, (rec.c.lesson_id == lesson.c.id) & (lesson.c.owner == owner))
+                      .outerjoin(course, (lesson.c.course_id == course.c.id) & (course.c.owner == owner)))
+         .where(rec.c.owner == owner, rec.c.segments.is_not(None))
+         .order_by(lesson.c.starts.desc().nulls_last(), rec.c.id))
+    if courses:
+        q = q.where(lesson.c.course_id.in_(courses))
+    audio = []
+    for row in db.execute(q.execution_options(yield_per=8)):
+        for pos, seg in enumerate(row.segments or ()):
+            if not isinstance(seg, dict):
+                continue
+            hit = find_match(str(seg.get("text") or ""), needle)
+            if not hit:
+                continue
+            ms = max(0, int(seg.get("start_ms") or 0))
+            audio.append(dict(title=f"{row.name or '课堂原声'} · {ms//60000:02d}:{ms//1000%60:02d}",
+                              snippet=hit, source=dict(recording_id=row.id, course_id=row.course_id,
+                                                      segment=pos, start_ms=ms)))
+            if len(audio) >= 40:
+                break
+        if len(audio) >= 40:
+            break
+    drafts = []
+    b = books.c
+    book_course = b.content["course_id"].as_string()
+    query = select(b.id, b.name, book_course.label("course")).where(b.owner == owner).order_by(b.updated.desc())
+    if courses:
+        query = query.where(book_course.in_(courses))
+    for row in db.execute(query):
+        if find_match(row.name, needle):
+            drafts.append(dict(title=row.name, snippet="继续书写", source=dict(book_id=row.id, course_id=row.course)))
+            if len(drafts) >= 40:
+                break
+    return audio + drafts
+
+
 @router.get("")
 def search(user: Principal, db: Db, q: str = Query(min_length=2, max_length=160),
-           course_id: str | None = None, detail: bool = False):
+           course_id: str | None = None, detail: bool = False, expand: bool = False):
     needle = normalize(q).casefold()
     if len(needle) < 2:
         return {"matches": [], "pending": 0, "incomplete": 0} if detail else []
@@ -145,6 +187,9 @@ def search(user: Principal, db: Db, q: str = Query(min_length=2, max_length=160)
                         incomplete += 1
                     elif match:
                         matches.append(match)
+    if expand and detail:
+        matches = matches[:40] + workspace_hits(db, user.id, needle, courses)
+        return {"matches": matches, "pending": pending, "incomplete": incomplete}
     if detail:
         return {"matches": matches[:40], "pending": pending, "incomplete": incomplete}
     return matches[:40]

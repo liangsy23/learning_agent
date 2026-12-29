@@ -146,6 +146,31 @@ def prepare_attachments(run):
     return context, images
 
 
+def page_coverage(context):
+    """Expose page numbers, never the text, image bytes or raw extraction errors."""
+    result = {}
+    for item in context:
+        count=item.get("pages")
+        if not (item.get("asset_id") and count):
+            continue
+        text={p["page"] for p in item.get("excerpts",()) if not p.get("truncated")}
+        images={p["page"] for p in item.get("images",()) if p.get("page")}
+        missing=[page for page in range(1,count+1) if page not in text and page not in images]
+        if not missing:
+            continue
+        def ranges(numbers):
+            groups=[]
+            for n in sorted(numbers):
+                if groups and n == groups[-1][1]+1:
+                    groups[-1][1]=n
+                else:
+                    groups.append([n,n])
+            return "、".join(str(a) if a==b else f"{a}–{b}" for a,b in groups[:24])+("…" if len(groups)>24 else "")
+        result[item["asset_id"]]={"count":count,"missing":ranges(missing),
+                                  "included":ranges(text|images),"first":missing[0]}
+    return result
+
+
 def preparation_labels(context):
     """Describe assembled input, never inference success. Store no extracted text."""
     labels = {}

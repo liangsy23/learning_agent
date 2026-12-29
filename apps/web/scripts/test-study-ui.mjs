@@ -36,3 +36,9 @@ for(const [now,scene] of [[200,'alarm'],[300,'openBook'],[500,'cup'],[900,'night
 }
 assert.equal(lessonState([],0,day).label,'还没有课表')
 console.log('Passed',Object.keys(cases).length,'course names, fallback covers, next actions and lesson states')
+
+assert.equal(lessonState(rows,320,day).next,rows[1])
+assert.equal(lessonState(rows,320,day).lesson,rows[0])
+assert.equal(lessonState([...rows.slice(1)],320,day).lesson,rows[1])
+assert.equal(cover("大学英语","history").art,"history")
+assert.equal(cover("大学英语","bad").art,"language")

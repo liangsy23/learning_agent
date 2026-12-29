@@ -34,6 +34,7 @@ if(embedded&&workbookParams.get('client')==='android'){
     const item=records.find(r=>r.recording_id===source.recording_id);
     open.textContent=source.recording_id?(item?.name||'课堂原声')+' · '+time(source.start_ms||0):
      (source.name||'课程资料')+' · 第 '+source.page+' 页';
+    if(source.status){open.textContent+=' · '+source.status+'，请重新选择';open.disabled=true}
     open.onclick=async()=>{
      try{await native('openSource',source);closeDialog()}catch(e){fail(e)}
     };
@@ -71,6 +72,10 @@ if(embedded&&workbookParams.get('client')==='android'){
     if(!response?.text)throw Error('暂未收到有效结果，请稍后重试。');
     result.replaceChildren();
     if(sent!==JSON.stringify(target.sources))result.append('依据已改变，以下为上次核对结果。');
+    if(sent===JSON.stringify(target.sources)){
+     if(response.requirements?.length>target.sources.length){target.sources=response.requirements;render()}
+     Assignment.setRequirement(response.text)
+    }
     formula(result,response.text);
     if(archive.open)history()
    }catch(e){result.textContent=e.message||'核对未完成，请稍后重试。'}

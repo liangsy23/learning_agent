@@ -48,6 +48,8 @@ def put_state(body: ReadingState, user: Principal, db: Db):
         return tuple(s.get(k) for k in ("asset_id", "page", "note_id", "recording_id", "segment"))
     if location(data.get("reading_state") or {}) != location(item):
         data["reading_changed_at"] = int(time.time())
+    kind = "note" if source.note_id else "recording" if source.recording_id else "material"
+    data["reading_recent"] = {**data.get("reading_recent",{}), kind:item["source"]}
     data["reading_state"]=item
     _write_settings_map(db,user.id,data)
     db.commit()

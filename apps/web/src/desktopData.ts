@@ -2,7 +2,7 @@ import type {StudySource} from './StudyWorkspace';
 import type {CourseAsset} from './CourseFiles';
 
 export type Term = {id:string; name:string; starts_on:string|null; teaching_weeks:number; inferred?:boolean};
-export type Course = {id:string; name:string; term_id:string; term:string; teacher:string; location:string};
+export type Course = {category?:string;cover?:string;id:string; name:string; term_id:string; term:string; teacher:string; location:string};
 export type Lesson = {id:string;course_id:string;course:string;term:string;starts:number;ends:number;cancelled:boolean;teacher:string;location:string;teaching_week:number|null;week_pattern:string;material_id:string|null;chapter:string};
 export type Note = {
   id:string;
@@ -14,7 +14,7 @@ export type Note = {
   created_at?:number|null;
   source:StudySource;
 };
-export type Recording = {id:string;lesson_id:string;status:string;error:string|null;segments:{start_ms:number;end_ms:number;text:string}[]|null;evidence:{topic:string;segment:number;material_id?:string;chapter?:string;link_id?:string;page?:number}[]|null;question_segments?:number[];pending_marks_ms?:number[]};
+export type Recording = {marks_ms?:number[];audio_available?:boolean;archived?:boolean;archived_course?:string;id:string;lesson_id:string;status:string;error:string|null;segments:{start_ms:number;end_ms:number;text:string}[]|null;evidence:{topic:string;segment:number;material_id?:string;chapter?:string;link_id?:string;page?:number}[]|null;question_segments?:number[];pending_marks_ms?:number[]};
 export type StudyDraft = {choice:number|null;reason:string;skipped:boolean;revision:number};
 export type ReflectionKind = 'clear'|'guess'|'hint'|'disputed';
 export type Activity = {id:string;kind:string;source:StudySource;created?:number;product:Record<string,any>;answer:any;draft?:StudyDraft;

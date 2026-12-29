@@ -91,3 +91,24 @@
 .chat-search-match{outline:2px solid #9ab8f8;outline-offset:3px}
 
 .chat-inline-actions{display:flex;align-items:center;gap:12px}
+
+.interactive-file[open]{display:flex;flex-direction:column;box-sizing:border-box;position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;border:none;margin:0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);background:Canvas;color:CanvasText}
+.interactive-file>div{display:flex;align-items:center;gap:4px;padding:8px 12px}
+.interactive-file strong{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.interactive-file button{min-width:38px;min-height:42px;background:transparent;color:inherit;border:none}
+.interactive-file section{flex:1;min-height:0;overflow:auto;background:white}
+.interactive-file iframe{width:100%;height:100%;border:none;display:block;transform-origin:top left}
+
+.assistant .chat-markdown,.assistant .chat-markdown :is(.chat-code,.chat-table,.katex-display){min-width:0;max-width:100%;box-sizing:border-box}
+.assistant .chat-markdown :is(.chat-table,.katex-display,pre){overflow:auto;overscroll-behavior-x:contain;max-width:100%}
+.assistant .chat-markdown .katex-display>.katex{width:max-content;min-width:100%;white-space:nowrap}
+.assistant .chat-markdown :is(li,p)>.katex{font-size:1.06em}
+.assistant .chat-markdown .chat-table table{width:max-content;min-width:100%}
+.assistant .chat-markdown .chat-table :is(th,td){max-width:24em;min-width:5em}
+.assistant .chat-code{display:flex;flex-direction:column;border-radius:10px;background:color-mix(in srgb,currentColor 5%,transparent);margin:10px 0}
+.assistant .chat-code button{align-self:flex-end;color:inherit;background:transparent;padding:6px 12px;border:none}
+.assistant .chat-code pre,.assistant .chat-code pre code{white-space:pre;word-break:normal;overflow-wrap:normal;margin:0}
+
+.assistant .agent-file:has(.attachment-coverage){flex-wrap:wrap}
+.assistant .agent-file .attachment-coverage{order:3;width:100%;font-size:.86em;line-height:1.6;white-space:normal;overflow-wrap:anywhere}
+.assistant .attachment-coverage input{width:5em}

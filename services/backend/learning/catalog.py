@@ -17,6 +17,7 @@ from .classroom import owned
 from .classroom_schema import courses, terms
 from .desktop_schema import course_settings, term_settings
 from .workspace_schema import notes
+from .study_storage import course_styles
 
 router = APIRouter(prefix="/api/classroom")
 
@@ -119,9 +120,11 @@ def edit_term(key: UUID, body: TermBody, user: Principal, db: Db):
 @router.get("/courses")
 def list_courses(user: Principal, db: Db):
     rows = db.execute(select(courses, terms.c.name.label("term"),
-                             course_settings.c.teacher, course_settings.c.location)
+                             course_settings.c.teacher, course_settings.c.location,
+                             course_styles.c.category, course_styles.c.cover)
                       .join(terms, terms.c.id == courses.c.term_id)
                       .outerjoin(course_settings, course_settings.c.course_id == courses.c.id)
+                      .outerjoin(course_styles, course_styles.c.course_id == courses.c.id)
                       .where(courses.c.owner == user.id).order_by(terms.c.name.desc(), courses.c.name)).mappings()
     result = []
     for row in rows:
@@ -129,6 +132,7 @@ def list_courses(user: Principal, db: Db):
                           .where(lessons.c.course_id == row.id, lessons.c.owner == user.id)
                           .order_by(lessons.c.starts.desc()).limit(1)).first()
         result.append({"id": row.id, "name": row.name, "term_id": row.term_id, "term": row.term,
+                       "category": row.category or "", "cover": row.cover or "",
                        "teacher": row.teacher if row.teacher is not None else (last.teacher if last else ""),
                        "location": row.location if row.location is not None else (last.location if last else "")})
     return result
@@ -165,3 +169,63 @@ def edit_course(key: UUID, body: CourseBody, user: Principal, db: Db):
                                      set_={"teacher": body.teacher, "location": body.location}))
     commit(db)
     return {"id": row.id, **body.model_dump(mode="json"), "term": term.name}
+
+
+class CourseStyle(BaseModel):
+    category: str = Field(default="", max_length=40)
+    cover: str = Field(default="", pattern=r"^[a-z]{0,32}$")
+
+
+@router.put("/courses/{key}/style")
+def choose_style(key: UUID, body: CourseStyle, user: Principal, db: Db):
+    row = owned(db, courses, key, user.id, True)
+    values = dict(category=body.category.strip(), cover=body.cover)
+    db.execute(insert(course_styles).values(course_id=row.id, **values)
+               .on_conflict_do_update(index_elements=[course_styles.c.course_id], set_=values))
+    db.commit()
+    return dict(id=row.id, **values)
+
+
+@router.get("/courses/{key}/products")
+def course_products(key: UUID, user: Principal, db: Db):
+    """Return owner-visible work with an explicit course link, even if follow-up was dismissed."""
+    from uuid import uuid5, NAMESPACE_URL
+    from .workbook_sync import books
+    from .workspace_methods import visible, describe
+    from .agent_schema import method_cards, runs, messages, conversations, readable_payload
+
+    course = owned(db, courses, key, user.id)
+    results = []
+    # Avoid reading large notebooks into memory. Only their title and task labels are needed.
+    for row in db.execute(select(books.c.id, books.c.name, books.c.updated,
+            books.c.content["assignment"]["number"].as_string().label("number"),
+            books.c.content["assignment"]["question"].as_string().label("question"))
+            .where(books.c.owner == user.id, books.c.content["courseId"].as_string() == course.id)):
+        title = " · ".join(dict.fromkeys(v for v in (row.number, row.name, row.question) if v))
+        results.append(dict(kind="book", id=row.id, title=title[:300],
+                            updated=int(row.updated.timestamp() * 1000)))
+    cards = method_cards.c
+    trials = visible(user.id).where(cards.method == "visual",
+        cards.state["placement"]["course_id"].as_string() == course.id)
+    for row in db.execute(trials).mappings():
+        saved = describe(row)
+        results.append(dict(kind="wave", id=row.id, title=saved.get("topic") or saved["state"].get("origin")
+                            or "电压反射试算", state=saved["state"], updated=row.updated,
+                            conversation=row.conversation_id))
+    # Reports may have been explicitly collected into a different course.
+    collected = set(db.scalars(select(notes.c.id).where(notes.c.owner == user.id,
+                    notes.c.source["course_id"].as_string() == course.id)))
+    query = select(messages.c.id, runs.c.conversation_id, runs.c.text, runs.c.updated,
+                   readable_payload()["source"]["course_id"].as_string().label("course"),
+                   readable_payload()["research_topic"].as_string().label("topic")).join_from(
+        runs, messages, messages.c.run_id == runs.c.id).join(
+        conversations, conversations.c.id == runs.c.conversation_id).where(
+            runs.c.capability == "deep_research", runs.c.owner == user.id, conversations.c.owner == user.id,
+            ~conversations.c.archived, messages.c.conversation_id == runs.c.conversation_id,
+            messages.c.role == "assistant", runs.c.state == "completed")
+    for row in db.execute(query):
+        saved_key = str(uuid5(NAMESPACE_URL, f"alan-collected:{user.id}:{row.id}:None:{course.id}"))
+        if row.course == course.id or saved_key in collected:
+            results.append(dict(kind="report", id=row.id, conversation=row.conversation_id,
+                           title=(row.topic or row.text or "研究报告")[:240], updated=row.updated))
+    return sorted(results, key=lambda item: item["updated"], reverse=True)

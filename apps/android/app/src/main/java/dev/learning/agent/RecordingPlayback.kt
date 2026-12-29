@@ -128,8 +128,24 @@ internal class RecordingPlayback {
         } catch (_: Exception) { failed() }
     }
 
+    var speed by mutableFloatStateOf(1f)
+        private set
+
+    fun cycleSpeed() {
+        speed = when (speed) { 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; 2f -> .75f; else -> 1f }
+        if (playing) setSpeed()
+    }
+
+    private fun setSpeed() {
+        val player = media ?: return
+        runCatching { player.playbackParams = player.playbackParams.setSpeed(speed) }.onFailure {
+            speed = 1f
+            notice = "当前设备无法切换倍速，已恢复正常速度。"
+        }
+    }
+
     private fun resume() {
-        try { media?.start(); playing = true } catch (_: Exception) { failed() }
+        try { media?.start(); setSpeed(); playing = true } catch (_: Exception) { failed() }
     }
 }
 
@@ -157,7 +173,7 @@ private fun transcript(remote: JSONObject?): String = when (remote?.optString("s
     "uploading" -> "上传未完成"
     "saved" -> "尚未转写"
     "queued", "processing", "transcribing" -> "等待转写或正在处理"
-    "failed" -> "整理失败"
+    "failed" -> if (remote.optJSONArray("segments") == null) "语音转写失败" else "转写完成，课堂整理失败"
     "transcribed", "analyzing" -> "已转写，正在整理"
     "ready", "done", "complete", "completed" -> "已整理"
     else -> if (remote?.optJSONArray("segments") != null) "已有转写" else "转写状态待刷新"
@@ -166,7 +182,8 @@ private fun transcript(remote: JSONObject?): String = when (remote?.optString("s
 @Composable
 internal fun RecordingActions(
     client: Client, row: LocalRecording, player: RecordingPlayback, remote: JSONObject?,
-    cloudChecked: Boolean, refreshCloud: () -> Unit,
+    cloudChecked: Boolean, openPage: ((JSONObject) -> Unit)? = null,
+    askSegment: ((JSONObject) -> Unit)? = null, refreshCloud: () -> Unit,
 ) {
     val context = LocalContext.current
     val owner = client.workbookOwner
@@ -176,7 +193,7 @@ internal fun RecordingActions(
     val file = row.localAudio
     val size = Formatter.formatShortFileSize(context, row.size)
     val uploaded = row.state == RecordingUploadState.UPLOADED
-    val verified = uploaded && remote != null && remote.optLong("size") == row.size &&
+    val verified = uploaded && remote != null && remote.optBoolean("audio_available", true) && remote.optLong("size") == row.size &&
         remote.optLong("received") == row.size && remote.optString("sha256").length == 64
     fun perform(work: suspend () -> String) {
         if (busy || owner.isBlank() || owner != client.workbookOwner) return
@@ -203,12 +220,41 @@ internal fun RecordingActions(
     val stamp = row.uploadedAt?.let { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)) }
     val remoteState = when {
         !uploaded -> ""
-        cloudChecked && remote == null -> " · 未找到云端原件"
+        cloudChecked && (remote == null || !remote.optBoolean("audio_available", true)) ->
+            if (file == null) " · 本机和云端都没有可用原声，请查找原设备或导出副本" else " · 云端缺少原声，保留本机副本"
+        remote?.optBoolean("archived") == true -> " · 原声已归档，已解除课程关联"
         else -> " · " + transcript(remote)
     }
+    val archived = remote?.optBoolean("archived") == true
+    var confirm by remember { mutableStateOf("") }
+    if (confirm.isNotBlank()) EdgePanel(onDismissRequest = { confirm = "" },
+        title = { Text(when (confirm) { "release" -> "释放本机副本？"; "archive" -> "解除课程关联？"; else -> "永久删除云端原声？" }) },
+        text = { Text(when (confirm) {
+            "release" -> "核对云端和本机内容一致后，只移除手机上的 WAV。下次回听需要联网下载。"
+            "archive" -> "保留原声和转写，停止课堂整理。可在全部录音中继续回听。"
+            else -> "这会永久删除云端原声及转写，无法撤销。请先导出备份，其他设备上的本机副本会保留。"
+        }) },
+        confirmButton = { TextButton(onClick = {
+            val action = confirm
+            confirm = ""
+            perform {
+                if (player.id == row.id) player.close()
+                when (action) {
+                    "release" -> client.releaseRecording(row)
+                    "archive" -> client.apiCall("classroom/recordings/" + row.id + "/archive", "POST", JSONObject())
+                    else -> client.purgeArchivedRecording(row)
+                }
+                refreshCloud()
+                when (action) { "release" -> "已释放本机副本。"; "archive" -> "已归档原声。"; else -> "已删除云端原声。" }
+            }
+        }) { Text(if (confirm == "delete") "永久删除" else "确认") } },
+        dismissButton = { TextButton(onClick = { confirm = "" }) { Text("取消") } })
     val label = if (file == null) "本机无副本" else "本机 $size"
     Text(label + remoteState, style = MaterialTheme.typography.bodySmall, color = CalmMuted)
-    if (stamp != null) Text("上传于 $stamp", style = MaterialTheme.typography.bodySmall, color = CalmMuted)
+    val syncTimes = listOfNotNull(stamp?.let { "上传于 $it" }, row.downloadedAt?.let {
+        "本机下载于 " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))
+    })
+    if (syncTimes.isNotEmpty()) Text(syncTimes.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = CalmMuted)
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.horizontalScroll(rememberScrollState())) {
         if (file != null) {
             TextButton(onClick = { player.play(row) }, enabled = !current || !player.preparing) {
@@ -225,12 +271,36 @@ internal fun RecordingActions(
                 "已下载到本机，内容校验通过。"
             } }) { Text(if (busy) "下载中…" else "下载原声") }
         }
-        if (verified && remote?.optString("status") in listOf("saved", "failed")) {
+        if (verified && file != null) TextButton(enabled = !busy, onClick = { confirm = "release" }) { Text("释放本机副本") }
+        if (verified && !archived) TextButton(enabled = !busy, onClick = { confirm = "archive" }) { Text("归档原声") }
+        if (archived) TextButton(enabled = !busy, onClick = { confirm = "delete" }) { Text("永久删除云端原声") }
+        if (verified && !archived && remote?.optString("status") in listOf("saved", "failed")) {
             TextButton(enabled = !busy, onClick = { perform {
                 client.apiCall("classroom/recordings/${row.id}/process", "POST", JSONObject())
                 refreshCloud()
                 "已请求处理录音，原声保留在本机或云端。"
-            } }) { Text(if (remote?.optString("status") == "failed") "重试整理" else "开始转写") }
+            } }) { Text(if (remote?.optJSONArray("segments") != null) "重试整理" else "开始或重试转写") }
+        }
+    }
+    val segments = remember(remote) { remote?.optJSONArray("segments")?.objects().orEmpty() }
+    if (segments.isNotEmpty() && file != null) {
+        var showTranscript by remember(row.id){mutableStateOf(false)}
+        TextButton(onClick={showTranscript=!showTranscript}){Text(if(showTranscript)"收起转写" else "按转写句回听")}
+        if(showTranscript){
+            val list=androidx.compose.foundation.lazy.rememberLazyListState()
+            val active=if(!current) -1 else segments.indexOfFirst{
+                player.position>=it.optLong("start_ms") && player.position<it.optLong("end_ms")
+            }
+            LaunchedEffect(active){if(active>=0&&player.playing)list.animateScrollToItem(active)}
+            androidx.compose.foundation.lazy.LazyColumn(state=list,modifier=Modifier.fillMaxWidth().heightIn(max=184.dp)){
+                items(segments.size){index->
+                    val segment=segments[index]
+                    val at=segment.getLong("start_ms")
+                    TextButton(enabled=!current||!player.preparing,onClick={player.play(row,at)}){
+                        Text(clock(at)+"   "+segment.optString("text"),color=if(index==active)CalmBlue else CalmMuted)
+                    }
+                }
+            }
         }
     }
     if (current && !player.preparing) {
@@ -242,6 +312,47 @@ internal fun RecordingActions(
                 dragging?.let { player.seek(it.toLong(), player.playing) }
                 dragging = null
             })
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            TextButton(onClick = { player.seek(ms - 5000, player.playing) }) { Text("后退 5 秒") }
+            TextButton(onClick = { player.seek(ms + 5000, player.playing) }) { Text("前进 5 秒") }
+            TextButton(onClick = player::cycleSpeed) { Text(player.speed.toString() + "×") }
+            TextButton(enabled = !busy && row.state != RecordingUploadState.UPLOADING, onClick = { perform {
+                client.updateTimeMark(row, ms, false)
+                refreshCloud()
+                "已标记 " + clock(ms)
+            } }) { Text("标记此刻") }
+        }
+        val currentIndex = segments.indexOfFirst { ms >= it.optLong("start_ms") && ms < it.optLong("end_ms") }
+        if (currentIndex >= 0) {
+            val segment = segments[currentIndex]
+            val links = remote?.optJSONArray("evidence")?.objects().orEmpty().filter {
+                it.optInt("segment", -1) == currentIndex && it.optionalText("material_id") != null
+            }
+            fun segmentSource(link: JSONObject?): JSONObject {
+                val target=JSONObject().put("recording_id",row.id).put("segment",currentIndex)
+                    .put("start_ms",segment.getLong("start_ms")).put("course",row.course)
+                if(link!=null && link.optInt("page")>0)target.put("asset_id",link.getString("material_id"))
+                    .put("page",link.getInt("page")).put("link_id",link.optionalText("link_id"))
+                return target
+            }
+            Text(segment.optString("text"), color = CalmBlue, style = MaterialTheme.typography.titleSmall)
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                if (openPage != null) links.forEach { linked ->
+                    val asset = linked.getString("material_id")
+                    val page = linked.optInt("page")
+                    val name = if (links.size > 1) client.files.firstOrNull { it.id == asset }?.name.orEmpty() else ""
+                    TextButton(onClick = {
+                        player.pause()
+                        openPage(if (page > 0) segmentSource(linked)
+                            else JSONObject().put("asset_id",asset).put("page",1))
+                    }) { Text("打开" + name + if (page > 0) "第 $page 页" else "课件首页") }
+                }
+                if (!archived && askSegment != null) TextButton(onClick = {
+                    player.pause()
+                    askSegment(segmentSource(links.singleOrNull()))
+                }) { Text("问这一段") }
+            }
+        }
         player.previous?.let { at ->
             TextButton(onClick = { player.returnToPrevious() }) { Text("回到 " + clock(at)) }
         }
@@ -250,19 +361,58 @@ internal fun RecordingActions(
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             row.offsets.forEach { offset ->
                 TextButton(onClick = { player.play(row, offset) }) { Text("听 " + clock(offset)) }
+                if (offset in row.marksMs) TextButton(enabled = !busy, onClick = { perform {
+                    client.updateTimeMark(row, offset, true)
+                    refreshCloud()
+                    "已移除时间标记，原页疑点保留。"
+                } }) { Text("移除") }
             }
+        }
+    }
+}
+
+// A recording can cross a slide boundary while the player remains open.
+// Only attach the recording to a note when this sentence actually links to the page.
+internal class PlaybackPages(recording: JSONObject, lesson: JSONObject?) {
+    private val segments = recording.optJSONArray("segments")?.objects().orEmpty()
+    private val links = recording.optJSONArray("evidence")?.objects().orEmpty().filter {
+        it.optionalText("material_id") != null && it.optInt("page") > 0
+    }.groupBy { it.optInt("segment", -1) }
+    private val course = lesson?.optionalText("course_id")
+    private val material = lesson?.optionalText("material_id")
+    private val id = recording.getString("id")
+
+    fun at(ms: Long): List<JSONObject> {
+        val index = segments.indexOfFirst { ms >= it.optLong("start_ms") && ms < it.optLong("end_ms") }
+        val matches = if (index >= 0) links[index].orEmpty() else emptyList()
+        if (matches.isEmpty()) {
+            val asset = material ?: return emptyList()
+            return listOf(JSONObject().put("asset_id", asset).put("course_id", course).put("page", 1))
+        }
+        return matches.map { link ->
+            JSONObject().put("asset_id", link.getString("material_id")).put("course_id", course)
+                .put("page", link.getInt("page")).put("recording_id", id).put("segment", index)
+                .put("link_id", link.optionalText("link_id")).put("start_ms", segments[index].getLong("start_ms"))
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun WorkbookAudio(client: Client, source: JSONObject, close: () -> Unit) {
+internal fun WorkbookAudio(client: Client, source: JSONObject, returnLabel: String = "作业本", openPage: (JSONObject, Long) -> Unit, close: () -> Unit) {
     val id = source.getString("recording_id")
     val at = source.optLong("start_ms",0L)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var player by remember(id,at) { mutableStateOf<MediaPlayer?>(null) }
-    var position by remember(id,at) { mutableLongStateOf(at) }
+    var position by remember(id,at) { mutableLongStateOf(source.optLong("resume_ms", at)) }
+    var pages by remember(id,at) { mutableStateOf<PlaybackPages?>(null) }
+    LaunchedEffect(id, at) {
+        runCatching {
+            val rec = (client.apiCall("classroom/recordings") as org.json.JSONArray).objects().first { it.optString("id") == id }
+            val lesson = client.timetable.ifEmpty(client::cachedLessons).find { it.optString("id") == rec.optionalText("lesson_id") }
+            pages = PlaybackPages(rec, lesson)
+        }
+    }
     var duration by remember(id,at) { mutableLongStateOf(0L) }
     var playing by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -277,7 +427,7 @@ internal fun WorkbookAudio(client: Client, source: JSONObject, close: () -> Unit
         player = client.playCitation(Citation(id, position, "", "", null, "")) { failed=true; stop() }
     }
     DisposableEffect(id, at, lifecycle) {
-        start()
+        if (!source.has("resume_ms")) start()
         val listener = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) stop() }
         lifecycle.addObserver(listener)
         onDispose { lifecycle.removeObserver(listener); stop() }
@@ -298,6 +448,17 @@ internal fun WorkbookAudio(client: Client, source: JSONObject, close: () -> Unit
     ModalBottomSheet(onDismissRequest=close,containerColor=MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().padding(20.dp)) {
             Text("课堂原声 · " + clock(at), style=MaterialTheme.typography.titleLarge)
+            pages?.at(position)?.forEach { target ->
+                TextButton(onClick = {
+                    if (playing) position = runCatching { player?.currentPosition?.toLong() }.getOrNull() ?: position
+                    stop()
+                    openPage(target, position)
+                }) {
+                    val file = client.files.firstOrNull { it.id == target.getString("asset_id") }
+                    Text(if (target.has("segment")) "打开" + (file?.name ?: "对应课件") + " · 第 " + target.getInt("page") + " 页"
+                         else "打开本节课件首页")
+                }
+            }
             if (failed) Text("原声暂时不可用，请检查网络或文件是否还在。")
             else Text(clock(position) + if (duration > 0) " / " + clock(duration) else "")
             Row {
@@ -306,7 +467,7 @@ internal fun WorkbookAudio(client: Client, source: JSONObject, close: () -> Unit
                     else { if (duration > 0 && position >= duration) position=at; start() }
                 }) { Text(if (playing) "暂停" else "播放") }
                 TextButton(onClick={ position=at; start() }) { Text("重听这句") }
-                TextButton(onClick=close){ Text("返回作业本") }
+                TextButton(onClick=close){ Text("返回$returnLabel") }
             }
         }
     }

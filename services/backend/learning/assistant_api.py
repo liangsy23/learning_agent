@@ -372,6 +372,8 @@ def extract_turn_artifacts(message):
                 receipts.append({"kind": "reminder", "goal_id": reminder["id"], "edition": reminder["remind_at"]})
         elif name in ("learning_create_note", "learning_edit_note") and isinstance(payload.get("note"), dict):
             note = payload["note"]
+            source = note.get("source") if isinstance(note.get("source"), dict) else {}
+            page = source.get("page")
             content = str(note.get("content") or "")
             lines = [ln.strip() for ln in content.splitlines() if ln.strip()]
             receipts.append(
@@ -380,6 +382,9 @@ def extract_turn_artifacts(message):
                     "note_id": note.get("id"),
                     "title": note.get("title", "学习笔记"),
                     "revision": note.get("revision"),
+                    **({"created": True} if name == "learning_create_note" and note.get("created") is True
+                       and type(note.get("revision")) is int and note["revision"] == 1 else {}),
+                    **({"page": page} if source.get("asset_id") and type(page) is int and page > 0 else {}),
                     "line_count": max(1, len(lines)),
                     "preview": lines[-1][:90] if lines else "已更新笔记内容",
                 }

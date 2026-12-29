@@ -84,7 +84,7 @@ def test_runtime_reminder_requires_ticket_and_retries_do_not_duplicate(client,ac
     ticket=uuid4().hex
     with sessions.begin() as db:
         owner=db.scalar(select(User.id).where(User.name==names[0]))
-        db.add(Binding(owner=owner,qwenpaw='http://test',deeptutor='http://test',tool_digest=digest(ticket)))
+        db.add(Binding(owner=owner,qwenpaw=f'http://test-{owner}',deeptutor=f'http://test-{owner}',tool_digest=digest(ticket)))
     a=client.post('/internal/runtime/reminders',json=data,headers={'Authorization':'Bearer '+ticket})
     a.raise_for_status()
     b=client.post('/internal/runtime/reminders',json=data,headers={'Authorization':'Bearer '+ticket})

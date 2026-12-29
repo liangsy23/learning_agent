@@ -56,13 +56,13 @@ export function GuidedStep({guide, text, item, ...actions}: GuideActions & {
   </section>;
 }
 
-export async function uploadChatFile(file:File,id:string,course?:string) {
+export async function uploadChatFile(file:File,id:string,course?:string,signal?:AbortSignal) {
   if(file.size>64*1024*1024)throw new Error('文件上限为 64 MiB');
   const params=new URLSearchParams({name:file.name,upload_id:id});
   if(course)params.set('course_id',course);
   else params.set('suggest_course','true');
   const response=await fetch('/api/files?'+params,{
-    method:'POST',body:file,headers:{'X-Learning-Client':'1'},
+    method:'POST',body:file,signal,headers:{'X-Learning-Client':'1'},
   });
   if(!response.ok){
     const data=await response.json().catch(()=>({}));

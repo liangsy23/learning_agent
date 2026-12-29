@@ -10,7 +10,7 @@ from sqlalchemy import case, func, or_, select
 
 from .advice_policy import settings
 from .agent_knowledge import search_key
-from .agent_schema import conversations, native_sessions, runs
+from .agent_schema import conversations, course_scope, native_sessions, runs
 from .auth import Db
 from .course_match import names_for
 from .db import Asset
@@ -56,7 +56,7 @@ def access(body, request, db):
         runs.c.state.in_(("running", "recovering")))).first()
     if restricted(db, owner, now) or (run and run.payload.get("assessment_rule")):
         raise HTTPException(409, "考核期间不能查阅个人学习记录")
-    return owner, run, now
+    return owner, run, now, auth.get("course_scope")
 
 
 def resolve_course(catalog, name, term="", pinned=None):
@@ -77,26 +77,28 @@ def resolve_course(catalog, name, term="", pinned=None):
 
 
 def scope_for(db, body, request):
-    owner, run, now = access(body, request, db)
+    owner, run, now, native_scope = access(body, request, db)
     zone = settings(db, owner).timezone
     catalog = course_map(db, owner, now, zone)
-    pinned = (run.payload.get("source") or {}).get("course_id") if run else None
-    if run and run.payload.get("guide_request"):
-        pinned = pinned or run.payload["guide_request"].get("course_id")
+    pinned = native_scope or (course_scope(run.payload) if run else None)
     # A page lookup can follow a file reference without repeating the course.
     # Resolve only an unambiguous reference in this student's visible library.
-    if (not pinned and not body.course.strip() and isinstance(body, MaterialQuery)
+    if (not body.course.strip() and isinstance(body, MaterialQuery)
             and SHORT_ID.fullmatch(body.material.strip())):
         keys = db.scalars(select(Asset.course_id).where(
             Asset.owner == owner, ~Asset.internal_snapshot, Asset.course_id.is_not(None),
             by_handle(body.material.strip())).limit(2)).all()
-        if len(keys) != 1:
-            reason = "ambiguous_file" if keys else "no_match"
+        if len(keys) != 1 or (pinned and keys[0] != pinned):
+            # A short handle must remain unambiguous even if the session has
+            # a course. Never use a handle to switch away from that course.
+            reason = "ambiguous_file" if len(keys)>1 else "no_match"
             return dict(subject=owner, status=reason), None, catalog, now, zone, run
         pinned = keys[0]
     cid, result = resolve_course(catalog, body.course, body.term, pinned)
     scope = dict(subject=owner)
-    if result:
+    if result and pinned and isinstance(body,MaterialQuery) and body.material.strip():
+        scope.update(status="no_match")
+    elif result:
         scope.update(result)
     else:
         scope.update(course=catalog[cid]["course"], term=catalog[cid]["term"])

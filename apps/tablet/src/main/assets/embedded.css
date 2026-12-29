@@ -23,7 +23,10 @@
 .book-source-row button:first-child{color:#2358c1;white-space:normal;overflow-wrap:anywhere;text-align:left}
 #available{display:grid;gap:10px}
 @media(min-width:741px){#bookSources span{display:none}}
-@media(max-width:740px){#bookSources{bottom:53px;right:8px}}
+@media(max-width:740px){
+ #bookSources{bottom:53px;right:8px}
+ #bookSources span{position:absolute;right:0;bottom:100%;white-space:nowrap;pointer-events:none}
+}
 @container(max-width:302px){#bookSources{bottom:91px;right:6px}}
 
 #verifySources{background:#2458ce;color:white;justify-content:center}
@@ -32,3 +35,14 @@
 #requirementRows button{white-space:normal;overflow-wrap:anywhere;color:#2458ce}
 #requirementResult,#requirementRows{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;user-select:text;-webkit-user-select:text}
 #requirementResult:not(:empty){margin:12px 0}
+
+#assignmentBar{position:absolute;bottom:60px;left:10px;right:12px;z-index:2;display:flex;max-width:440px;gap:4px;pointer-events:none}
+#assignmentBar button,#taskCourse{background:#fffffff2;font-size:13px;min-height:34px;border:1px solid #dee6f1;border-radius:12px;color:#2e508e;padding:6px 10px;pointer-events:auto}
+#assignmentTitle{min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;display:block;text-align:left}
+#range{flex-shrink:0}
+#paperPane:has(#bookSources) #assignmentBar{right:130px;bottom:68px}
+.assignmentForm{display:grid;gap:10px}
+.assignmentForm label{display:grid;gap:4px}
+.assignmentForm textarea,.assignmentForm select,.assignmentForm input{width:100%;box-sizing:border-box}
+#taskCourse{margin:0 0 10px}
+@media(max-width:740px){#paperPane:has(#bookSources) #assignmentBar{bottom:53px;right:110px}}

@@ -115,7 +115,7 @@ test('四入口和搜索原路返回，保留关键词与分类',async({page})=>
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
   }
   await button(page,'搜索').click();
-  const input=page.getByPlaceholder('搜索对话、资料、笔记或课程');
+  const input=page.locator('.alan-search input[type=search]');
   await input.fill('微积分');
   await button(page,'资料').click();
   await page.getByText(file.name,{exact:true}).click();
@@ -199,6 +199,12 @@ test('作业的关联原声可跳转到课件并逐层原路返回，恢复音�
   await page.goto('/workbook');
   const notebook=page.frameLocator('iframe[title="阿蓝作业本"]');
   await notebook.getByRole('button',{name:/新建作业/}).first().click();
+  const canvas=notebook.locator('#right');await expect(canvas).toBeVisible();
+  const box=await canvas.boundingBox();
+  await page.mouse.move(box.x+130,box.y+180);await page.mouse.down();
+  await page.mouse.move(box.x+200,box.y+250,{steps:15});await page.mouse.up();
+  const ink=()=>canvas.evaluate(()=>JSON.stringify(book.pages[book.at].strokes.at(-1)));
+  await expect.poll(()=>ink()).toBeTruthy();const stroke=await ink();
   await button(page,'作业依据').click();
   await page.getByLabel('关联原件').selectOption(recording);
   await button(page,'关联到本作业').click();
@@ -224,6 +230,7 @@ test('作业的关联原声可跳转到课件并逐层原路返回，恢复音�
   expect(await player.evaluate(el=>el.paused)).toBe(true);
   await button(page,'返回作业本').click();
   await expect(notebook.locator('#right')).toBeVisible();
+  await expect.poll(()=>ink()).toBe(stroke);
   expect(errors).toEqual([]);
 });
 
@@ -342,7 +349,7 @@ test('提交中断后用相同请求重试，仅消费确认送达的原稿',asy
   expect(errors).toEqual([]);
 });
 
-test('同一浏览器切换账号，旧标签退出，原账号重登后可续写',async({page,context})=>{
+test('M11 · 同一浏览器切换账号，题图隔离、旧标签退出，原账号重登后可续写',async({page,context})=>{
   const {errors}=await prepare(page);
   let signed={id:'student',name:'同学'};
   const scopes=[];
@@ -374,6 +381,19 @@ test('同一浏览器切换账号，旧标签退出，原账号重登后可续�
   const notebook=page.frameLocator('iframe[title="阿蓝作业本"]');
   await notebook.getByRole('button',{name:/新建作业/}).first().click();
   const canvas=notebook.locator('#right');
+  const png=await page.evaluate(()=>{
+    const cv=document.createElement('canvas');cv.width=160;cv.height=96;
+    const ctx=cv.getContext('2d');ctx.fillStyle='#2791b5';ctx.fillRect(0,0,160,96);
+    return cv.toDataURL().split(',')[1]
+  });
+  await notebook.locator('#assignmentTitle').click();
+  const pick=page.waitForEvent('filechooser');
+  await notebook.locator('#taskLoad').click();
+  await (await pick).setFiles({name:'owner-question.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  const pixel=()=>canvas.evaluate(()=>[...left.canvas.getContext('2d').getImageData(20,20,1,1).data]);
+  await expect.poll(pixel).toEqual([39,145,181,255]);
+  const doc=await canvas.evaluate(()=>source().id);
+  expect(doc).toBeTruthy();
   const box=await canvas.boundingBox();
   await page.mouse.move(box.x+100,box.y+130);await page.mouse.down();
   await page.mouse.move(box.x+280,box.y+190,{steps:15});await page.mouse.up();
@@ -388,9 +408,19 @@ test('同一浏览器切换账号，旧标签退出，原账号重登后可续�
   await enter('peer');
   await expect(notebook.getByRole('button',{name:/新建作业/}).first()).toBeVisible();
   await expect(notebook.locator('[data-book]')).toHaveCount(0);
+  const outcome=await notebook.locator('#hub').evaluate(async(_,id)=>{
+    try{await native('page',{id,page:1,width:160});return 'opened'}catch(e){return String(e)}
+  },doc);
+  expect(outcome).toContain('没有找到本机题目');
   await leave();await enter('student');
   await expect(canvas).toBeVisible();
   expect(await canvas.evaluate(()=>book.pages[0].strokes[0].id)).toEqual(first);
+  await expect.poll(pixel).toEqual([39,145,181,255]);
+  expect(await canvas.evaluate(()=>source().id)).toBe(doc);
+  const restored=await canvas.boundingBox();
+  await page.mouse.move(restored.x+90,restored.y+185);await page.mouse.down();
+  await page.mouse.move(restored.x+210,restored.y+225,{steps:8});await page.mouse.up();
+  await expect.poll(()=>canvas.evaluate(()=>book.pages[0].strokes.length)).toBe(2);
   expect(scopes.every(s=>/^[0-9a-f]{64}$/.test(s))).toBeTruthy();
   expect(new Set(scopes).size).toBe(2);
   expect(errors).toEqual([]);
@@ -421,4 +451,558 @@ test('核对记录中的旧来源可追溯，失效原件显示不可用，查�
   await expect(notebook.locator('#right')).toBeVisible();
   await expect(page.getByRole('dialog',{name:'作业依据'})).toBeHidden();
   expect(errors).toEqual([]);
+});
+
+
+test('M02 M03 M07 M09 M10 M12 M17 · 派生稿、课程筛选、压感、增量与双稿',async({page})=>{
+  const {errors}=await prepare(page);
+  const requests=[];
+  await page.route('**/api/classroom/courses',r=>r.fulfill({json:[{id:'course',name:'传输线',term:'秋'}]}));
+  await page.route('**/api/workbook/books/*',r=>{
+    const req=r.request();requests.push({verb:req.method(),...req.postDataJSON()});
+    return r.fulfill({json:{revision:requests.length}});
+  });
+  await page.goto('/workbook');
+  const n=page.frameLocator('iframe[title="阿蓝作业本"]');
+  await n.getByRole('button',{name:/新建作业/}).first().click();
+  await n.locator('#assignmentTitle').click();
+  await n.locator('#assignCourse').selectOption('course');
+  await n.locator('#taskNo').fill('第 2 题');await n.locator('#taskChange').fill('负载改为 75 Ω');
+  await n.locator('#submit').click();
+  const paper=n.locator('#right');
+  await paper.evaluate(el=>{
+    const rect=el.getBoundingClientRect();
+    for(const [type,d,p] of [['pointerdown',0,.2],['pointermove',25,.7],['pointerup',30,0]]){
+      const e=new PointerEvent(type,{pointerType:'pen',pointerId:20,clientX:rect.x+140+d,clientY:rect.y+200+d,pressure:p,button:0});
+      const capture=el.setPointerCapture;el.setPointerCapture=()=>{};el.dispatchEvent(e);el.setPointerCapture=capture;
+    }
+  });
+  await expect.poll(()=>requests.length).toBeGreaterThan(0);
+  expect(requests[0].verb).toBe('PUT');
+  const initial=requests[0].book;
+  expect(initial.assignment.requirement).toBe('负载改为 75 Ω');
+  expect(initial.pages[0].strokes[0].points[0][2]).toBe(.2);
+  await n.locator('#undo').click();
+  await expect.poll(()=>requests.length).toBeGreaterThan(1);
+  expect(requests[1].verb).toBe('PATCH');
+  expect(requests[1].book).toBeUndefined();
+  expect(requests[1].edits[0].remove).toEqual([initial.pages[0].strokes[0].id]);
+  await n.locator('#redo').click();
+  const merged=await paper.evaluate(()=>{
+    const base={id:'t',updated:1,pages:[{id:'p',strokes:[{id:'a',color:'blue'}]}],at:0};
+    const mine=structuredClone(base),other=structuredClone(base);
+    mine.pages[0].strokes.push({id:'b'});other.pages[0].strokes.push({id:'c'});
+    const merged=InkSync.merge(base,mine,other);
+    mine.pages[0].strokes[0].color='red';other.pages[0].strokes[0].color='orange';
+    return [merged.pages[0].strokes.map(s=>s.id),InkSync.merge(base,mine,other)]
+  });
+  expect(merged).toEqual([['a','c','b'],null]);
+  await n.locator('#rightPager .viewMore').click();await n.locator('#rightPager .plus').click();
+  const zoom=await n.locator('#rightPager .zoom').textContent();
+  await n.locator('#books').click();await n.locator('#taskCourse').selectOption('course');
+  await expect(n.locator('[data-book]')).toHaveCount(1);
+  await n.getByRole('button',{name:/新建作业/}).first().click();await n.locator('#copyBook').click();
+  await expect(n.locator('#assignmentTitle')).toContainText('75 Ω');
+  await expect(n.locator('#undo')).toBeDisabled();
+  await n.locator('#books').click();await expect(n.locator('[data-book]')).toHaveCount(2);
+  await n.locator('[data-book]').last().click();await expect(n.locator('#rightPager .zoom')).toHaveText(zoom);
+  await expect(n.locator('#undo')).toBeEnabled();
+  expect(errors).toEqual([]);
+});
+
+test('M14 M15 M16 M19 M22 M29 M30 · 一次送审、取消、保留旧稿与题面波形',async({page})=>{
+  const {errors}=await prepare(page);
+  let checks=0;
+  await page.route('**/api/workbook/ask',async r=>{
+    checks++;
+    if(checks===1)await new Promise(resolve=>setTimeout(resolve,800));
+    await r.fulfill({json:{text:JSON.stringify({status:'correct',summary:'原稿检查完毕',mistakes:[]})}}).catch(()=>{});
+  });
+  await page.goto('/workbook');
+  const n=page.frameLocator('iframe[title="阿蓝作业本"]');
+  await n.getByRole('button',{name:/新建作业/}).first().click();
+  const box=await n.locator('#right').boundingBox();
+  await page.mouse.move(box.x+135,box.y+205);await page.mouse.down();
+  await page.mouse.move(box.x+260,box.y+250,{steps:10});await page.mouse.up();
+  await expect(n.locator('#range')).toHaveText('第 1 页');
+  await n.locator('#review').click();await expect.poll(()=>checks).toBe(1);
+  await n.locator('#actions').getByRole('button',{name:'停止'}).click();
+  await expect(n.locator('#ask')).toBeEnabled();
+  await n.locator('#bye').click();await n.locator('#review').click();
+  await expect(n.locator('#talk')).toContainText('原稿检查完毕');
+  await n.locator('#bye').click();await n.locator('#assignmentTitle').click();await n.locator('#taskPast').click();
+  await expect(n.locator('[data-attempt]')).toHaveCount(2);
+  await n.locator('#close').click();await n.locator('#assignmentTitle').click();
+  await n.locator('#taskText').fill('传输线 Z0=50 Ω，负载 100 Ω，入射电压 +3 V');
+  await n.locator('#taskChange').fill('负载改为 75 Ω');
+  await n.locator('#taskPlot').click();
+  await expect(page.locator('.wm-result')).toContainText('+0.6 V');
+  await button(page,'返回原稿').click();
+  await expect(n.locator('#assignmentTitle')).toContainText('75 Ω');
+  expect(checks).toBe(2);expect(errors).toEqual([]);
+});
+
+test('M30 M31 M32 M33 M34 M35 · 不填默认条件，按本题复位并冻结发送快照',async({page})=>{
+  const {errors,turns}=await prepare(page);
+  await page.goto('/');
+  const draft=page.getByLabel('向阿蓝提问');
+  await draft.fill('传输线，负载 75 Ω');
+  await page.getByLabel('学习方法',{exact:true}).selectOption('visual');
+  const inputs=page.locator('.wm-inputs input');
+  await expect(inputs.nth(0)).toHaveValue('');
+  await expect(inputs.nth(1)).toHaveValue('75');
+  await inputs.nth(0).fill('50');await inputs.nth(2).fill('3');
+  await button(page,'开始试算').click();
+  const result=page.locator('.wm-result');
+  for(const [zl,v] of [[100,'+1 V'],[75,'+0.6 V'],[50,'0 V'],[25,'-1 V']]){
+    await inputs.nth(1).fill(String(zl));await expect(result).toContainText(v);
+  }
+  await button(page,'播放').click();await button(page,'暂停').click();await button(page,'复位').click();
+  await expect(inputs.nth(1)).toHaveValue('75');
+  await draft.fill('把负载改成 25 Ω');await draft.press('Enter');
+  await expect(result).toContainText('-1 V');
+  await expect.poll(()=>turns[0]?.method_state?.zl).toBe(25);
+  await draft.fill('把负载改成 3000 Ω');await draft.press('Enter');
+  await expect(page.getByText('参数缺失或超出范围，仍使用上一次数值。')).toBeVisible();
+  await expect(inputs.nth(1)).toHaveValue('25');
+  expect(turns).toHaveLength(1);expect(errors).toEqual([]);
+});
+
+test('M37 M38 M39 M41 M44 M45 · 提纲未确认、材料范围和报告试算',async({page})=>{
+  const {errors,conversation,turns}=await prepare(page);
+  const id=randomUUID(),run=randomUUID();
+  const progress={scope:'course',materials:['课件第 18 页'],stage:'检索',effort:'high',tools:[{name:'web_fetch',status:'失败',host:'study.test'}]};
+  conversation.messages.push({id,role:'assistant',run_id:run,text:'提纲',data:{products:[{research_outline:{
+    topic:'传输线',sub_topics:[{title:'方向'}],progress}}]}},
+    {id:randomUUID(),role:'assistant',run_id:randomUUID(),text:'报告',data:{research_from:id,research_progress:progress,
+     research_state:'completed',products:[{research_report:{}}]}});
+  await page.route('**/api/agent/conversations/*/messages/*/report',r=>r.fulfill({json:{title:'验证',markdown:'Z0=50 Ω，负载 75 Ω，入射电压 +3 V。',references:[]}}));
+  await page.goto('/');
+  await expect(page.getByLabel('检索范围')).toHaveValue('course');
+  await button(page,'调整范围').click();await page.getByLabel('研究方向 1').fill('极性');
+  expect(turns).toHaveLength(0);
+  await page.getByText('打开完整报告').click();
+  await button(page,'用报告参数开波形').click();await expect(page.locator('.wm-result')).toContainText('+0.6 V');
+  await button(page,'返回报告').click();await button(page,'调整研究范围').click();await button(page,'取消').click();
+  await expect(page.locator('iframe[title="研究报告"]')).toBeVisible();
+  await button(page,'返回对话').click();
+  await button(page,'开始研究').click();await expect.poll(()=>turns.length).toBe(1);
+  expect(turns[0].config.research_scope).toBe('course');expect(turns[0].config.confirmed_outline[0].title).toBe('极性');
+  expect(errors).toEqual([]);
+});
+
+
+test('M47 M49 M50 M51 M52 M53 M55 M57 · 题型、手写、单题求助和末题回图',async({page})=>{
+  const {errors}=await prepare(page);
+  const topic='期末第九章，只考两道计算，15 分钟';
+  let paper={id:randomUUID(),minutes:15,topic,revision:0,ends_at:Date.now()/1000+900,state:'active',
+    questions:[{prompt:'勾选正项',points:2},{prompt:'特性阻抗 100 Ω，负载 50 Ω，入射电压 +3 V',points:6}],
+    answers:['',''],question_data:[{id:'Q1',options:['1','2','−3'],multiple:true},{id:'Q2',options:[],multiple:false}]
+      .map(q=>({...q,help:{},ink_revision:0,strokes:[]}))};
+  let submitted=0;
+  await page.route('**/api/workspace/exams',r=>r.fulfill({json:r.request().method()==='GET'?[]:paper}));
+  await page.route('**/api/workspace/exams/*/draft',r=>{
+    const b=r.request().postDataJSON();
+    expect(b.revision).toBe(paper.revision);
+    paper={...paper,answers:b.answers,revision:b.revision+1};
+    return r.fulfill({json:paper});
+  });
+  await page.route('**/api/workspace/exams/*/questions/*/*',async r=>{
+    const b=r.request().postDataJSON(),url=r.request().url(),q=paper.question_data[1];
+    expect(url).toContain('/questions/Q2/');
+    if(url.endsWith('/help')){
+      expect(b.kind).toBe('hint');q.help.hint='注意分子次序';
+    }else{
+      expect(b.revision).toBe(0);
+      expect(b.strokes[0].length).toBeGreaterThan(2);
+      await new Promise(resolve=>setTimeout(resolve,240));
+      q.ink_revision=1;q.strokes=b.strokes;
+    }
+    await r.fulfill({json:q});
+  });
+  await page.route('**/api/workspace/exams/*/submit',r=>{
+    submitted++;
+    expect(paper.answers[0]).toBe('A、B');
+    expect(paper.question_data[1].strokes).toHaveLength(1);
+    return r.fulfill({json:{...paper,state:'graded',result:{total:2,max_points:8,next_step:'核对符号',
+      items:[{points:2,max_points:2,feedback:'正确',criteria:[]},
+        {points:0,max_points:6,feedback:'手写待核',assisted:true,pending:true,explanation:'反射电压为 −1 V',
+          criteria:[{description:'分子次序',points:3,earned:false}]}]}}});
+  });
+  await page.goto('/');
+  await page.getByLabel('向阿蓝提问').fill(topic);
+  await page.getByLabel('学习方法',{exact:true}).selectOption('exam');
+  await expect(page.getByLabel('考什么',{exact:true})).toHaveValue(topic);
+  await expect(page.getByLabel('时长（分钟）')).toHaveValue('15');
+  await expect(page.getByText('题量计划 · 2 题 · 计算 · 15 分钟')).toBeVisible();
+  await button(page,'开始自测').click();
+  await page.getByRole('checkbox',{name:'A · 1'}).check();
+  await page.getByRole('checkbox',{name:'B · 2'}).check();
+  await expect(button(page,'1 已答')).toBeVisible();
+  await button(page,'2 未答').click();
+  await button(page,'提示本题').last().click();
+  await expect(page.getByText('提示 · 注意分子次序')).toBeVisible();
+  await page.locator('#exam-q-1 summary').first().click();
+  const svg=page.getByLabel('本题手写答题纸').last();
+  await svg.scrollIntoViewIfNeeded();
+  const rect=await svg.boundingBox();
+  await page.mouse.move(rect.x+12,rect.y+20);
+  await page.mouse.down();await page.mouse.move(rect.x+110,rect.y+75,{steps:7});await page.mouse.up();
+  await expect(button(page,'交卷并批改')).toBeDisabled();
+  await expect(button(page,'2 已答')).toBeVisible();
+  await button(page,'交卷并批改').click();
+  await expect(page.getByText('独立作答')).toBeVisible();
+  await expect(page.getByText('受助完成 · 待复核，分数暂定')).toBeVisible();
+  await page.getByText('用本题的波形验证').click();
+  await expect(page.locator('.wm-result')).toContainText('-1 V');
+  await button(page,'返回第 2 题').click();
+  await expect(page.locator('.wm-result')).toBeHidden();
+  expect(submitted).toBe(1);expect(errors).toEqual([]);
+});
+
+test('M62 M63 · 费曼只比较本人两轮，逐一核对来源，撤权后停在原讨论',async({page})=>{
+  const {conversation,errors,turns}=await prepare(page);
+  const session_id=randomUUID(),first='向左就表示负电压。',latest='纵轴是电压，传播方向看横轴。';
+  const rows=[first,latest].map((text,i)=>({
+    id:randomUUID(),role:'user',run_id:randomUUID(),text,data:{context:{
+      method:'feynman',source:{asset_id:asset,page:i+1,name:file.name},
+      method_state:{kind:'feynman',step:i+1,session_id}
+    }}
+  }));
+  conversation.messages.push(rows[0],{id:randomUUID(),role:'assistant',text:'请分别看 100 Ω 和 25 Ω。',data:{}},rows[1]);
+  const read=[];
+  let revoked=false;
+  await page.route('**/api/agent/conversations/*/messages/*/context',r=>{
+    const id=new URL(r.request().url()).pathname.split('/').at(-2);read.push(id);
+    const row=rows.find(m=>m.id===id);
+    return r.fulfill({json:{messages:revoked?[]:[row]}});
+  });
+  await page.goto('/');
+  await page.locator('.wm-reopen').filter({hasText:'第 2 轮'}).click();
+  const summary=page.getByText('比较我的两次讲解');
+  await summary.click();
+  const panel=page.locator('.wm-compare');
+  await expect(panel.locator('article p')).toHaveText([first,latest]);
+  await expect(panel).not.toContainText('请分别看');
+  for(const [i,row] of rows.entries()){
+    await button(panel,'回看本轮依据').nth(i).click();
+    await expect(reader(page).getByLabel('跳到页码')).toHaveValue(String(i+1));
+    expect(read.at(-1)).toBe(row.id);
+    await page.goBack();
+    await expect(summary).toBeVisible();
+    if(!await panel.isVisible())await summary.click();
+    await expect(panel.locator('article p')).toHaveText([first,latest]);
+  }
+  revoked=true;
+  await button(panel,'回看本轮依据').first().click();
+  await expect(page.locator('.wm-teach [role=alert]')).toContainText('本轮依据暂时无法打开');
+  await expect(panel.locator('article p')).toHaveText([first,latest]);
+  expect(read).toEqual([rows[0].id,rows[1].id,rows[0].id]);
+  expect(turns).toHaveLength(0);expect(errors).toEqual([]);
+});
+
+test('M14 M16 M17 M19 M29 · 轻度提示后改写和分层，不将旧批注覆盖到新稿',async({page})=>{
+  const {errors}=await prepare(page);
+  let started=0,release;
+  const hold=new Promise(r=>release=r);
+  await page.route('**/api/workbook/ask',async r=>{
+    const b=r.request().postDataJSON();
+    started++;
+    if(started===1){
+      expect(b.prompt).toContain('只给线索');expect(b.grade).toBeFalsy();
+      expect(b.prompt).toContain('先问纵轴表示什么');
+      return r.fulfill({json:{text:'纵轴表示什么？'}});
+    }
+    await hold;
+    return r.fulfill({json:{text:JSON.stringify({status:'mistakes',summary:'核对符号',
+      mistakes:[{region:1,wrong:'负号',reason:'负载大于特性阻抗',correct:'正号',solution:'验证符号'}]})}});
+  });
+  await page.goto('/workbook');
+  const frame=page.frameLocator('iframe[title="阿蓝作业本"]');
+  await frame.getByRole('button',{name:/新建作业/}).first().click();
+  const paper=frame.locator('#right'),box=await paper.boundingBox();
+  async function line(x){
+    await page.mouse.move(box.x+x,box.y+155);await page.mouse.down();
+    await page.mouse.move(box.x+x+90,box.y+180,{steps:6});await page.mouse.up();
+  }
+  await line(120);
+  await frame.locator('#assignmentTitle').click();
+  await frame.locator('#taskText').fill('反射脉冲，特性阻抗 50 Ω，负载 75 Ω，入射电压 3 V');
+  await frame.locator('#submit').click();
+  await paper.evaluate(()=>Assignment.select([[0,0],[.85,.56]],'box'));
+  await expect(frame.locator('#range')).toContainText('选区');
+  await frame.locator('#assignmentTitle').click();await frame.locator('#taskGuide').click();
+  await expect(frame.getByText('纵轴表示什么？')).toBeVisible();
+  const before=await paper.evaluate(()=>[book.id,page().id,page().strokes[0].id]);
+  await frame.locator('#actions').getByRole('button',{name:'波形试算'}).click();
+  const preview=page.getByAltText('本次作答选区');
+  await expect(preview).toBeVisible();
+  expect(await preview.evaluate(image=>{
+    const canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
+    const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);
+    const rgba=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+    return rgba.some((value,i)=>i%4===0&&value<120);
+  })).toBe(true);
+  await expect(page.locator('.wm-result')).toContainText('+0.6 V');
+  await button(page,'返回原稿').click();
+  await expect(frame.locator('#range')).toContainText('选区');
+  expect(await paper.evaluate(()=>[book.id,page().id,page().strokes[0].id])).toEqual(before);
+  await expect(frame.getByText('纵轴表示什么？')).toBeVisible();
+  await frame.locator('#bye').click();
+  await frame.locator('#review').click();
+  await expect.poll(()=>started).toBe(2);
+  await frame.locator('#bye').click();
+  await line(125);
+  release();
+  await expect.poll(()=>paper.evaluate(()=>page().help?.length)).toBe(2);
+  expect(await paper.evaluate(()=>page().help[1].kind)).toBe('受助后检查');
+  expect(await paper.evaluate(()=>page().help[1].text)).toContain('笔迹已改变');
+  await expect(frame.locator('.correction-layer')).toHaveCount(0);
+  await frame.locator('#assignmentTitle').click();await frame.locator('#reviewLayers').click();
+  await expect(frame.locator('#layerAnswers details')).toHaveCount(2);
+  await frame.locator('#layer-ai').uncheck();await expect(frame.locator('#layerAnswers')).toBeEmpty();
+  await frame.locator('#close').click();
+  await frame.locator('#undo').click();
+  expect(await paper.evaluate(()=>page().strokes.length)).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+
+test('M43 · 报告段落仅打开已登记来源，返回保留阅读位置',async({page})=>{
+  const {errors,conversation}=await prepare(page);
+  const run=randomUUID();
+  conversation.messages.push({id:randomUUID(),run_id:run,role:'user',text:'研究变化率',data:{}},
+    {id:randomUUID(),run_id:run,role:'assistant',text:'完成',data:{products:[{research_report:{}}]}});
+  const doc={title:'研究变化率',markdown:'## 结论\n\n'+('阅读材料\n\n'.repeat(30))+
+    '请核对。【本课依据1】\n\n课堂原声【本课依据2】\n\n第 2 组实验记录【本课依据3】\n\n不存在的材料【本课依据9】\n\n'+'末尾\n\n'.repeat(20),
+    references:[],private_materials:[
+      {source:{asset_id:asset,page:2},label:'课件第 2 页',marker:'【本课依据1】'},
+      {source:{recording_id:randomUUID(),segment:2},label:'课堂第 3 段',marker:'【本课依据2】'},
+      {source:{asset_id:randomUUID(),page:1},label:'实验记录.xlsx',marker:'【本课依据3】'}]};
+  await page.route('**/api/agent/conversations/*/messages/*/report',r=>r.fulfill({json:doc}));
+  await page.goto('/');
+  await page.getByText('打开完整报告').click();
+  const frame=page.frameLocator('iframe[title="研究报告"]');
+  await expect(frame.locator('.course-reference')).toHaveCount(3);
+  const link=frame.getByText('查看 · 课件第 2 页');
+  await link.scrollIntoViewIfNeeded();
+  const pos=()=>link.evaluate(el=>el.ownerDocument.defaultView.scrollY);
+  const before=await pos();expect(before).toBeGreaterThan(100);
+  await link.click();
+  await expect(reader(page).getByLabel('跳到页码')).toHaveValue('2');
+  await button(page,'返回研究报告').click();
+  await expect(link).toBeVisible();
+  await expect.poll(pos).toBe(before);
+  expect(errors).toEqual([]);
+});
+
+
+test('M13 · 12 份矢量旧稿和 1 份图稿逐本迁入，不覆盖原件',async({page})=>{
+  const {errors}=await prepare(page);
+  await page.goto('/');
+  await page.evaluate(async asset=>{
+    for(let i=1;i<=12;i++){
+      localStorage.setItem('alan-ink:student:'+asset+':'+i,JSON.stringify([
+        {tool:'pen',id:'p-'+i,color:'#12345670',width:.004,points:[[0,.12],[.45,.28]]},
+        {tool:'arrow',id:'a-'+i,points:[[.1,.1],[.2,.2]]},
+        {tool:'erase',id:1,points:[[.01,.25],[.03,.25]]}
+      ]))
+    }
+    localStorage.setItem('alan-ink:other:'+asset+':1','[{"tool":"pen","points":[[0,0]]}]');
+    localStorage.setItem('alan-ink:student:'+asset+':20','{');
+    const cv=document.createElement('canvas');cv.width=300;cv.height=250;
+    const ctx=cv.getContext('2d');ctx.fillStyle='#a02942';ctx.fillRect(0,0,240,180);
+    await new Promise((resolve,reject)=>{
+      const req=indexedDB.open('alan-handwriting',1);
+      req.onupgradeneeded=()=>req.result.createObjectStore('originals',{keyPath:'key'}).createIndex('byOwner',['user','updated']);
+      req.onerror=()=>reject(req.error);req.onsuccess=()=>{
+        const tx=req.result.transaction('originals','readwrite');
+        tx.objectStore('originals').put({key:'old-img',user:'student',image:cv.toDataURL(),asset,page:2,updated:Date.now()});
+        tx.oncomplete=()=>{req.result.close();resolve(true)}
+      }
+    })
+  },asset);
+  await page.goto('/workbook');
+  const f=page.frameLocator('iframe[title="阿蓝作业本"]');
+  for(let i=0;i<13;i++){
+    await f.getByText('导入旧稿 · 13').click();
+    await f.locator('[data-old="'+i+'"]').click();
+    const paper=f.locator('#right');
+    await expect(paper).toBeVisible();
+    if(i<12){
+      const state=await paper.evaluate(()=>page().strokes);
+      expect(state).toHaveLength(3);
+      expect(state[0].color).toBe('#70123456');
+      expect(state[0].points[1][0]).toBe(378);
+      expect(state[1].tool).toBe('arrow');
+      expect(state[2].width).toBeCloseTo(.026*840);
+    }else{
+      await expect.poll(()=>paper.evaluate(()=>right.canvas.getContext('2d').getImageData(20,20,1,1).data[0])).toBe(160);
+      const r=await paper.boundingBox();
+      await page.mouse.move(r.x+120,r.y+170);await page.mouse.down();
+      await page.mouse.move(r.x+195,r.y+220,{steps:5});await page.mouse.up();
+      expect(await paper.evaluate(()=>page().strokes.length)).toBe(1);
+    }
+    await f.locator('#books').click();
+  }
+  await expect(f.locator('[data-book]')).toHaveCount(13);
+  await page.reload();
+  await expect(f.locator('[data-book]')).toHaveCount(13);
+  await f.getByText('导入旧稿 · 13').click();
+  await f.locator('[data-old="12"]').click();
+  await expect(f.locator('#right')).toBeVisible();
+  expect(await f.locator('#right').evaluate(()=>page().strokes.length)).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+
+test('M01 M03 M08 M12 · 两本两页离线落笔，重开恢复圈选和断网期间的原笔',async({page})=>{
+  const {errors}=await prepare(page);
+  const saved=new Map();
+  let offline=true;
+  await page.route('**/api/classroom/courses',r=>r.fulfill({json:[{id:'a',name:'微波'},{id:'b',name:'光学'}]}));
+  await page.route('**/api/workbook/books/*',r=>{
+    if(offline)return r.abort();
+    const req=r.request(),b=req.postDataJSON();
+    saved.set(b.id,b.book);
+    return r.fulfill({json:{revision:1}});
+  });
+  await page.goto('/workbook');
+  const f=page.frameLocator('iframe[title="阿蓝作业本"]'),paper=f.locator('#right');
+  const writeLine=async()=>{
+    const r=await paper.boundingBox();
+    await page.mouse.move(r.x+128,r.y+200);await page.mouse.down();
+    await page.mouse.move(r.x+190,r.y+235,{steps:4});await page.mouse.up()
+  };
+  const ids=[];
+  for(const course of ['a','b']){
+    await f.getByRole('button',{name:/新建作业/}).first().click();
+    if(course==='b')await f.locator('#emptyBook').click();
+    await f.locator('#assignmentTitle').click();
+    await f.locator('#assignCourse').selectOption(course);
+    await f.locator('#submit').click();
+    await writeLine();await f.locator('#add').click();await writeLine();
+    await paper.evaluate(()=>Assignment.select([[.15,.1],[.72,.4]],'box'));
+    ids.push(await paper.evaluate(()=>book.pages.map(p=>p.strokes[0].id)));
+    await expect(f.locator('#save')).toContainText('已存本机');
+    await f.locator('#books').click()
+  }
+  expect(new Set(ids.flat()).size).toBe(4);
+  await expect(f.locator('[data-book]').first()).toContainText('光学');
+  await page.reload();
+  for(const [index,course] of ['a','b'].entries()){
+    await f.locator('#taskCourse').selectOption(course);
+    await expect(f.locator('[data-book]')).toHaveCount(1);
+    await f.locator('[data-book] .sh-open').click();
+    await expect(f.locator('#range')).toContainText('选区');
+    expect(await paper.evaluate(()=>book.at)).toBe(1);
+    expect(await paper.evaluate(()=>book.pages.map(p=>p.strokes[0].id))).toEqual(ids[index]);
+    await f.locator('#range').click();await writeLine();
+    await expect(f.locator('#save')).toContainText('已存本机');
+    await f.locator('#books').click()
+  }
+  offline=false;
+  await f.locator('body').evaluate(()=>window.dispatchEvent(new Event('online')));
+  await expect.poll(()=>saved.size).toBe(2);
+  for(const b of saved.values())expect(b.pages.map(p=>p.strokes.length)).toEqual([1,2]);
+  expect(errors).toEqual([])
+});
+
+test('M04 M22 · 拍题与相册分别导入并保留刚填写的题号',async({page})=>{
+  const {errors}=await prepare(page);
+  await page.goto('/workbook');
+  const f=page.frameLocator('iframe[title="阿蓝作业本"]');
+  await f.getByRole('button',{name:/新建作业/}).first().click();
+  const paper=f.locator('#right');
+  for(const [i,action] of ['#taskPhoto','#taskLoad'].entries()){
+    const name='title-'+i+'.png';
+    const png=await page.evaluate(i=>{
+      const cv=document.createElement('canvas');cv.width=320;cv.height=180;
+      const ctx=cv.getContext('2d');ctx.fillStyle=i?'#405680':'#a12340';ctx.fillRect(0,0,320,180);
+      return cv.toDataURL().split(',')[1]
+    },i);
+    await f.locator('#assignmentTitle').click();
+    await f.locator('#taskNo').fill('第 '+(i+1)+' 题');
+    const selection=page.waitForEvent('filechooser');
+    await f.locator(action).click();
+    const picker=await selection;
+    expect(await picker.element().getAttribute('capture')).toBe(i?null:'environment');
+    await picker.setFiles({name,mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+    await expect(f.locator('#assignmentTitle')).toContainText('第 '+(i+1)+' 题');
+    await expect.poll(()=>paper.evaluate(()=>left.canvas.getContext('2d').getImageData(20,20,1,1).data[0])).toBe(i?64:161);
+    const r=await paper.boundingBox();
+    await page.mouse.move(r.x+124,r.y+180);await page.mouse.down();
+    await page.mouse.move(r.x+190,r.y+226,{steps:5});await page.mouse.up();
+    expect(await paper.evaluate(()=>page().strokes.length)).toBe(i+1)
+  }
+  await expect(f.locator('#assignmentTitle')).toContainText('有旧条件下的步骤');
+  expect(errors).toEqual([]);
+});
+
+test('M32 M35 · 另存两道题的来源和不同相位并分别打开',async({page})=>{
+  const {errors}=await prepare(page);
+  const saves=[];
+  await page.route('**/api/workspace/methods?*',r=>r.fulfill({json:{items:saves}}));
+  await page.route('**/api/workspace/methods/waves',r=>{
+    const entry=r.request().postDataJSON();saves.push(entry);return r.fulfill({json:entry})
+  });
+  await page.goto('/workbook');
+  const f=page.frameLocator('iframe[title="阿蓝作业本"]');
+  await f.getByRole('button',{name:/新建作业/}).first().click();
+  for(const [i,phase] of [.23,.62].entries()){
+    await f.locator('#assignmentTitle').click();
+    await f.locator('#taskNo').fill('第 '+(i+1)+' 题');
+    await f.locator('#taskText').fill('特性阻抗 50 Ω，负载 75 Ω，V⁺ 3 V');
+    await f.locator('#taskPlot').click();
+    await expect(page.locator('.wm-result')).toContainText('+0.6 V');
+    await page.getByRole('slider',{name:'负载'}).fill(i?'25':'100');
+    await page.getByRole('slider',{name:'传播进度'}).fill(String(phase));
+    await button(page,'保存试算').click();
+    await expect(page.getByRole('status').filter({hasText:'已保存到跟进'})).toBeVisible();
+    expect(saves[i].state.phase).toBeCloseTo(phase,3);
+    expect(saves[i].state.origin).toContain('第 '+(i+1)+' 题');
+    if(!i){
+      await button(page,'返回原稿').click();
+      await f.locator('#assignmentTitle').click();
+      await f.locator('#taskCopy').click();
+      await expect.poll(()=>f.locator('#right').evaluate(()=>!!book.derivedFrom&&!AlanHub.switching)).toBe(true)
+    }
+  }
+  for(const [i,saved] of saves.entries()){
+    await page.getByLabel('打开试算',{exact:true}).selectOption(saved.id);
+    await expect(page.locator('.wm-result')).toContainText(i?'-1 V':'+1 V');
+    await expect(page.getByRole('slider',{name:'传播进度'})).toHaveValue(String(saved.state.phase));
+    await page.getByRole('slider',{name:'负载'}).fill('50');
+    await button(page,'复位').click();
+    await expect(page.locator('.wm-result')).toContainText(i?'-1 V':'+1 V')
+  }
+  await button(page,'返回原稿').click();
+  expect(await f.locator('#right').evaluate(()=>book.assignment.question)).toContain('75 Ω');
+  expect(errors).toEqual([])
+});
+
+test('M46 M47 M54 · 作业本进入模拟考试，混合题量及到时自动交卷',async({page})=>{
+  const {errors}=await prepare(page);
+  const topic='期末第九章，参考第 8 题，单选 2 题，三道计算';
+  const exam={id:randomUUID(),state:'active',server_now:1000,ends_at:1001.5,topic,minutes:1,revision:0,
+    questions:[{prompt:'简述反射系数。',points:4}],answers:['']};
+  let submitted=0;
+  await page.route('**/api/workspace/exams',route=>route.fulfill({json:route.request().method()==='GET'?[]:exam}));
+  await page.route('**/api/workspace/exams/*/submit',route=>{
+    submitted++;
+    return route.fulfill({json:{...exam,state:'graded',result:{total:0,max_points:4,
+      items:[{points:0,max_points:4,feedback:'本题到时未答',criteria:[]}],next_step:'试算验证'}}})
+  });
+  await page.goto('/workbook');
+  await button(page,'模拟考试').click();
+  await page.getByLabel('考什么').fill(topic);
+  await expect(page.getByText(/5 题 · 单选 2 题、计算 3 题/)).toBeVisible();
+  await expect(page.getByLabel('第 1 题答案')).toHaveCount(0);
+  await page.getByLabel('考什么').fill('简答一道，反射系数');
+  await page.getByLabel('时长（分钟）').fill('1');
+  await button(page,'开始自测').click();
+  await expect(page.getByLabel('第 1 题答案')).toBeVisible();
+  await expect(page.getByText('本题到时未答')).toBeVisible({timeout:8000});
+  await expect(page.getByLabel('第 1 题答案')).toHaveCount(0);
+  expect(submitted).toBe(1);expect(errors).toEqual([])
 });

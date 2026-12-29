@@ -22,6 +22,7 @@ from .learning_tools import RuntimeSession, authorize_agent_session, runtime_own
 from .photo_text import PHOTO_EXTENSIONS, photo_text
 from .workspace_schema import activities, materials, notes
 from .desktop_schema import note_revisions
+from .study_storage import annotation_undo, note_trash
 from . import workspace_context
 from . import workspace_methods
 
@@ -244,7 +245,15 @@ def existing_mark(db, owner, key, page):
     Writing still resolves the real page and checks the revision under the lock.
     """
     asset, row = existing_mapping(db, owner, key)
-    return page_mark(asset, row, page)
+    mark = page_mark(asset, row, page)
+    if row:
+        undo = annotation_undo.c
+        previous = db.scalar(select(undo.previous).where(
+            undo.asset_id == asset.id, undo.owner == owner, undo.origin == row.origin,
+            undo.page == page, undo.version == mark["annotation_version"]))
+        if previous is not None:
+            mark["previous_annotation"] = previous
+    return mark
 
 
 def existing_mapping(db, owner, key):
@@ -423,11 +432,17 @@ def annotate(db, owner, body, *, commit=True):
         )
     else:
         upstream("DELETE", url + "/" + key)
+    from sqlalchemy.dialects.postgresql import insert
+    version = hashlib.sha256(body.content.encode()).hexdigest()
+    # read_page holds the asset lock, including for writes from a tool or a lesson.
+    inverse = dict(owner=owner, origin=row.origin, version=version, previous=data["annotation"])
+    db.execute(insert(annotation_undo).values(asset_id=str(body.asset_id), page=body.page, **inverse)
+               .on_conflict_do_update(index_elements=["asset_id", "page"], set_=inverse))
     if commit:
         db.commit()
     data.update(
         annotation=body.content,
-        annotation_version=hashlib.sha256(body.content.encode()).hexdigest(),
+        annotation_version=version,
     )
     return data
 
@@ -616,6 +631,7 @@ class NoteText(BaseModel):
 
 class NewNote(NoteText):
     id: UUID
+    snapshot_id: UUID | None = None
     source: Source = Field(default_factory=Source)
     activity_id: UUID | None = None
     edge_index: int | None = Field(default=None, ge=0, strict=True)
@@ -708,13 +724,16 @@ def create(body: NewNote, user: Principal, db: Db):
     return create_note(db, user.id, body)
 
 
-def create_note(db, owner, body, *, course_override=None):
+def create_note(db, owner, body, *, course_override=None, receipt=False):
     origin = binding(db, owner).deeptutor
     db.execute(select(Binding.owner).where(Binding.owner == owner).with_for_update())
     key = str(body.id)
+    if db.scalar(select(note_trash.c.id).where(note_trash.c.id == key)):
+        raise HTTPException(409, "该笔记已移到回收站，请先恢复。")
     existing = db.execute(select(notes).where(notes.c.id == key)).mappings().first()
     if existing:
-        return initialize(db, owner, key, body)
+        value = initialize(db, owner, key, body)
+        return dict(value, created=False) if receipt else value
     activity = None
     if body.activity_id:
         activity = db.execute(select(activities).where(
@@ -737,6 +756,11 @@ def create_note(db, owner, body, *, course_override=None):
             source["edge_index"] = body.edge_index
     else:
         source = resolve(db, owner, body.source)
+    if body.snapshot_id:
+        snap = workspace_context.reopen(db, owner, body.snapshot_id)
+        if snap["target"]["id"] != source.get("asset_id") or snap["target"]["page"] != source.get("page"):
+            raise HTTPException(409, "摘录和原页不一致，请重新选择。")
+        source["snapshot_id"] = snap["snapshot_id"]
     if course_override is not None:
         source.update(course_id=course_override.id, course=course_override.name)
     # Recover an upstream creation if the API stopped before committing its mapping.
@@ -753,7 +777,8 @@ def create_note(db, owner, body, *, course_override=None):
     db.execute(notes.insert().values(**row))
     # Rename after the mapping is durable. Retrying can finish the initial rename.
     db.commit()
-    return initialize(db, owner, key, body)
+    value = initialize(db, owner, key, body)
+    return dict(value, created=True) if receipt else value
 
 
 def initialize(db, owner, key, body):
@@ -795,6 +820,8 @@ def edit(db, owner, key, body):
             "expected_revision": body.revision,
         },
     )
+    from .chat_navigation import remember
+    remember(db, owner, {"note_id":str(key)})
     db.commit()
     return project(row, doc)
 
@@ -886,17 +913,63 @@ def organize_note(db, owner, key, body, course_name=None):
     return {"id": row.id, "source": source}
 
 
-@router.delete("/notes/{key}", status_code=204)
-def delete_note(key: UUID, user: Principal, db: Db):
-    row = lookup(db, user.id, key)
-    try:
-        upstream("DELETE", document_url(row))
-    except HTTPException as exc:
-        if exc.status_code != 404:
-            raise
+def trash_note(db, owner, key, expected_revision=None):
+    # Keep the upstream document intact. Moving its mapping prevents old links
+    # from matching lists, search and tool lookups while preserving the same id.
+    row = lookup(db, owner, key, lock=True)
+    doc = upstream("GET", document_url(row))
+    if expected_revision is not None and doc["revision"] != expected_revision:
+        raise HTTPException(409, "另一端已修改，未删除笔记。")
+    history = [dict(r) for r in db.execute(select(note_revisions).where(
+        note_revisions.c.note_id == row.id, note_revisions.c.owner == owner)).mappings()]
+    db.execute(note_trash.insert().values(**dict(row), history=history, title=doc["title"],
+                                          deleted_at=time.time_ns() // 1000000))
     db.execute(notes.delete().where(notes.c.id == row.id))
     db.commit()
+    return row.id
+
+
+@router.delete("/notes/{key}", status_code=204)
+def delete_note(key: UUID, user: Principal, db: Db, expected_revision: int | None = None):
+    trash_note(db, user.id, key, expected_revision)
     return Response(status_code=204)
+
+
+@router.get("/note-trash")
+def trash_list(user: Principal, db: Db):
+    return [dict(row) for row in db.execute(select(note_trash.c.id, note_trash.c.title,
+            note_trash.c.deleted_at).where(note_trash.c.owner == user.id,
+            note_trash.c.origin == binding(db, user.id).deeptutor)
+            .order_by(note_trash.c.deleted_at.desc())).mappings()]
+
+
+@router.post("/notes/{key}/undelete")
+def undelete(key: UUID, user: Principal, db: Db):
+    from .advice_policy import lock_owner
+    lock_owner(db, user.id)
+    old = db.execute(select(note_trash).where(note_trash.c.id == str(key),
+        note_trash.c.owner == user.id, note_trash.c.origin == binding(db, user.id).deeptutor)
+        .with_for_update()).mappings().first()
+    if old is None:
+        raise HTTPException(404, "已删除的笔记不存在。")
+    doc = upstream("GET", document_url(old))
+    row = {k: old[k] for k in ("id", "owner", "origin", "document", "source")}
+    source = dict(row["source"])
+    if source.get("course_id"):
+        name = db.scalar(select(courses.c.name).where(courses.c.id == source["course_id"],
+                                                      courses.c.owner == user.id))
+        if name:
+            source["course"] = name
+        else:
+            for k in ("course_id", "course", "lesson_id", "link_id"):
+                source.pop(k, None)
+    row["source"] = source
+    db.execute(notes.insert().values(**row))
+    if old.history:
+        db.execute(note_revisions.insert(), old.history)
+    db.execute(note_trash.delete().where(note_trash.c.id == old.id))
+    db.commit()
+    return project(row, doc)
 
 
 @tools.get("/notes")
@@ -954,9 +1027,20 @@ def create_conversation_note(body: ToolNewNote, request: Request, db: Db):
     if not run:
         raise HTTPException(409, "请从当前学习对话保存笔记")
     chosen_course = _resolve_course_for_owner(db, owner, body.course_id, body.course)
+    snapshot = run.payload.get("workspace_ref")
+    if snapshot:
+        manifest, asset = workspace_context.resolve_ref(db, owner, snapshot)
+        source = Source(course_id=asset.course_id, asset_id=asset.id, page=manifest["target"]["page"])
+    else:
+        source = Source.model_validate(run.payload.get("source") or {})
     note = NewNote(id=uuid5(UUID(run.id), "note:" + body.title.strip()), title=body.title,
-        content=body.content, source=Source.model_validate(run.payload.get("source") or {}))
-    return {"subject": owner, "note": create_note(db, owner, note, course_override=chosen_course)}
+        content=body.content, source=source, snapshot_id=snapshot)
+    saved = create_note(db, owner, note, course_override=chosen_course, receipt=True)
+    # Retried calls may resolve an existing note. A later revision does not belong
+    # to the initial write, even if it raced the upstream document rename.
+    saved["created"] = (saved["created"] and saved["revision"] == 1
+                        and saved["title"] == note.title and saved["content"] == note.content)
+    return {"subject": owner, "note": saved}
 
 
 class ToolAssignNote(BaseModel):
@@ -981,15 +1065,7 @@ class ToolDeleteNote(BaseModel):
 @tools.post("/notes/delete")
 def tool_delete_note(body: ToolDeleteNote, request: Request, db: Db):
     owner = runtime_owner(request, db)
-    row = lookup(db, owner, body.note_id)
-    try:
-        upstream("DELETE", document_url(row))
-    except HTTPException as exc:
-        if exc.status_code != 404:
-            raise
-    db.execute(notes.delete().where(notes.c.id == row.id))
-    db.commit()
-    return {"subject": owner, "deleted": row.id}
+    return {"subject": owner, "deleted": trash_note(db, owner, body.note_id)}
 
 
 @tools.post("/edit")

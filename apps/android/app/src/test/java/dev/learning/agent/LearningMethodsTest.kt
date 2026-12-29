@@ -4,6 +4,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LearningMethodsTest {
+    @Test fun examCountsFollowQuestionKindsAndExcludeQuestionNumbers() {
+        assertEquals("15" to "2 题 · 计算",examPlan("第九章，只考两道计算，15 分钟"))
+        assertEquals("30" to "5 题 · 单选 2 题、计算 3 题",examPlan("参考第 8 题，单选 2 题，三道计算"))
+        assertEquals("30" to "按时长组卷 · 判断",examPlan("按第 7 题的难度出判断题"))
+    }
+
+    @Test fun waveUsesCorrectedConditionsAndRejectsInvalidChanges() {
+        val state=WaveTrial(50.0,75.0,3.0)
+        assertEquals(.6,state.reflected,1e-8)
+        assertEquals(-1.0,state.adjust("把负载改成 25 Ω")!!.reflected,1e-8)
+        assertNull(state.adjust("把负载改成 1100 Ω"))
+        assertEquals(75.0,WaveTrial.terms("负载 50 Ω，负载改为 75 Ω")["zl"]!!,0.0)
+        assertEquals(3.0,WaveTrial.terms("V⁺ = 3 V")["voltage"]!!,0.0)
+        assertTrue(WaveTrial.terms("负载 100 kΩ，入射电压 3 mV").isEmpty())
+    }
+
     @Test fun routesAreUniqueAndExamIsNeverASubmittedTurn() {
         val modes = LearningMode.entries
         assertEquals(modes.size, modes.distinctBy { it.label }.size)

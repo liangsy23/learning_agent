@@ -25,25 +25,39 @@ window.AlanSync = (() => {
   });
   async function restore(remote, local) {
     const {pages, ...meta} = remote.book;
-    if (!pages?.length || !Array.isArray(pages)) throw Error('缺少作业页面');
+    if (!pages?.length || !Array.isArray(pages) || pages.some(p=>!p.id||!Array.isArray(p.strokes))) throw Error('缺少作业页面');
     const record = {...meta, pageIds:pages.map(p=>p.id), docs:local?.docs||[],
                     active:local?.active||demo.id, locations:local?.locations||{}};
-    if (local?.courseId) record.courseId=local.courseId;
-    const sync = {id:stateKey(meta.id),revision:remote.revision,updated:meta.updated};
+    if (!("courseId" in meta)&&local?.courseId) record.courseId=local.courseId;
+    const sync = {id:stateKey(meta.id),revision:remote.revision,updated:meta.updated,base:remote.book};
     await store(record,pages,sync);
     return record;
+  }
+  // A deep link can arrive after startup, or while the bulk sync is offline.
+  async function findBook(id) {
+    if (!canSync()) return null;
+    const local=await cache.read('books',id);
+    if (local) return local;
+    const account=scopeId, storage=db;
+    const remote=await native('readBook',{id});
+    if (!canSync() || scopeId!==account || storage!==db || remote?.book?.id!==id) return null;
+    const current=await cache.read('books',id);
+    if (scopeId!==account || storage!==db) return null;
+    return current || restore(remote);
   }
   async function pull() {
     if (!canSync()) return;
     try {
       const list=await Promise.race([native('listBooks'),new Promise(resolve=>setTimeout(()=>resolve([]),2400))]);
       for (const row of list) {
+        try {
         const old=await cache.read('books',row.id), s=await localState(row.id);
         if (s.revision>=row.revision || (old && old.updated!==s.updated)) continue;
         const remote=await native('readBook',{id:row.id});
         if (remote.book.id!==row.id) continue;
         const current=await cache.read('books',row.id);
         if(current?.updated===old?.updated) await restore(remote,current);
+        } catch { /* A missing or incomplete notebook does not block the rest. */ }
       }
     } catch { /* A network failure cannot prevent opening the local workbook. */ }
   }
@@ -64,14 +78,15 @@ window.AlanSync = (() => {
       const pages=await Promise.all(meta.pageIds.map(k=>cache.read('notes',k)));
       if (pages.some(p=>!p)) throw Error('无法读取作业页');
       if ((await cache.read('books',id))?.updated!==meta.updated) {queued.add(id);return}
-      const {name,at,updated,split,sources,done,doneAt}=meta;
-      const copy={id,name,pages,at,updated,split,sources:sources||[],done:!!done,doneAt:doneAt||0};
+      const {name,at,updated,split,sources,done,doneAt,courseId="",assignment={},derivedFrom="",legacyId=""}=meta;
+      const copy={id,name,pages,at,updated,split,courseId,assignment,derivedFrom,legacyId,sources:sources||[],done:!!done,doneAt:doneAt||0};
       const op=s.sending===updated && s.operation_id || nextId();
       await cache.write('prefs',{...s,sending:updated,operation_id:op});
       try {
-        const reply=await native('saveBook',{id,revision:s.revision,operation_id:op,book:copy});
+        const payload=s.base&&s.revision?InkSync.delta(s.base,copy):{book:copy};
+        const reply=await native('saveBook',{id,revision:s.revision,operation_id:op,...payload});
         if (!Number.isInteger(reply?.revision)) throw Error('无有效版本');
-        await cache.write('prefs',{id:s.id,revision:reply.revision,updated});
+        await cache.write('prefs',{id:s.id,revision:reply.revision,updated,base:copy});
         status(meta,'已同步');
       } catch (e) {
         if (!String(e.message).includes('revision_conflict')) throw e;
@@ -83,6 +98,20 @@ window.AlanSync = (() => {
         const draft=await Promise.all(latest.pageIds.map(k=>cache.read('notes',k)));
         if(draft.some(p=>!p)) throw Error('无法读取作业页');
         if ((await cache.read('books',id))?.updated!==latest.updated) {queued.add(id);return}
+        if(latest.updated!==updated||book?.id===id&&(book.updated!==updated||right.editing())){queued.add(id);return}
+        const merged=s.base&&InkSync.merge(s.base,copy,cloud.book);
+        if(merged){
+          const {pages:mergedPages,...fields}=merged;
+          const combined={...latest,...fields,pageIds:mergedPages.map(p=>p.id)};
+          if(book?.id===id){
+            Object.assign(book,merged);
+            undo.length=redo.length=0;drawInk();updateBar()
+          }
+          books=books.map(b=>b.id===id?combined:b);
+          await store(combined,mergedPages,{id:s.id,revision:cloud.revision,updated:cloud.book.updated,base:cloud.book});
+          queued.add(id);status(combined,'已合并，待同步');
+          window.AlanHub?.changed?.();return
+        }
         const newId=uid(), ids=draft.map(()=>uid());
         const fork={...latest,id:newId,pageIds:ids,name:latest.name.slice(0,96)+' · 本机稿'};
         if(book?.id===id){
@@ -114,5 +143,5 @@ window.AlanSync = (() => {
   }
   addEventListener('online',()=>resume().catch(()=>{}));
   addEventListener('pagehide',()=>{for(const id of timers.keys())schedule(id,0)});
-  return {pull,resume,schedule};
+  return {pull,resume,schedule,findBook};
 })();

@@ -99,9 +99,9 @@ internal fun RecordingButton(capture: CaptureState, showNotice: (String) -> Unit
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
     ) {
         if (active) {
-            RecordingPulse()
+            if (!capture.paused) RecordingPulse()
             Spacer(Modifier.width(4.dp))
-            ElapsedTime(capture.startedAt)
+            Text(String.format(Locale.ROOT, "%02d:%02d", capture.elapsedMs / 60000, (capture.elapsedMs / 1000) % 60))
             Spacer(Modifier.width(7.dp))
         }
         Text(text, maxLines = 1)
@@ -159,15 +159,15 @@ internal fun RecordingStatus(capture: CaptureState, latest: LocalRecording?, not
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                RecordingPulse()
+                if (!capture.paused) RecordingPulse()
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "正在听课 · ${capture.course ?: "临时课堂"}",
+                        (if (capture.paused) "录音已暂停" else "正在听课") + " · " + (capture.course ?: "临时课堂"),
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ElapsedTime(capture.startedAt)
+                        Text(String.format(Locale.ROOT, "%02d:%02d", capture.elapsedMs / 60000, (capture.elapsedMs / 1000) % 60))
                         if (markFeedback.isNotBlank()) {
                             Text(markFeedback, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         } else if (capture.markCount > 0) {
@@ -229,54 +229,122 @@ private fun LocalRecording.label(): String = when (state) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RecordingDetails(client: Client, capture: CaptureState, recordings: List<LocalRecording>,
-                              review: ((ReviewStart) -> Unit)? = null, close: () -> Unit) {
+                              review: ((ReviewStart) -> Unit)? = null, courseId: String? = null,
+                              openPage: ((JSONObject) -> Unit)? = null, askSegment: ((JSONObject) -> Unit)? = null,
+                              close: () -> Unit) {
     val scope = rememberCoroutineScope()
     var associating by remember { mutableStateOf<String?>(null) }
     var associationError by remember { mutableStateOf("") }
     val date = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
     val availableLessons = client.timetable.ifEmpty(client::cachedLessons).filterNot { it.optBoolean("cancelled") }
     val player = rememberPlayback(client.workbookOwner)
-    var remote by remember { mutableStateOf<Map<String, JSONObject>?>(null) }
+    val owner = client.workbookOwner
+    var remote by remember(owner) { mutableStateOf<Map<String, JSONObject>?>(null) }
+    var checkedAt by remember(owner) { mutableStateOf("") }
     var cloudRevision by remember { mutableIntStateOf(0) }
     var cloudNotice by remember { mutableStateOf("") }
     val uploaded = recordings.filter { it.state == RecordingUploadState.UPLOADED }.map { it.id }
     val context = LocalContext.current
     val total = recordings.sumOf { it.localAudio?.length() ?: 0L }
-    LaunchedEffect(uploaded, cloudRevision) {
-        if (uploaded.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(owner, uploaded, cloudRevision) {
         try {
             cloudNotice = "正在核对云端状态…"
             remote = (client.apiCall("classroom/recordings") as org.json.JSONArray).objects()
-                .filter { it.optString("id") in uploaded }.associateBy { it.getString("id") }
+                .associateBy { it.getString("id") }
+            checkedAt = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.MEDIUM)
+                .format(java.util.Date())
             cloudNotice = ""
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { cloudNotice = "云端状态暂不可用，本机原声仍可回听和导出。" }
     }
-    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface) {
+    val lessonsById = client.timetable.ifEmpty(client::cachedLessons).associateBy { it.optString("id") }
+    val visible = remember(recordings, remote, courseId, lessonsById) {
+        val merged = recordings.associateBy { it.id }.toMutableMap()
+        remote.orEmpty().forEach { (id, cloud) ->
+            val lessonId = cloud.optionalText("lesson_id")
+            val lesson = lessonId?.let(lessonsById::get)
+            val previous = merged[id]
+            if (cloud.optLong("received") == cloud.optLong("size") &&
+                (previous == null || previous.state == RecordingUploadState.UPLOADED)) {
+                val values = cloud.optJSONArray("marks_ms")
+                val times = values?.let { List(it.length()) { i -> it.getLong(i) } }.orEmpty()
+                val row = previous ?: LocalRecording(id, lessonId, null, RecordingUploadState.UPLOADED,
+                    size = cloud.getLong("size"), createdAt = (lesson?.optLong("starts")
+                        ?: cloud.optLong("archived_starts")) * 1000L)
+                merged[id] = row.copy(lessonId = lessonId, course = lesson?.optionalText("course")
+                    ?: cloud.optionalText("archived_course") ?: row.course, marksMs = times)
+            }
+        }
+        merged.values.filter { courseId == null || it.lessonId?.let(lessonsById::get)?.optionalText("course_id") == courseId }
+            .sortedByDescending { it.createdAt }
+    }
+    var query by remember(courseId) { mutableStateOf("") }
+    val recordingList = androidx.compose.foundation.lazy.rememberLazyListState()
+    var pendingRecording by remember { mutableStateOf(capture.recordingId) }
+    val matching = remember(query, visible) {
+        if (query.isBlank()) visible else {
+            val iso=java.text.SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.ROOT)
+            visible.filter { row ->
+                val whenRecorded=Date(row.createdAt)
+                val label=(row.course ?: "临时录音")+" "+date.format(whenRecorded)+" "+iso.format(whenRecorded)
+                label.contains(query.trim(),ignoreCase=true)
+            }
+        }
+    }
+    LaunchedEffect(capture.phase,capture.recordingId,visible,query) {
+        if (capture.recordingId != null) pendingRecording = capture.recordingId
+        val id = pendingRecording ?: return@LaunchedEffect
+        if (capture.phase != CapturePhase.IDLE) return@LaunchedEffect
+        val index = visible.indexOfFirst { it.id == id && it.localAudio != null }
+        if (index < 0) return@LaunchedEffect
+        if (query.isNotEmpty()) { query = ""; return@LaunchedEffect }
+        recordingList.scrollToItem(index)
+        pendingRecording = null
+    }
+    var microphoneNotice by remember { mutableStateOf("") }
+    StudyDrawer(false,close) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("录音详情", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                if (uploaded.isNotEmpty()) TextButton(onClick = { cloudRevision++ }) { Text("刷新云端") }
+                Text(if (courseId == null) "课堂录音" else "本课程录音", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                TextButton(onClick = { cloudRevision++ }) { Text("刷新云端") }
             }
-            Text("本机占用 " + Formatter.formatShortFileSize(context, total) + " · 上传后保留原声", style = MaterialTheme.typography.bodySmall)
+            if (checkedAt.isNotEmpty()) Text("上次核对云端 " + checkedAt, style = MaterialTheme.typography.bodySmall, color = CalmMuted)
+            Text("本机占用 " + Formatter.formatShortFileSize(context, total) + " · 可用 " +
+                Formatter.formatShortFileSize(context, context.filesDir.usableSpace) + " · 上传后保留原声", style = MaterialTheme.typography.bodySmall)
             if (cloudNotice.isNotEmpty()) Text(cloudNotice, style = MaterialTheme.typography.bodySmall)
             if (player.notice.isNotEmpty()) Text(player.notice, color = CalmBlue)
-            if (capture.phase == CapturePhase.RECORDING) {
-                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("正在录音 · ${capture.course ?: "临时课堂"}")
-                    ElapsedTime(capture.startedAt)
+            if (courseId == null || capture.phase != CapturePhase.IDLE) {
+                Text(capture.course ?: "开始后自动关联当前课次，无课时保存为临时录音。",
+                    style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RecordingButton(capture) { microphoneNotice = it }
+                    if (capture.phase == CapturePhase.RECORDING) {
+                        TextButton(onClick = { Recorder.togglePause() }) { Text(if (capture.paused) "继续" else "暂停") }
+                        TextButton(enabled = capture.markCount < 64, onClick = { Recorder.markDoubt(context) }) {
+                            Text("标记此刻")
+                        }
+                    }
+                    if (review != null) TextButton(onClick = { review(ReviewStart()) }) { Text("补读") }
                 }
+                if (capture.paused) Text("已暂停采集，继续后接在同一段原声。")
+                capture.lastMarkMs?.let { Text("已标记 " + it/1000 + " 秒处，共 " + capture.markCount + " 个标记") }
+                if (microphoneNotice.isNotBlank()) Text(microphoneNotice, color = MaterialTheme.colorScheme.error)
+                capture.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                RecordingSpace.warning(context.filesDir.usableSpace)?.let { Text(it,color = MaterialTheme.colorScheme.error) }
             }
-            if (recordings.isEmpty() && capture.phase == CapturePhase.IDLE) Text("暂无课堂录音")
+            if (visible.size>1 || query.isNotEmpty()) OutlinedTextField(
+                query,{query=it},label={Text("按课程或日期筛选录音")},singleLine=true,modifier=Modifier.fillMaxWidth(),
+                trailingIcon=if(query.isEmpty())null else ({TextButton(onClick={query=""}){Text("清空")}}))
+            if (matching.isEmpty() && capture.phase == CapturePhase.IDLE) Text(
+                if(query.isBlank())"暂无课堂录音" else "没有符合条件的录音")
             if (associationError.isNotBlank()) Text(associationError, color = MaterialTheme.colorScheme.error)
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(recordings, key = { it.id }) { row ->
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), state = recordingList, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(matching, key = { it.id }) { row ->
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(row.course ?: "临时录音", style = MaterialTheme.typography.titleMedium)
                         Text(date.format(Date(row.createdAt)), style = MaterialTheme.typography.bodySmall)
                         Text(row.label() + if (row.markCount > 0) " · 含 ${row.markCount} 处课中疑点" else "")
-                        RecordingActions(client, row, player, remote?.get(row.id), remote != null) { cloudRevision++ }
+                        RecordingActions(client, row, player, remote?.get(row.id), remote != null, openPage, askSegment) { cloudRevision++ }
                         if (row.state == RecordingUploadState.UPLOADED && review != null && row.lessonId != null) {
                             TextButton(onClick = {
                                 review(ReviewStart(lesson = row.lessonId, mark = if (row.pagesPending) "" else row.pageMarks.firstOrNull()?.id.orEmpty()))

@@ -12,7 +12,10 @@ def saved_profile(db,owner):
     settings=db.scalar(select(preferences.c.settings).where(preferences.c.owner==owner)) or {}
     if 'memory_mirror' not in settings:
         return None
-    return str(settings.get('memory_mirror') or '')[:1200]
+    # The three structured fields allow 500 + 400 + 500 characters, plus
+    # Markdown headings. The legacy plain-text editor's limit would erase
+    # the tail of the goals field on the next partial update.
+    return str(settings.get('memory_mirror') or '')
 
 
 def requests_saved_profile(text):

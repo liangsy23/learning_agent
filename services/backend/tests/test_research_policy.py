@@ -18,7 +18,7 @@ def test_initial_research_keeps_own_selected_material_without_loading_chat_profi
     assert RESEARCH_EVIDENCE_POLICY not in prompt
 
 
-def test_confirming_outline_preserves_its_original_material_and_accepted_clarification(accounts):
+def test_confirming_outline_preserves_its_original_material_and_accepted_clarification(accounts,client):
     from types import SimpleNamespace
     from uuid import uuid4
     from sqlalchemy import select
@@ -53,3 +53,17 @@ def test_confirming_outline_preserves_its_original_material_and_accepted_clarifi
         assert original in result["research_topic"] and "温度 25 °C" in result["research_topic"]
         assert "未接受的条件" not in result["research_topic"]
         assert result["source"]["course_id"] == course and result["material_scope"] == "material"
+    client.post("/api/login",json={"name":names[0],"password":accounts[1]}).raise_for_status()
+    path="/api/workspace/continuations"
+    def current():
+        tasks=[row for row in client.get(path).raise_for_status().json() if row["kind"]=="research"]
+        assert len(tasks)==1
+        return tasks[0]
+    job=current()
+    assert job["run"]==str(request.id) and job["state"]=="queued"
+    client.post(path+"/"+job["key"], json={"op":"cancel"}).raise_for_status()
+    assert current()["state"] in {"cancelling","cancelled"}
+    with sessions.begin() as db:
+        db.execute(runs.update().where(runs.c.id==str(request.id)).values(state="failed"))
+    client.post(path+"/"+job["key"], json={"op":"retry"}).raise_for_status()
+    assert current()["run"]!=job["run"] and current()["state"]=="queued"

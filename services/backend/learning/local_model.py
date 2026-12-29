@@ -53,15 +53,21 @@ def complete(prompt, schema):
         }},
         "temperature": 0.2, "max_tokens": 1600,
     }
-    started = time.monotonic()
-    response = httpx.post(URL + "/v1/chat/completions", json=payload,
-                          headers={"Authorization": "Bearer " + os.environ["ALAN_LOCAL_MODEL_KEY"]},
-                          timeout=httpx.Timeout(150, connect=3), trust_env=False)
-    response.raise_for_status()
     from .visual_study import measure
-    result = response.json()
-    measure(MODEL, schema.__name__, result.get("usage") or {}, time.monotonic() - started)
-    answers = result["choices"]
-    if not answers or answers[0].get("finish_reason") != "stop":
-        raise ValueError("Incomplete local response")
-    return schema.model_validate_json(answers[0]["message"]["content"])
+    started = time.monotonic()
+    usage, success = None, False
+    try:
+        response = httpx.post(URL + "/v1/chat/completions", json=payload,
+                              headers={"Authorization": "Bearer " + os.environ["ALAN_LOCAL_MODEL_KEY"]},
+                              timeout=httpx.Timeout(150, connect=3), trust_env=False)
+        response.raise_for_status()
+        result = response.json()
+        usage = result.get("usage")
+        answers = result["choices"]
+        if not answers or answers[0].get("finish_reason") != "stop":
+            raise ValueError("Incomplete local response")
+        answer = schema.model_validate_json(answers[0]["message"]["content"])
+        success = True
+        return answer
+    finally:
+        measure(MODEL, schema.__name__, usage, time.monotonic() - started, success)

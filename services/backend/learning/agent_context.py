@@ -2,13 +2,16 @@
 from .agent_native import public_products
 
 
-def report_catalog(db, conversation):
+def report_catalog(db, conversation, scope=None):
     from sqlalchemy import select
-    from .agent_schema import messages
+    from .agent_schema import in_course, messages, runs
     import re
-    rows = db.execute(select(messages.c.id, messages.c.text, messages.c.data).where(
+    query = select(messages.c.id, messages.c.text, messages.c.data).where(
         messages.c.conversation_id == conversation,
-        messages.c.role == "assistant", messages.c.data["products"].is_not(None)).order_by(messages.c.ordinal.desc()).limit(50)).mappings()
+        messages.c.role == "assistant", messages.c.data["products"].is_not(None))
+    if scope:
+        query = query.join(runs,runs.c.id==messages.c.run_id).where(in_course(scope))
+    rows = db.execute(query.order_by(messages.c.ordinal.desc()).limit(50)).mappings()
     output = []
     for row in rows:
         if not any("research_report" in p for p in row.data.get("products", [])):
@@ -33,7 +36,8 @@ def prepare_report(db, run):
     from .agent_reports import report_document
     if not re.search(r"(?:完整|全文|读取|阅读|读).{0,10}报告|报告.{0,10}(?:完整|全文|读取|阅读)", run["text"]):
         return None
-    reports = report_catalog(db, run["conversation_id"])
+    from .agent_schema import course_scope
+    reports = report_catalog(db, run["conversation_id"],course_scope(run.get("payload") or {}))
     # Do not guess which report the user means when there is more than one.
     if len(reports) != 1:
         return None

@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 
-from .agent_schema import ACTIVE_STATES, commands, conversations, events, messages, native_sessions, runs
+from .agent_schema import ACTIVE_STATES, commands, conversations, course_scope, events, messages, native_sessions, runs
 from .db import Binding, sessions
 from .agent_native import public_products, verified_grade_event
 from .reply_style import clean_scroll_headline
@@ -47,9 +47,19 @@ def run_view(row, db=None):
         from .teaching_api import active, CHANGED
         if db is None or not active(db, row):
             view.update(answer=CHANGED, waiting=None)
-    view["answer"] = clean_scroll_headline(view["answer"])
+    from .reply_style import public_error,visible_prose
+    view["answer"] = clean_scroll_headline(visible_prose(view["answer"]))
+    view["error"] = public_error(view["error"])
     if row.get("payload", {}).get("background_research"):
         view["background_research"] = True
+        if db is not None:
+            from .research_policy import visible_progress
+            view["research_progress"] = visible_progress(db, row)
+    if row.get("payload", {}).get("navigation"):
+        view["may_open"] = True
+        if db is not None and row["state"] == "completed":
+            if action := workspace_context.pending_action(db,row):
+                view["workspace_action"] = action
     return view
 
 
@@ -139,7 +149,8 @@ def conversation_view(db, owner, key, limit=None, before=None, at=None):
                 hidden = hidden_snapshot_ids(db, owner)
             value["data"] = visible_files(value["data"], hidden)
         if value["role"] == "assistant":
-            value["text"] = clean_scroll_headline(value["text"])
+            from .reply_style import visible_prose
+            value["text"] = clean_scroll_headline(visible_prose(value["text"]))
             if suggestion := value["data"].get("study_now"):
                 link = dict(suggestion)
                 target = link.pop("target", None)
@@ -203,10 +214,13 @@ def conversation_view(db, owner, key, limit=None, before=None, at=None):
         projected.append(value)
     from .experiment_api import add_to_messages
     workspace_context.project(db, owner, projected)
+    from .chat_navigation import project as followup_actions
+    followup_actions(db,owner,projected)
     add_to_messages(db, owner, projected)
-    return dict(row) | {"messages": projected,
+    from .terra import enabled as supports_high
+    return dict(row) | {"messages": projected, "supports_high":supports_high(owner),
                         "active_run": run_view(active) if active else None,
-                        "research_run": run_view(research) if research else None,
+                        "research_run": run_view(research, db) if research else None,
                         "before": items[0].ordinal if older and items else None}
 
 
@@ -261,12 +275,17 @@ def enqueue(db, owner, conversation, key, text, engine, capability, payload, fin
         if other.engine == engine or not parallel:
             raise HTTPException(409, "这段对话还有正在处理的事项，请继续或结束后再发送")
     origin = getattr(binding, engine)
+    scope = str(course_scope(payload))
     ref = db.execute(select(native_sessions).where(native_sessions.c.conversation_id == str(conversation),
-        native_sessions.c.engine == engine, native_sessions.c.origin == origin)).mappings().first()
+        native_sessions.c.engine == engine, native_sessions.c.origin == origin,
+        native_sessions.c.course_scope == scope)).mappings().first()
     if not ref:
         ref_key = str(uuid4())
+        # QwenPaw accepts a caller-supplied identity. DeepTutor assigns its own
+        # on first admission, then the worker records it on this exact ref.
+        native_key = uuid5(NAMESPACE_URL, f"alan:{conversation}:course:{scope}") if scope else conversation
         db.execute(native_sessions.insert().values(id=ref_key, conversation_id=str(conversation), engine=engine, origin=origin,
-            session_id="alan-" + str(conversation) if engine == "qwenpaw" else None, chat_id=None,
+            course_scope=scope,session_id="alan-" + str(native_key) if engine == "qwenpaw" else None, chat_id=None,
             user_id=owner if engine == "qwenpaw" else "local", agent_id="default", synced_order=0))
     else:
         ref_key = ref.id
@@ -277,7 +296,7 @@ def enqueue(db, owner, conversation, key, text, engine, capability, payload, fin
         cancel_requested=False, lease=None, lease_until=0))
     if payload.get("practice"):
         db.execute(study_generations.insert().values(run_id=str(key), origin=origin))
-    context = {k: payload[k] for k in ("source", "note_id", "knowledge_ids", "knowledge_titles",
+    context = {k: payload[k] for k in ("source", "note_id", "knowledge_ids", "knowledge_titles", "research_scope",
                                       *workspace_context.TURN_FIELDS) if payload.get(k)}
     user_data = {"context": context} if context else {}
     if payload.get("attachments"):
@@ -324,7 +343,7 @@ def load_execution(key, lease):
         return dict(row), dict(ref)
 
 
-def persist(key, lease_token, kind=None, data=None, native_seq=None, *, attachment_labels=None, **values):
+def persist(key, lease_token, kind=None, data=None, native_seq=None, *, attachment_labels=None, attachment_coverage=None, **values):
     with sessions.begin() as db:
         row = db.execute(select(runs).where(runs.c.id == key, runs.c.lease == lease_token).with_for_update()).mappings().first()
         if not row:
@@ -334,7 +353,9 @@ def persist(key, lease_token, kind=None, data=None, native_seq=None, *, attachme
                 messages.c.run_id == key, messages.c.conversation_id == row.conversation_id,
                 messages.c.role == "user").order_by(messages.c.ordinal).limit(1)).first()
             if original and original.data.get("files"):
-                files = [{**file, "preparation": attachment_labels.get(file["id"], "未取得可读内容")}
+                coverage=attachment_coverage or {}
+                files = [{**file, "preparation": attachment_labels.get(file["id"], "未取得可读内容"),
+                          **({"coverage":coverage[file["id"]]} if file["id"] in coverage else {})}
                          for file in original.data["files"]]
                 db.execute(update(messages).where(messages.c.id == original.id)
                            .values(data={**original.data, "files": files}))
@@ -383,6 +404,15 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
         row = db.execute(select(runs).where(runs.c.id == key, runs.c.lease == lease).with_for_update()).mappings().first()
         if not row:
             raise LeaseLost()
+        from .reply_style import public_error,visible_prose
+        error = public_error(error)
+        answer = visible_prose(answer)
+        if state in ("failed","interrupted"):
+            original=db.execute(select(messages.c.id,messages.c.data).where(
+                messages.c.run_id==key,messages.c.role=="user").order_by(messages.c.ordinal).limit(1)).first()
+            if original:
+                db.execute(update(messages).where(messages.c.id==original.id).values(
+                    data={**original.data,"can_restore":True}))
         private_quiz = bool(row.payload.get("practice"))
         skill = row.payload.get("study_skill")
         if (row.payload.get("check_transfer") or private_quiz or skill or row.payload.get("study_action")
@@ -391,6 +421,9 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
         outputs = db.execute(select(events).where(events.c.run_id == key, events.c.kind.in_(("result", "product", "tool", "files"))).order_by(events.c.id)).mappings().all()
         products = public_products([{"data": event.data} for event in outputs], row.payload.get("mastery_answer"))
         data = {"engine": row.engine, "capability": row.capability}
+        if state=="completed" and not row.payload.get("navigation") and not row.payload.get("assessment_rule"):
+            if row.payload.get("preferences"):
+                data["preferences"] = row.payload["preferences"]
         if row.payload.get("review_dependency") and state == "completed":
             from . import teaching_api
             from .advice_policy import lock_owner
@@ -482,6 +515,11 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
         if state == "completed" and row.payload.get("mastery_skip"):
             data["completed_skip"] = row.payload["mastery_skip"]
         if products:
+            if row.capability == "deep_research":
+                from .research_policy import visible_progress
+                for product in products:
+                    if product.get("research_outline"):
+                        product["research_outline"]["progress"] = visible_progress(db, row)
             data["products"] = products
         # Reuse the existing note/annotation receipt parser for actual learning
         # tool results. It does not infer success from assistant prose.
@@ -501,15 +539,29 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
         if receipts:
             data["receipts"] = receipts
         if row.payload.get("background_research"):
+            from .research_policy import visible_progress
             data["research_state"] = state
+            data["research_progress"] = visible_progress(db, row)
+            data["research_from"] = row.payload.get("research_from")
+            data["research_outline_items"] = row.payload.get("config", {}).get("confirmed_outline", [])
+            if row.payload.get("source"):
+                data["research_origin"] = row.payload["source"]
+            if state != "completed" and not answer and row.answer:
+                answer = "未完成的研究草稿：\n" + row.answer[:18000]
             if state != "completed" and not answer:
                 answer = "已取消这次研究，之前的报告仍可查看。" if state == "cancelled" else (
                     error or "这次研究没有完成，可以从原提纲重试。")
-        if (state == "completed" and not row.cancel_requested and not row.payload.get("background_research")
+        if state == "completed" and not row.cancel_requested and row.payload.get("destination"):
+            from .chat_navigation import action as navigation_action
+            data["context"] = {"destination":row.payload["destination"]}
+            add_event(db,key,"workspace_action", navigation_action(row))
+        elif (state == "completed" and not row.cancel_requested and not row.payload.get("background_research")
                 and row.payload.get("workspace_ref")
                 and (answer or products or receipts) and row.payload.get("prepared")):
             if action := workspace_context.action_for(db, row):
                 data["context"] = {k: row.payload[k] for k in ("source", "workspace_ref")}
+                if row.payload.get("navigation"):
+                    data["context"]["explicit"]=True
                 add_event(db, key, "workspace_action", action)
         if answer or products or receipts:
             assistant_id = append_message(db, row.conversation_id, uuid5(NAMESPACE_URL, key + ":assistant"), "assistant", answer,
@@ -535,7 +587,7 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
             waiting=None, updated=now_ms(), lease=None, lease_until=0, **clean))
         db.execute(update(conversations).where(conversations.c.id == row.conversation_id).values(updated=now_ms()))
         local_assessment_reply = row.payload.get("assessment_rule") and not row.dispatched
-        local_study = (private_quiz or skill or row.payload.get("study_action")
+        local_study = (private_quiz or skill or row.payload.get("navigation") or row.payload.get("study_action")
                        or row.payload.get("material_pending") or row.payload.get("guide_retry_parent")
                        or (row.payload.get("guide_request") and not row.dispatched))
         if state == "completed" and row.native_ref and row.capability != "schedule" and not local_assessment_reply and not local_study:

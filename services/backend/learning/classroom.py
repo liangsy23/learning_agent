@@ -7,9 +7,10 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
+from .study_storage import archived_audio, time_marks
 from pydantic import BaseModel, Field
-from sqlalchemy import case, select, update, delete
+from sqlalchemy import select, update, delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import insert
 
@@ -176,37 +177,152 @@ def import_school(body: SchoolSnapshot, user: Principal, db: Db):
 
 @router.delete("/courses/{course_id}")
 def delete_course(course_id: UUID, user: Principal, db: Db):
-    """Remove a course and its classroom records; retain uploaded documents and saved notes."""
+    """Detach recordings atomically before removing lessons. Never unlink the only original."""
     from .advice_schema import jobs, outbox, deliveries
-    from .workspace_schema import activities
     from .workspace_schema import notes
     from .followup_api import retire_course_reviews
     lock_owner(db, user.id)
     course = owned(db, courses, course_id, user.id, True)
     retire_course_reviews(db, user.id, course.id)
-    ids = list(db.scalars(select(lessons.c.id).where(lessons.c.course_id == course.id, lessons.c.owner == user.id)))
-    recs = list(db.scalars(select(recordings.c.id).where(recordings.c.lesson_id.in_(ids), recordings.c.owner == user.id)))
+    ids = dict(db.execute(select(lessons.c.id, lessons.c.starts).where(
+        lessons.c.course_id == course.id, lessons.c.owner == user.id).with_for_update()).all())
+    recs = db.execute(select(recordings).where(recordings.c.lesson_id.in_(list(ids)),
+                       recordings.c.owner == user.id).with_for_update()).mappings().all()
+    for row in recs:
+        if row.received != row.size:
+            raise HTTPException(409, "这门课还有未完成的录音上传，请先续传，再解除课程关联。")
+        archive_recording(db, row, course.name, ids[row.lesson_id])
+    ids = list(ids)
     job_ids = select(jobs.c.id).where(jobs.c.lesson_id.in_(ids), jobs.c.owner == user.id)
     message_ids = select(outbox.c.id).where(outbox.c.job_id.in_(job_ids))
     db.execute(delete(deliveries).where(deliveries.c.message_id.in_(message_ids)))
     db.execute(delete(outbox).where(outbox.c.job_id.in_(job_ids)))
     db.execute(delete(jobs).where(jobs.c.lesson_id.in_(ids), jobs.c.owner == user.id))
-    db.execute(update(activities).where(activities.c.recording_id.in_(recs), activities.c.owner == user.id).values(recording_id=None))
-    db.execute(delete(personal_evidence).where(personal_evidence.c.recording_id.in_(recs), personal_evidence.c.owner == user.id))
-    db.execute(delete(recordings).where(recordings.c.id.in_(recs), recordings.c.owner == user.id))
     db.execute(update(Asset).where(Asset.owner == user.id, Asset.course_id == course.id).values(course_id=None, lesson_id=None))
     for note in db.execute(select(notes.c.id, notes.c.source).where(notes.c.owner == user.id)).mappings():
         if note.source.get("course_id") == course.id:
             source = {k: v for k, v in note.source.items()
-                      if k not in {"course_id", "recording_id", "lesson_id", "segment", "start_ms"}}
+                      if k not in {"course_id", "lesson_id", "course", "link_id"}}
             db.execute(notes.update().where(notes.c.id == note.id).values(source=source))
     db.execute(delete(lessons).where(lessons.c.id.in_(ids), lessons.c.owner == user.id))
     db.execute(delete(courses).where(courses.c.id == course.id, courses.c.owner == user.id))
     db.commit()
-    for key in recs:
-        for suffix in ("", ".part"):
-            (audio / (key + suffix)).unlink(missing_ok=True)
-    return {"deleted": course.id, "lessons": len(ids)}
+    return {"deleted": course.id, "lessons": len(ids), "archived": len(recs)}
+
+
+def archive_recording(db, row, course, starts):
+    db.execute(archived_audio.insert().values(recording_id=row.id, course=course, starts=starts))
+    db.execute(recordings.update().where(recordings.c.id == row.id).values(lesson_id=None))
+
+
+@router.post("/recordings/{key}/archive")
+def archive(key: UUID, user: Principal, db: Db):
+    lock_owner(db, user.id)
+    row = owned(db, recordings, key, user.id, True)
+    if row.lesson_id is not None:
+        if row.received != row.size:
+            raise HTTPException(409, "请先完成上传。")
+        lesson = owned(db, lessons, row.lesson_id, user.id)
+        course = owned(db, courses, lesson.course_id, user.id)
+        archive_recording(db, row, course.name, lesson.starts)
+        db.commit()
+    return {"archived": str(key)}
+
+
+@router.delete("/recordings/{key}")
+def purge_archived(key: UUID, user: Principal, db: Db, confirm: UUID | None = None):
+    from .workspace_schema import activities
+    lock_owner(db, user.id)
+    row = owned(db, recordings, key, user.id, True)
+    if row.lesson_id is not None or confirm != key:
+        raise HTTPException(409, "请先将原声归档，并单独确认永久删除。")
+    db.execute(activities.update().where(activities.c.recording_id == row.id,
+                                         activities.c.owner == user.id).values(recording_id=None))
+    db.execute(delete(personal_evidence).where(personal_evidence.c.recording_id == row.id))
+    db.execute(delete(recordings).where(recordings.c.id == row.id))
+    # Keep the row lock until the blob has been moved out of the upload namespace.
+    path = audio / row.id
+    staged = audio / (row.id + "." + uuid4().hex + ".purge")
+    if path.exists():
+        path.rename(staged)
+    try:
+        db.commit()
+    except Exception:
+        if staged.exists():
+            staged.rename(path)
+        raise
+    staged.unlink(missing_ok=True)
+    return {"deleted": row.id}
+
+
+def readable(row):
+    try:
+        return row.received == row.size and (audio / row.id).stat().st_size == row.size
+    except OSError:
+        return False
+
+
+def verified(row):
+    if readable(row):
+        with (audio / row.id).open("rb") as source:
+            if hashlib.file_digest(source, "sha256").hexdigest() == row.sha256:
+                return row.sha256
+    raise HTTPException(409, "云端原声缺失或校验失败，请保留本机副本。")
+
+
+@router.get("/recordings/{key}/verify")
+def verify_audio(key: UUID, user: Principal, db: Db):
+    row = owned(db, recordings, key, user.id, True)
+    return {"sha256": verified(row), "size": row.size}
+
+
+def stream_archive(files):
+    # zipfile supports writing to a non-seekable sink. Drain between chunks so
+    # an entire course never has to fit in RAM or in a second copy on disk.
+    from zipfile import ZipFile
+
+    class Sink:
+        def __init__(self):
+            self.pending = bytearray()
+
+        def write(self, data):
+            self.pending.extend(data)
+            return len(data)
+
+        def flush(self):
+            pass
+
+        def drain(self):
+            data = bytes(self.pending)
+            self.pending.clear()
+            return data
+
+    sink = Sink()
+    with ZipFile(sink, "w") as out:
+        for name, path in files:
+            with path.open("rb") as source, out.open(name, "w", force_zip64=True) as dest:
+                while block := source.read(chunk_limit):
+                    dest.write(block)
+                    yield sink.drain()
+    yield sink.drain()
+
+
+@router.get("/courses/{key}/audio.zip")
+def export_course(key: UUID, user: Principal, db: Db):
+    from datetime import datetime
+    course = owned(db, courses, key, user.id)
+    rows = db.execute(select(recordings, lessons.c.starts).join(lessons, lessons.c.id == recordings.c.lesson_id)
+                      .where(lessons.c.course_id == course.id, lessons.c.owner == user.id,
+                             recordings.c.owner == user.id).order_by(lessons.c.starts)).mappings().all()
+    if not rows:
+        raise HTTPException(404, "这门课尚无已上传原声。")
+    files = []
+    for row in rows:
+        verified(row)
+        date = datetime.fromtimestamp(row.starts, ZoneInfo("Asia/Shanghai")).strftime("%Y%m%d-%H%M")
+        files.append((f"{date}-{row.id}.wav", audio / row.id))
+    return StreamingResponse(stream_archive(files), media_type="application/zip", headers={
+        "Content-Disposition": f'attachment; filename="course-{key}.zip"'})
 
 
 @router.put("/lessons/{lesson_id}")
@@ -263,6 +379,7 @@ def segment_for_ms(segments: list[dict], offset_ms: int) -> int | None:
 def apply_millisecond_marks(db, owner: str, recording_id: str, segments, marks_ms: list[int]):
     for raw_ms in marks_ms[:64]:
         ms = max(0, min(int(raw_ms), 24 * 3600 * 1000))
+        db.execute(insert(time_marks).values(recording_id=recording_id, offset_ms=ms).on_conflict_do_nothing())
         if segments:
             seg_idx = segment_for_ms(segments, ms)
             if seg_idx is not None:
@@ -358,9 +475,12 @@ async def append(
 def summaries(user: Principal, db: Db):
     from .lesson_links import links
     rows = [
-        dict(row)
+        dict(row, audio_available=readable(row), archived=row.lesson_id is None)
         for row in db.execute(
-            select(recordings).where(recordings.c.owner == user.id)
+            select(recordings, archived_audio.c.course.label("archived_course"),
+                   archived_audio.c.starts.label("archived_starts"))
+            .outerjoin(archived_audio, archived_audio.c.recording_id == recordings.c.id)
+            .where(recordings.c.owner == user.id)
         ).mappings()
     ]
     if not rows:
@@ -373,6 +493,9 @@ def summaries(user: Principal, db: Db):
             lesson = classes.get(row["lesson_id"])
             row["evidence"] = list(links(db, user.id, lesson, row["id"], row["evidence"])) if lesson else []
     by_id = {r["id"]: r for r in rows}
+    for rec_id, ms in db.execute(select(time_marks).where(time_marks.c.recording_id.in_(by_id))
+                                 .order_by(time_marks.c.offset_ms)):
+        by_id[rec_id].setdefault("marks_ms", []).append(ms)
     fields = {"pending_ms": "pending_marks_ms", "student_question": "question_segments"}
     for rec_id, kind, offset in db.execute(
         select(personal_evidence.c.recording_id, personal_evidence.c.kind, personal_evidence.c.segment).where(
@@ -390,12 +513,17 @@ def playback(key: UUID, user: Principal, db: Db):
     row = owned(db, recordings, key, user.id)
     if row.received != row.size:
         raise HTTPException(409, "录音上传中")
+    if not readable(row):
+        raise HTTPException(410, "云端仅有记录，原声文件缺失或长度异常。请查找本机副本。")
     return FileResponse(audio / str(key), media_type="audio/wav")
 
 
 @router.post("/recordings/{key}/process")
 def process(key: UUID, user: Principal, db: Db):
-    row = owned(db, recordings, key, user.id)
+    # Use the worker's decoded value. PostgreSQL JSON null and SQL NULL must both retry ASR.
+    row = owned(db, recordings, key, user.id, True)
+    if row.lesson_id is None:
+        raise HTTPException(409, "原声已归档，未关联课次。")
     if row.status in ("queued", "transcribed", "ready"):
         return {"status": row.status}
     if row.status not in ("saved", "failed"):
@@ -405,7 +533,7 @@ def process(key: UUID, user: Principal, db: Db):
         .where(recordings.c.id == row.id)
         .where(recordings.c.status.in_(("saved", "failed")))
         .values(
-            status=case((recordings.c.segments.is_(None), "queued"), else_="transcribed"),
+            status="queued" if row.segments is None else "transcribed",
             error=None,
         )
         .returning(recordings.c.status)
@@ -469,3 +597,13 @@ def questions(user: Principal, db: Db):
             )
         ).mappings()
     ]
+
+@router.delete("/recordings/{key}/marks/{offset_ms}", status_code=204)
+def remove_time_mark(key: UUID, offset_ms: int, user: Principal, db: Db):
+    row = owned(db, recordings, key, user.id, True)
+    db.execute(delete(time_marks).where(time_marks.c.recording_id == row.id,
+                                        time_marks.c.offset_ms == offset_ms))
+    # A manually flagged transcript sentence and a page annotation are independent.
+    db.execute(delete(personal_evidence).where(personal_evidence.c.recording_id == row.id,
+               personal_evidence.c.segment == offset_ms, personal_evidence.c.kind == "pending_ms"))
+    db.commit()

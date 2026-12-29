@@ -209,6 +209,29 @@ def test_trials_are_explicit_immutable_and_owned(client, reader):
     assert '"zl": 75.0' in prompt
 
 
+def test_three_message_snapshots_and_two_saved_wave_origins(reader, client):
+    _, conversation, _ = reader
+    cid = conversation.rsplit("/", 1)[1]
+    path = "/api/workspace/methods"
+    initial = {"kind": "wave", "z0": 50, "zl": 75, "voltage": 3, "phase": .74}
+    sent, saved = [], {}
+    for i, (load, phase, volts) in enumerate(((100, .24, 1.0), (25, .51, -1.0), (50, .88, 0.0))):
+        state = {**initial, "zl": load, "phase": phase, "origin": f"第 {i+1} 题 · 课件第 {18+i} 页"}
+        sent.append(state)
+        turn = {"id": str(uuid4()), "text": "现在的反射电压是多少？", "method": "visual", "method_state": state}
+        client.post(conversation+"/turns", json=turn).raise_for_status()
+        prompt = exercise_worker(turn["id"])["prompt"]
+        assert f'"reflected_voltage": {volts}' in prompt
+        if i < 2:
+            key = str(uuid4())
+            client.post(path+"/waves", json={"id": key, "conversation_id": cid, "state": state}).raise_for_status()
+            saved[key] = state
+    history = client.get(conversation).raise_for_status().json()["messages"]
+    assert [m["data"]["context"]["method_state"] for m in history if m["role"] == "user"] == sent
+    cards = client.get(path, params={"conversation_id": cid, "method": "visual"}).raise_for_status().json()["items"]
+    assert {item["id"]: item["state"] for item in cards} == saved
+
+
 @pytest.mark.parametrize("method", ["socratic","feynman"])
 def test_teaching_keeps_original_words_and_guards_step(client,reader,method):
     login,conversation,_ = reader
@@ -228,6 +251,36 @@ def test_teaching_keeps_original_words_and_guards_step(client,reader,method):
     assert len(saved) == 1 and saved[0]["first"] == first["text"] and saved[0]["latest"] == second["text"]
     login(1)
     assert not client.get("/api/workspace/methods").json()["items"]
+
+
+def test_feynman_reopens_exact_first_and_latest_message_with_current_access(reader, client):
+    login, conversation, body = reader
+    sid = str(uuid4())
+    for step, page in enumerate((18, 19), start=1):
+        snapshot = client.post(SNAPSHOTS, json={**body, "target": {**body["target"], "page": page},
+                                                "selection": None}).raise_for_status().json()
+        turn = {"id": str(uuid4()), "text": f"我对第 {page} 页的理解", "method": "feynman",
+                "workspace_ref": snapshot["workspace_ref"],
+                "method_state": {"kind": "feynman", "session_id": sid, "step": step}}
+        client.post(conversation+"/turns", json=turn).raise_for_status()
+        exercise_worker(turn["id"])
+    params = {"conversation_id": conversation.rsplit("/", 1)[1], "method": "feynman"}
+    path = "/api/workspace/methods"
+    card = client.get(path, params=params).raise_for_status().json()["items"][0]
+    assert "first_reference" not in client.get(path).json()["items"][0]
+    def resolve(anchor):
+        message_id = card[anchor]
+        response = client.get(conversation+f"/messages/{message_id}/context").raise_for_status()
+        message = next(m for m in response.json()["messages"] if m["id"] == message_id)
+        assert message["role"] == "user"
+        return message["data"]["context"]
+    assert resolve("first_reference")["source"]["page"] == 18
+    assert resolve("latest_reference")["source"]["page"] == 19
+    client.delete("/api/files/"+body["target"]["id"]).raise_for_status()
+    assert resolve("first_reference")["workspace_unavailable"]
+    assert "source" not in resolve("latest_reference")
+    login(1)
+    assert not client.get(path, params=params).json()["items"]
 
 
 def test_background_research_parallel_chat_and_cancel(reader, client):

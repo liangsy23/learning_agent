@@ -6,7 +6,7 @@ import {SelectionEdit} from './SelectionEdit';
 import ChatMarkdown from './ChatMarkdown';
 
 type Props={user:string;source:StudySource;notes:Note[];request:Api;onSaved:()=>void;close:()=>void};
-type Draft={title:string;content:string;revision:number;id:string};
+type Draft={title:string;content:string;revision:number;id:string;origin?:StudySource};
 
 function read(key:string){
   try{return sessionStorage.getItem(key)}catch{return null}
@@ -33,7 +33,9 @@ function Editor({id,choose,source,notes,request,close,onSaved,draftKey}:Props & 
   const editor=useRef<HTMLTextAreaElement>(null);
   const [base,setBase]=useState<Draft|null>(()=>create?{
     title:(source.name||'课件').replace(/\.[^.]+$/,'').slice(0,190)+' · 伴读笔记',
-    content:'',revision:0,id:crypto.randomUUID()
+    content:'',revision:0,id:crypto.randomUUID(),
+    origin:{course_id:source.course_id,asset_id:source.asset_id,page,
+      recording_id:source.recording_id,segment:source.segment,link_id:source.link_id}
   }:null);
   const [draft,setDraft]=useState<Draft|null>(()=>{
     try{
@@ -85,7 +87,7 @@ function Editor({id,choose,source,notes,request,close,onSaved,draftKey}:Props & 
     const title=copy?value.title.slice(0,190)+' · 草稿副本':value.title.trim();
     try{
       const result:Note=await request(fresh?'workspace/notes':'workspace/notes/'+id,jsonBody({
-        ...(fresh?{id:target,source:{course_id:source.course_id,asset_id:source.asset_id,page}}:{revision:base.revision}),
+        ...(fresh?{id:target,source:value.origin||{course_id:source.course_id,asset_id:source.asset_id,page}}:{revision:base.revision}),
         title,content:value.content
       },fresh?'POST':'PUT'));
       if(result.id!==target||result.content!==value.content||result.title!==title){
@@ -110,7 +112,7 @@ function Editor({id,choose,source,notes,request,close,onSaved,draftKey}:Props & 
     requestAnimationFrame(()=>{el.focus();el.setSelectionRange(pos+quote.length,pos+quote.length)});
   }
   return <aside className="companion-note-pane" aria-label="伴读笔记">
-    <div className="companion-note-head"><strong>伴读笔记</strong>
+    <div className="companion-note-head"><strong>伴读笔记{create&&value?.origin?.page?' · 出处第 '+value.origin.page+' 页':''}</strong>
       <div className="desktop-actions">
         <button type="button" className="desktop-link" disabled={disabled||preview} onClick={cite}>＋ 引用第 {page} 页</button>
         <button type="button" disabled={saving} onClick={()=>{if(canLeave())close()}} aria-label="关闭伴读笔记">×</button>

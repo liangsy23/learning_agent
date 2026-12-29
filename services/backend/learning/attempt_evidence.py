@@ -22,8 +22,9 @@ def personal_history(db, owner):
 
 
 def enabled(db, owner):
-    from .agent_recall import enabled as shared
-    return shared() and personal_history(db, owner)
+    # First-party course evidence follows the student's own permission. The
+    # optional native recall service controls a separate cross-chat mirror.
+    return personal_history(db, owner)
 
 
 def access(db, owner):

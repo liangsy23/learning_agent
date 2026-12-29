@@ -74,6 +74,9 @@ private fun RenderFormula(size: FormulaSize) {
             isVerticalScrollBarEnabled = false
             overScrollMode = android.view.View.OVER_SCROLL_NEVER
             settings.javaScriptEnabled = true
+            settings.useWideViewPort=false
+            settings.loadWithOverviewMode=false
+            settings.textZoom=(100*size.fontScale).toInt()
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.blockNetworkLoads = true
@@ -101,6 +104,7 @@ private fun RenderFormula(size: FormulaSize) {
     }, update = { view ->
         val target=tex to inline
         view.widthChanged={if(!view.released)render(view)}
+        if(view.settings.textZoom!=(100*size.fontScale).toInt())view.settings.textZoom=(100*size.fontScale).toInt()
         view.measured={generation,measurement,multiline->
             if(!view.released && view.tag==target && measurement.isFinite()){
                 val wanted=measurement.toInt().coerceIn(if(inline)24 else 48,1200)
@@ -132,7 +136,7 @@ private fun RenderFormula(size: FormulaSize) {
             painted = false
             view.tag = tex to inline
             if (view.rendererLoaded) render(view)
-            else if (view.url == null) view.loadDataWithBaseURL("https://appassets.androidplatform.net/math/", """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="katex.min.css"><script src="katex.min.js"></script><script src="alan-render.js"></script><style>body{margin:0;padding:8px 0;color:#25272c;font:17px/1.65 sans-serif}#formula{overflow-x:auto;overflow-y:hidden;white-space:pre-wrap;overflow-wrap:anywhere}.katex-display{margin:0;padding:8px 0}code{font-family:monospace}</style></head><body><div id="formula"></div></body></html>""", "text/html", "UTF-8", null)
+            else if (view.url == null) view.loadDataWithBaseURL("https://appassets.androidplatform.net/math/", """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="katex.min.css"><script src="katex.min.js"></script><script src="alan-render.js"></script><style>body{margin:0;padding:0;color:#25272c;font:17px/1.65 sans-serif;-webkit-text-size-adjust:none}.katex{font-size:1.06em}.katex-display>.katex{width:max-content;min-width:100%;white-space:nowrap}#formula{overflow-x:auto;overflow-y:hidden;white-space:pre-wrap;overflow-wrap:anywhere}.katex-display{margin:0;padding:8px 0}code{font-family:monospace}</style></head><body><div id="formula"></div></body></html>""", "text/html", "UTF-8", null)
         }
     }, onRelease = {
         it.released = true

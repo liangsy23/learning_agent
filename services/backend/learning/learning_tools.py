@@ -83,7 +83,10 @@ def authorize_agent_session(body: RuntimeSession, request: Request, db: Db):
         raise HTTPException(403, "该原生会话未关联到此账号")
     if body.write and body.channel != "console":
         raise HTTPException(403, "学习内容修改需要已关联的交互会话")
-    return {"subject": owner, "allowed": True, "conversation_id": ref.conversation_id if ref else None}
+    access = {"subject": owner, "allowed": True, "conversation_id": ref.conversation_id if ref else None}
+    if ref and ref.get("course_scope"):
+        access["course_scope"] = ref["course_scope"]
+    return access
 
 
 class ConversationRead(RuntimeSession):
@@ -96,9 +99,12 @@ class ConversationRead(RuntimeSession):
 def current_agent_conversation(body: ConversationRead, request: Request, db: Db):
     access = authorize_agent_session(body, request, db)
     owner = access["subject"]
-    from .agent_schema import messages
+    from .agent_schema import messages, runs, in_course
     cid = access["conversation_id"]
     query = select(messages).where(messages.c.conversation_id == cid)
+    scope = access.get("course_scope")
+    if scope:
+        query = query.join(runs,runs.c.id==messages.c.run_id).where(in_course(scope))
     if body.message_id:
         row = db.execute(query.where(messages.c.id == str(body.message_id))).mappings().first() if cid else None
         if row is None:
@@ -126,7 +132,7 @@ def current_agent_conversation(body: ConversationRead, request: Request, db: Db)
         budget -= size
     cursor = rows[len(output)-1].ordinal if len(rows) > len(output) else None
     return {"subject": owner, "messages": output[::-1], "next_before": cursor,
-            "reports": report_catalog(db, cid) if cid else [],
+            "reports": report_catalog(db, cid,scope) if cid else [],
             "scope": "同一会话。用 next_before 继续向前翻，用 message_id 和 offset 读取长消息。"}
 
 
@@ -139,10 +145,13 @@ class ReportRead(RuntimeSession):
 def current_report(body: ReportRead, request: Request, db: Db):
     identity = RuntimeSession(**body.model_dump(exclude={"message_id", "offset"}))
     access = authorize_agent_session(identity, request, db)
-    from .agent_schema import messages
+    from .agent_schema import messages, runs, in_course
     from .agent_reports import report_document
-    row = db.execute(select(messages).where(messages.c.id == str(body.message_id),
-        messages.c.conversation_id == access["conversation_id"])).mappings().first()
+    query = select(messages).where(messages.c.id == str(body.message_id),
+        messages.c.conversation_id == access["conversation_id"])
+    if scope := access.get("course_scope"):
+        query = query.join(runs,runs.c.id==messages.c.run_id).where(in_course(scope))
+    row = db.execute(query).mappings().first()
     if not row or not any("research_report" in p for p in row.data.get("products", [])):
         raise HTTPException(404, "当前会话没有这份报告")
     document = report_document(row.text)

@@ -36,15 +36,39 @@ function showFailure() {
   };
   status.append(retry);
 }
-let lastWidth = 0;
-let resizeFrame = 0;
+let lastWidth = 0, resizeFrame = 0, fitting = false;
 new ResizeObserver(([entry]) => {
   const width = Math.round(entry.contentRect.width);
   if (!ready || !width || width === lastWidth || viewer.currentScaleValue !== 'page-width') return;
   lastWidth = width;
+  // PDF.js may still have the previous layout's page as its scroll anchor.
+  // Keep the point at the top of the current page while the column reflows.
+  const page = viewer.currentPageNumber;
+  const sheet = viewer.getPageView(page-1)?.div;
+  const box = sheet?.getBoundingClientRect();
+  // A narrow viewport can show several complete slides. The space above
+  // the active slide is not a negative offset inside that slide.
+  const top = box?.height ? Math.max(0,(container.getBoundingClientRect().top-box.top)/box.height) : 0;
   cancelAnimationFrame(resizeFrame);
   resizeFrame = requestAnimationFrame(() => {
-    if (ready && viewer.currentScaleValue === 'page-width') viewer.currentScaleValue = 'page-width';
+    if (!ready || viewer.currentScaleValue !== 'page-width') return;
+    if(restore || page!==viewer.currentPageNumber || !sheet?.isConnected) {
+      viewer.currentScaleValue = 'page-width';
+      return;
+    }
+    // PDF.js emits pagechanging for an intermediate page as it recomputes
+    // the scale. Publishing that value would reset the selection and make
+    // the parent frame navigate back to it after the reflow is complete.
+    fitting = true;
+    try {
+      viewer.currentScaleValue = 'page-width';
+      if(viewer.currentPageNumber!==page)viewer.currentPageNumber=page;
+      const after=sheet.getBoundingClientRect();
+      container.scrollBy(0,after.top-container.getBoundingClientRect().top+top*after.height);
+      viewer.update();
+    } finally { fitting = false; }
+    if(viewer.currentPageNumber!==page)publishPage(viewer.currentPageNumber);
+    position();
   });
 }).observe(container);
 
@@ -106,9 +130,11 @@ function setOutline(open) {
 }
 outlineButton.onclick = () => setOutline(outline.hidden);
 links.setViewer(viewer);
-const askPassage=document.querySelector('#ask-passage');
+const askPassage=document.querySelector('#ask-passage'),savePassage=document.querySelector('#save-passage');
+savePassage.onmousedown=e=>e.preventDefault();
+savePassage.onclick=()=>parent.postMessage({type:'course-pdf-save',page:viewer.currentPageNumber},location.origin);
 document.addEventListener('selectionchange',()=>{
-  askPassage.hidden=!params.has('ink')||!getSelection()?.toString().trim();
+  savePassage.hidden=askPassage.hidden=!params.has('ink')||!getSelection()?.toString().trim();
 });
 askPassage.onmousedown=e=>e.preventDefault();
 askPassage.onclick=()=>parent.postMessage({type:'course-pdf-ask',page:viewer.currentPageNumber},location.origin);
@@ -117,7 +143,7 @@ askPassage.onclick=()=>parent.postMessage({type:'course-pdf-ask',page:viewer.cur
 // offsets relative to this page so changing the sidebar width does not move it.
 let restore,focus;
 function position(){
-  if(!ready||restore)return;
+  if(!ready||restore||fitting)return;
   const page=viewer.currentPageNumber,el=viewer.getPageView(page-1)?.div;
   if(!el?.clientHeight)return;
   const box=el.getBoundingClientRect(),host=container.getBoundingClientRect();
@@ -188,12 +214,13 @@ document.querySelector('#smaller').onclick = () => viewer.decreaseScale();
 document.querySelector('#larger').onclick = () => viewer.increaseScale();
 const rendered = new Set();
 const reportReady = page => parent.postMessage({type:'course-pdf-ready',page},location.origin);
-bus.on('pagechanging', e => {
-  if(!ready) return;
-  input.value = String(e.pageNumber);
-  parent.postMessage({type:'course-pdf-page',page:e.pageNumber},location.origin);
-  if(rendered.has(e.pageNumber))reportReady(e.pageNumber);
-});
+function publishPage(page) {
+  input.value = String(page);
+  bus.dispatch('coursepagechanged',{pageNumber:page});
+  parent.postMessage({type:'course-pdf-page',page},location.origin);
+  if(rendered.has(page))reportReady(page);
+}
+bus.on('pagechanging', e => { if(ready && !fitting)publishPage(e.pageNumber) });
 bus.on('pagerendered', event => {
   if (event.error && event.pageNumber === viewer.currentPageNumber) showFailure();
   if (!event.error) {

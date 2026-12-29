@@ -29,18 +29,32 @@ import org.json.JSONObject
 // Keep the editor alive when temporarily reading a source or checking another tab.
 // A new signed-in session gets its own origin, IndexedDB and private material directory.
 @Composable
-internal fun Workbook(client: Client, visible: Boolean, openSource: (JSONObject) -> Unit, onExit: () -> Unit) {
+internal fun Workbook(client: Client, visible: Boolean, openSource: (JSONObject) -> Unit, jump: JSONObject? = null, openExam:()->Unit={}, onWriting:(Boolean)->Unit={}, onExit: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val owner = client.workbookOwner
     if (owner.isBlank()) return
     val editor = remember(owner) { WorkbookHost(context, client, owner, scope) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), editor::picked)
+    val photoDir = File(context.cacheDir,"study-photos")
+    fun photoUri(file: File) = androidx.core.content.FileProvider.getUriForFile(context, context.packageName+".studyphotos", file)
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        editor.picked(editor.photo?.takeIf { ok && it.length()>0 }?.let(::photoUri))
+    }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf"), editor::saved)
-    SideEffect { editor.openSource = openSource }
+    var wave by remember(owner){mutableStateOf<JSONObject?>(null)}
+    wave?.let{ dev.learning.agent.WaveDialog(it,client){wave=null} }
+    SideEffect { editor.openSource = openSource; editor.openExam=openExam; editor.onWriting=onWriting; editor.wave={wave=it} }
+    LaunchedEffect(jump,visible){if(visible&&jump!=null)editor.jump(jump)}
     DisposableEffect(editor) {
         editor.pick = { pick.launch(arrayOf("application/pdf", "image/*", "application/vnd.ms-powerpoint",
             "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/octet-stream")) }
+        editor.camera = {
+            photoDir.mkdirs()
+            val file = File.createTempFile("workbook-", ".jpg", photoDir)
+            editor.photo = file
+            camera.launch(photoUri(file))
+        }
         editor.export = { save.launch(it) }
         onDispose { editor.close() }
     }
@@ -65,12 +79,27 @@ private class WorkbookHost(
     private var picking: String? = null
     private var saving: Triple<String, File, String>? = null
     private var preparing = false
+    lateinit var onWriting:(Boolean)->Unit
+    lateinit var openExam: ()->Unit
+    lateinit var wave: (JSONObject)->Unit
+    private var pendingJump:JSONObject?=null
+    private var lastJump:JSONObject?=null
+    private var loaded=false
+    fun jump(value:JSONObject){
+        if(lastJump===value)return
+        if(!loaded){pendingJump=value;return}
+        web?.evaluateJavascript("Assignment.open(JSON.parse("+JSONObject.quote(value.toString())+")).catch(fail)",null)
+        lastJump=value
+    }
     lateinit var openSource: (JSONObject) -> Unit
     lateinit var pick: () -> Unit
+    lateinit var camera: () -> Unit
+    var photo: File? = null
     lateinit var export: (String) -> Unit
 
     fun open(): WebView = web ?: WebView(context).apply {
         web = this
+        tag = "alan-workbook"
         settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -89,6 +118,9 @@ private class WorkbookHost(
     }
 
     private inner class PackagedContent : WebViewClient() {
+        override fun onPageFinished(view:WebView,url:String) {
+            if(url==entry){loaded=true;pendingJump?.let{jump(it)};pendingJump=null}
+        }
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
 
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
@@ -130,6 +162,15 @@ private class WorkbookHost(
     }
 
     private inner class Bridge {
+        private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+        // A view transition is not a data request. Preserve the order of rapid
+        // shelf / editor changes even while the JSON worker is busy syncing.
+        @JavascriptInterface
+        fun workspaceView(active: Boolean) {
+            main.post { if (available()) onWriting(active) }
+        }
+
         @JavascriptInterface
         fun call(raw: String) {
             val id = REQUEST_ID.find(raw.take(240))?.groupValues?.get(1) ?: return
@@ -140,6 +181,12 @@ private class WorkbookHost(
                 when (message.getString("method")) {
                     "settings", "config" -> JSONObject().put("enabled", true).put("connected", true).put("embedded", true)
                     "ask" -> client.askWorkbook(owner, params)
+                    "openExam" -> { openExam(); JSONObject() }
+                    "wave" -> { wave(params); JSONObject() }
+                    "cancelAsk" -> { client.cancelWorkbook(owner, params.getString("job")); JSONObject() }
+                    "bookCourses" -> org.json.JSONArray(client.timetable.distinctBy { it.optString("course_id") }
+                        .filter { it.optString("course_id").isNotBlank() }.map { JSONObject()
+                            .put("id", it.optString("course_id")).put("name", it.optString("course")) })
                     "availableSources" -> client.workbookSources()
                     "openSource" -> {
                         val source = JSONObject()
@@ -149,6 +196,12 @@ private class WorkbookHost(
                                 ?: throw Problem("这份资料当前不可用，请刷新课程资料。")
                             source.put("asset_id", asset).put("name", file.name).put("course_id", file.courseId)
                                 .put("page", params.optInt("page", 1).coerceAtLeast(1))
+                            params.optJSONObject("selection")?.let{
+                                if(it.optString("kind")=="text" && it.optString("text").isNotBlank())
+                                    source.put("book_excerpt",it.optString("text").take(2000))
+                                if ((it.optJSONArray("rects")?.length() ?: 0)>0)
+                                    source.put("workspace",JSONObject().put("selection",it).put("target",JSONObject().put("page",source.getInt("page"))))
+                            }
                         } else {
                             source.put("recording_id", java.util.UUID.fromString(params.getString("recording_id")).toString())
                                 .put("start_ms", params.optLong("start_ms", 0L).coerceAtLeast(0L))
@@ -165,7 +218,7 @@ private class WorkbookHost(
                     "pick" -> {
                         checkFree()
                         picking = id
-                        try { pick() } catch (e: Exception) { picking = null; throw e }
+                        try { if (params.optBoolean("camera")) camera() else pick() } catch (e: Exception) { picking = null; throw e }
                         null
                     }
                     "exportPdf" -> {
@@ -195,7 +248,9 @@ private class WorkbookHost(
     private fun available() = web != null && client.signedIn && owner == client.workbookOwner
 
     private fun run(id: String, action: suspend () -> Any?) {
-        scope.launch {
+        // WebView callbacks and launchers belong to the UI thread, including
+        // continuations resumed after material reads or JSON serialization.
+        scope.launch(Dispatchers.Main.immediate) {
             if (!available()) return@launch
             val payload = try {
                 val value = action() ?: return@launch
@@ -225,9 +280,13 @@ private class WorkbookHost(
     fun picked(uri: Uri?) {
         val id = picking ?: return
         picking = null
+        val file = photo
+        photo = null
         run(id) {
-            if (uri?.scheme != "content") throw Problem("已取消导入")
-            withContext(Dispatchers.IO) { materials.pick(uri) }
+            try {
+                if (uri?.scheme != "content") throw Problem("已取消导入")
+                withContext(Dispatchers.IO) { materials.pick(uri) }
+            } finally { file?.delete() }
         }
     }
 

@@ -166,6 +166,12 @@ def test_uncertain_speaker_manual_choice_recompute_and_stale_links(client, lesso
     claim = next(r for r in first["requirements"] if r["action"] == "derive" and r["status"] == "unconfirmed")
     result = act(client, path, first, "confirm", claim_id=claim["claim_id"]).raise_for_status().json()
     assert result["confirmed"]
+    queue = client.get("/api/workspace/continuations").raise_for_status().json()
+    updates = [e for e in queue if e["kind"] == "change" and e["source"].get("recording_id") == claim["recording_id"]]
+    assert len(updates)==1
+    update = updates[0]
+    assert claim["quote"] in update["reason"] and update["source"]["segment"]==claim["segment"]
+    assert update["source"]["start_ms"]==claim["start_ms"]
     second = route(client, path)
     assert any(r["status"] == "confirmed" and r["action"] == "derive" for r in second["requirements"])
     assert configure(client, lesson, ("primary",)).status_code == 409

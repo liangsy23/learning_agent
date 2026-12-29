@@ -3,7 +3,7 @@ import {type Api,jsonBody} from './CalmApp';
 import {DesktopDialog} from './DesktopDialog';
 import './pageAnnotation.css';
 
-type Mark={asset_id:string;page:number;annotation:string;annotation_version:string};
+type Mark={asset_id:string;page:number;annotation:string;annotation_version:string;previous_annotation?:string};
 type Draft={base:Mark;text:string};
 type Options={request:Api;asset?:string;page:number;ready:boolean;material?:Mark;sync:number;onSaved:()=>void};
 
@@ -50,9 +50,11 @@ export function usePageAnnotation({request,asset,page,ready,material,sync,onSave
   function saved(mark:Mark){
     setBadge(mark);setOpened(null);setDraft(null);setConflict(null);setError('');onSaved();
   }
-  async function save(){
+  async function save(revert=false){
     if(!draft||busy||conflict)return;
-    const {base,text}=draft;
+    const {base}=draft;
+    const text=revert?base.previous_annotation:draft.text;
+    if(text===undefined)return;
     setBusy(true);setError('');
     try{
       const result=await request('workspace/annotation',jsonBody({asset_id:base.asset_id,page:base.page,
@@ -74,6 +76,11 @@ export function usePageAnnotation({request,asset,page,ready,material,sync,onSave
     {draft?<><label>批注内容<textarea rows={6} maxLength={8000} disabled={busy}
       value={draft.text} onChange={e=>setDraft({...draft,text:e.target.value})}/></label>
       {draft.text.length>=7800&&<small>{draft.text.length} / 8000</small>}
+      {!conflict&&draft.text===draft.base.annotation&&draft.base.previous_annotation!==undefined&&
+        <details><summary>上一次写入前的批注</summary>
+          <blockquote>{draft.base.previous_annotation||'原来没有批注'}</blockquote>
+          <button type="button" disabled={busy} onClick={()=>void save(true)}>撤销上次写入</button>
+        </details>}
       {conflict?<section aria-label="比较两份批注">
         <p>另一端已更新。这里保留了你的修改，下面是另一端的版本。</p>
         <blockquote>{conflict.annotation||'另一端已清空这条批注。'}</blockquote>
