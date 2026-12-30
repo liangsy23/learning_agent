@@ -128,3 +128,71 @@ def test_search_uses_only_structured_links_after_provider_failure():
             }
 
     asyncio.run(check())
+
+
+@pytest.mark.parametrize("kind", ["error", "response.failed", "nonstream"])
+def test_quota_in_successful_http_handshake_retries_before_output(kind, monkeypatch):
+    monkeypatch.setattr(gateway, "time", SimpleNamespace(monotonic=lambda: 10))
+    calls = []
+    error = {"code": "credit_balance_exhausted"}
+
+    async def opening():
+        yield b'event: response.created\r\ndata: {"type":"response.created","response":{"id":"discard","output":[]}}\r\n\r\n'
+        yield b'data: {"type":"response.in_pro'
+        yield b'gress"}\n\ndata: '
+        packet = {"error": error} if kind == "error" else {"response": {"status": "failed", "error": error}}
+        yield json.dumps({"type": kind, **packet}).encode() + b"\n\n"
+        pytest.fail("do not drain the failed provider after a terminal event")
+
+    def primary(request):
+        calls.append("primary")
+        if kind == "nonstream":
+            return httpx.Response(200, json={"status": "failed", "output": [], "error": error})
+        return httpx.Response(200, content=opening(), headers={"content-type": "text/event-stream; charset=utf-8"})
+
+    def fallback(request):
+        calls.append("fallback")
+        assert json.loads(request.content)["input"] == "42"
+        return httpx.Response(200, text="only fallback")
+
+    async def run():
+        async with router_for(primary, fallback) as router:
+            for _ in range(2):
+                res = await router.send({"input": "42", "stream": kind != "nonstream"})
+                assert await res.aread() == b"only fallback"
+                assert router.retry_after == 910
+        assert calls == ["primary", "fallback", "fallback"]
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("first", [
+    '{"type":"response.output_text.delta","delta":"x"}',
+    '{"type":"response.output_item.added","item":{"type":"function_call"}}',
+    '{"type":"response.completed","response":{"status":"completed"}}',
+    '{"type":"error","code":"invalid_request_error"}',
+    '{"type":"unknown"}',
+])
+def test_never_replay_committed_or_unknown_events(first):
+    start = b'event: response.created\ndata: {"type":"response.created"}\n\n'
+    commit = ("data: " + first + "\n\n").encode()
+    tail = b'data: {"type":"error","error":{"code":"credit_balance_exhausted"}}\n\n'
+    streamed = []
+
+    async def events():
+        yield start
+        yield commit
+        streamed.append("tail")
+        yield tail
+
+    def primary(request):
+        return httpx.Response(200, content=events(), headers={"content-type": "text/event-stream"})
+
+    async def run():
+        async with router_for(primary, lambda _: pytest.fail("stream replay")) as router:
+            response = await router.send({"input": "test", "stream": True})
+            assert not streamed
+            assert await response.aread() == start + commit + tail
+            assert router.retry_after == 0
+
+    asyncio.run(run())

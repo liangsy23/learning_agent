@@ -52,6 +52,92 @@ def deepseek_request(data):
     return body
 
 
+_EXHAUSTED = {"credit_balance_exhausted", "insufficient_quota", "billing_hard_limit_reached"}
+_RETRY = {"rate_limit_exceeded", "rate_limit_error", "server_error", "service_unavailable",
+          "overloaded_error", "timeout", "request_timeout", "invalid_api_key"}
+
+
+def _wait_for(error):
+    if isinstance(error, dict):
+        for key in ("code", "type"):
+            code = error.get(key)
+            if isinstance(code, str):
+                if code in _EXHAUSTED:
+                    return 900
+                if code in _RETRY:
+                    return 20
+    return 0
+
+
+def _before_output(event):
+    """None means initial metadata. Zero commits to this stream, including unknown events."""
+    if not isinstance(event, dict):
+        return 0
+    kind = event.get("type")
+    response = event.get("response") or {}
+    if not isinstance(response, dict) or response.get("output") or event.get("output"):
+        return 0
+    if kind in ("error", "response.failed") or event.get("status") == "failed":
+        return _wait_for(event.get("error") or response.get("error") or event)
+    if kind in ("response.created", "response.queued", "response.in_progress", "ping"):
+        return None
+    return 0
+
+
+class _BufferedStart(httpx.AsyncByteStream):
+    """Return the inspected bytes and the live iterator exactly once."""
+    def __init__(self, upstream, initial, remainder):
+        self.upstream, self.initial, self.remainder = upstream, initial, remainder
+
+    async def __aiter__(self):
+        for chunk in self.initial:
+            yield chunk
+        async for chunk in self.remainder:
+            yield chunk
+
+    async def aclose(self):
+        await self.upstream.aclose()
+
+
+async def _inspect_start(res):
+    # Streaming Responses may open with HTTP 200 and only then report a
+    # billing error. Do not mix providers' IDs, tool calls or text deltas.
+    chunks = res.aiter_bytes()
+    initial = []
+    pending = b""
+    decision = None
+    total = 0
+    try:
+        async for chunk in chunks:
+            initial.append(chunk)
+            total += len(chunk)
+            if total > 65536 or len(initial) > 128:
+                break
+            lines = (pending + chunk).split(b"\n")
+            pending = lines.pop()
+            for line in lines:
+                if not line.startswith(b"data:"):
+                    continue
+                try:
+                    decision = _before_output(json.loads(line[5:]))
+                except (ValueError, RecursionError):
+                    decision = 0
+                if decision is not None:
+                    break
+            if decision is not None:
+                break
+        if decision:
+            await res.aclose()
+            return decision, None
+        # aiter_bytes already decoded content-encoding.
+        headers = {k: v for k, v in res.headers.items() if k not in ("content-encoding", "content-length")}
+        return 0, httpx.Response(res.status_code, headers=headers, request=res.request,
+                                 stream=_BufferedStart(res, initial, chunks))
+    except BaseException:
+        await res.aclose()
+        raise
+
+
 class ProviderRouter:
     """Fail over before emitting a response. Never replay a started stream."""
 
@@ -72,18 +158,33 @@ class ProviderRouter:
             try:
                 res = await post(self.primary, UPSTREAM, data)
                 status = res.status_code
-                if status not in (401, 402, 408, 429) and status < 500:
-                    return res
-                try:
-                    if status in (402, 429):
-                        detail = json.loads(await res.aread()).get("error") or {}
-                        exhausted = ("credit_balance_exhausted", "insufficient_quota", "billing_hard_limit_reached")
-                        if status == 402 or detail.get("code") in exhausted or detail.get("type") in exhausted:
+                if status in (401, 402, 408, 429) or status >= 500:
+                    try:
+                        if status == 402:
                             wait = 900
-                except (ValueError, AttributeError):
-                    pass
-                finally:
+                        elif status == 429:
+                            detail = json.loads(await res.aread()).get("error") or {}
+                            wait = _wait_for(detail) or wait
+                    except (ValueError, AttributeError):
+                        pass
+                    finally:
+                        await res.aclose()
+                elif status == 200 and data.get("stream") and "text/event-stream" in res.headers.get("content-type", ""):
+                    wait, stream = await _inspect_start(res)
+                    if not wait:
+                        return stream
+                    status = "stream_unavailable"
+                elif status == 200 and not data.get("stream") and "application/json" in res.headers.get("content-type", ""):
+                    try:
+                        wait = _before_output(res.json()) or 0
+                    except ValueError:
+                        wait = 0
+                    if not wait:
+                        return res
                     await res.aclose()
+                    status = "response_unavailable"
+                else:
+                    return res
             except httpx.TransportError:
                 status = "transport"
             self.retry_after = max(self.retry_after, time.monotonic() + wait)

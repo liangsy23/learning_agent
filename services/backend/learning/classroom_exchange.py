@@ -7,6 +7,7 @@ from sqlalchemy import select
 from .agent_schema import messages
 from .classroom_schema import courses, lessons, recordings
 from .study_evidence import generate, compact
+from .learning_intent import explicit_capability, explicit_skill
 
 
 def intent(db, cid, body):
@@ -14,6 +15,10 @@ def intent(db, cid, body):
             body.method_state or body.knowledge_ids or body.note_id or body.method or body.line_state
             or body.workspace_ref or body.config.get("study") or body.config.get("speaking_practice")
             or re.search(r"不看这段|别看这段|(?:不要|不用|别).{0,3}(?:录音|转写)|帮我(?:写|记|存|整理|做|改)|打开|存为|记到|整堂|整节|整门|出.{0,3}题",body.text)):
+        return
+    # A recording is also valid study material. Keep explicit actions (e.g.
+    # generating a quiz) on the same route they use for any other selection.
+    if body.config.get("auto_route") is True and (explicit_capability(body.text) or explicit_skill(body.text)):
         return
     if body.source and body.source.recording_id:
         if body.source.asset_id and not re.search(r"老师|刚才|这段|原话|录音|判分|分吗|听",body.text):
