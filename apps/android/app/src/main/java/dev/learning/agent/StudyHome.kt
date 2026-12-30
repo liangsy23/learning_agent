@@ -102,88 +102,6 @@ private object StudyAssets {
     return remember { StudyAssets.data ?: StudyUI(JSONObject(assets.open("study-ui.json").bufferedReader().use { it.readText() })).also { StudyAssets.data=it } }
 }
 private data class Layer(val path:Path,val fill:Color?,val stroke:Color?)
-@Composable private fun SceneIcon(scene:JSONObject) {
-    val layers=remember(scene){scene.getJSONArray("layers").objects().map {
-        Layer(it.getString("d").vector(),it.optionalText("fill")?.ink(),it.optionalText("stroke")?.ink())
-    }}
-    Canvas(Modifier.size(44.dp)){
-        scale(size.width/64f,pivot=androidx.compose.ui.geometry.Offset.Zero) {
-            for(layer in layers){
-                layer.fill?.let{drawPath(layer.path,it)}
-                layer.stroke?.let{drawPath(layer.path,it,style=Stroke(2f,cap=StrokeCap.Round,join=StrokeJoin.Round))}
-            }
-        }
-    }
-}
-
-@Composable internal fun StudyStatus(client:Client,zone:ZoneId,calendar:()->Unit,choose:(String)->Unit,read:(JSONObject)->Unit){
-    val now by produceState(initialValue=Instant.now().epochSecond){while(true){value=Instant.now().epochSecond;delay(10000)}}
-    fun date(at:Long)=Instant.ofEpochSecond(at).atZone(zone)
-    fun fmt(at:Long,pattern:String)=date(at).format(DateTimeFormatter.ofPattern(pattern,Locale.CHINA))
-    val today=date(now).toLocalDate()
-    val valid=remember(client.timetable){client.timetable.filter{!it.optBoolean("cancelled")&&it.optLong("ends")>it.optLong("starts")}.sortedBy{it.optLong("starts")}}
-    val l=valid.firstOrNull{it.optLong("ends")>now}
-    val past=valid.any{it.optLong("ends")<=now&&date(it.optLong("starts")).toLocalDate()==today}
-    val start=l?.optLong("starts")?:0L
-    val live=l!=null&&start<=now
-    val day=date(start).toLocalDate()
-    val left=(start-now+59)/60
-    val remaining=(if(left>=60)"${left/60} 小时 " else "")+(if(left%60!=0L)"${left%60} 分钟" else "")
-    val (key,label,detail)=when{
-        valid.isEmpty()&&client.timetableNotice.isNotBlank()->Triple("clear","课表暂时不可用","请检查网络后重试")
-        valid.isEmpty()&&client.timetableBusy->Triple("clear","正在同步课表","请稍候")
-        valid.isEmpty()->Triple("clear","还没有课表","导入课表，查看上课时间")
-        live->Triple("openBook","正在上课","距离下课还有 ${(l!!.optLong("ends")-now+59)/60} 分钟")
-        day==today&&past->Triple("cup","课间休息","下一节课还有 $remaining")
-        day==today->Triple("alarm",if(left<=30)"快上课了" else "今天有课","还有 $remaining")
-        past->Triple("night","今天的课都结束了","今晚可以自由安排啦")
-        else->Triple("clear","今天没有课","享受自己的时间")
-    }
-    val scene=studyUI().json.getJSONObject("scenes").getJSONObject(key)
-    Column(Modifier.fillMaxWidth()){
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(scene.getString("color").ink()).clickable(onClick=calendar)
-            .heightIn(min=92.dp).padding(12.dp),horizontalArrangement=Arrangement.spacedBy(9.dp),verticalAlignment=Alignment.CenterVertically){
-            SceneIcon(scene)
-            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
-                Text(label,fontWeight=FontWeight.SemiBold,fontSize=16.sp)
-                Text(detail,color=CalmMuted,fontSize=13.sp)
-            }
-            Column(horizontalAlignment=Alignment.End){
-                Text(fmt(now,"HH:mm"),fontSize=21.sp,fontWeight=FontWeight.Light,color=Color(0xff485265))
-                Text(fmt(now,"EEE"),fontSize=13.sp,color=CalmMuted)
-            }
-        }
-        if(l!=null){
-            Row(Modifier.fillMaxWidth().padding(top=17.dp),horizontalArrangement=Arrangement.SpaceBetween){
-                Text(if(live)"本节课" else "下一节课",fontSize=13.sp,color=CalmMuted)
-                Text(when(day){today->"今天";today.plusDays(1)->"明天 · "+fmt(start,"EEE");else->fmt(start,"M月d日 EEE")},fontSize=13.sp,color=CalmMuted)
-            }
-            Row(Modifier.fillMaxWidth().clickable{choose(l.optString("course_id"))}.padding(vertical=9.dp),horizontalArrangement=Arrangement.spacedBy(17.dp),verticalAlignment=Alignment.CenterVertically){
-                Column(horizontalAlignment=Alignment.CenterHorizontally){
-                    Text(fmt(start,"HH:mm"),fontSize=26.sp,fontWeight=FontWeight.Medium)
-                    if(live)Text(fmt(l.optLong("ends"),"HH:mm"),fontSize=13.sp,color=CalmMuted)
-                }
-                Column{
-                    Text(l.optString("course"),fontSize=16.sp,fontWeight=FontWeight.SemiBold)
-                    l.optionalText("location")?.let{Row(verticalAlignment=Alignment.CenterVertically){CalmGlyph("pin",Modifier.size(15.dp)); Text(" "+it,fontSize=13.sp,color=CalmMuted)}}
-                }
-            }
-            if(live) valid.firstOrNull { it.optLong("starts") > now }?.let { next ->
-                val at = next.getLong("starts")
-                Column(Modifier.fillMaxWidth().clickable { choose(next.getString("course_id")) }.padding(vertical=6.dp)) {
-                    Text("下一节课 · " + fmt(at, "M月d日 EEE HH:mm") + "–" + fmt(next.getLong("ends"), "HH:mm"),
-                        fontSize=13.sp,color=CalmMuted)
-                    Text(listOfNotNull(next.optionalText("course"),next.optionalText("location")).joinToString(" · "),
-                        fontSize=15.sp,fontWeight=FontWeight.Medium)
-                }
-            }
-            if(live)lessonMaterial(l,client.files)?.let{a->
-                OutlinedButton(onClick={read(a.studySource())},shape=RoundedCornerShape(10.dp)){CalmGlyph("file",Modifier.size(17.dp));Text(" 打开课件")}
-            }
-        }
-    }
-}
-
 internal fun lessonMaterial(lesson:JSONObject, files:List<Asset>):Asset? {
     val course=lesson.optionalText("course_id")
     fun readable(file:Asset)=!file.isAttachment() && (file.courseId==null || course==null || file.courseId==course)
@@ -194,18 +112,6 @@ internal fun lessonMaterial(lesson:JSONObject, files:List<Asset>):Asset? {
 }
 
 internal fun Asset.studySource()=JSONObject().put("asset_id",id).put("name",name).put("course_id",courseId).put("course",course).put("page",1)
-
-@Composable internal fun ReadingThumbnail(name:String){
-    val ui=studyUI()
-    val cover=remember(name){ui.match(name)}
-    Canvas(Modifier.fillMaxSize().padding(4.dp)){
-        scale(size.width/100f,size.height/120f,pivot=androidx.compose.ui.geometry.Offset.Zero){
-            drawLine(cover.ink,androidx.compose.ui.geometry.Offset(4f,8f),androidx.compose.ui.geometry.Offset(46f,8f),5f)
-            translate(0f,21f){drawPath(cover.art,cover.ink,style=Stroke(1.5f))}
-            for(y in listOf(103f,111f))drawLine(cover.ink.copy(alpha=.55f),androidx.compose.ui.geometry.Offset(4f,y),androidx.compose.ui.geometry.Offset(90f,y),2f)
-        }
-    }
-}
 
 @Composable internal fun ShelfCourse(name:String,index:Int,layout:Int,caption:String,captionIcon:String,choose:()->Unit,choice:String?=null,open:()->Unit){
     val ui=studyUI()

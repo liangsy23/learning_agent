@@ -16,7 +16,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable internal fun QuickWeek(client:Client, shift:Int, move:(Int)->Unit, choose:(String)->Unit,
-                                  manage:()->Unit, close:()->Unit,target:String="") {
+                                  manage:()->Unit, close:()->Unit,target:String="", status:@Composable ()->Unit={}) {
     val zone = client.studyZone
     val monday = LocalDate.now(zone).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusWeeks(shift.toLong())
     val start = monday.atStartOfDay(zone).toEpochSecond()
@@ -27,6 +27,7 @@ import java.util.Locale
     StudyDrawer(false, close) {
         Column(Modifier.fillMaxSize().padding(horizontal=16.dp)) {
             Text("周课表", style=MaterialTheme.typography.titleLarge)
+            status()
             Text("$monday — " + monday.plusDays(6))
             Row {
                 TextButton(onClick={ move(shift-1) }) { Text("上一周") }

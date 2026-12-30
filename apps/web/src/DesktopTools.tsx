@@ -8,7 +8,7 @@ import {type Note,type Activity,type Course,activityMarkdown,apiSource,toolNames
 import type {StudySource} from './StudyWorkspace';
 import {StudySheet} from './StudySheet';
 
-export function DesktopTools({notes,localModel,request,assets,courses,courseId,activities,initialId,initialSource,onCourse,onSaved,onOpen,onAsk}: {notes:Note[];localModel?:string;request:Api;assets:CourseAsset[];courses:Course[];courseId:string;activities:Activity[];initialId?:string;initialSource?:StudySource|null;onCourse:(id:string)=>void;onSaved:()=>void;onOpen:(s:StudySource)=>void;onAsk?:(s:StudySource,text:string,study?:Record<string,unknown>)=>void}){
+export function DesktopTools({notes,localModel,request,assets,courses,courseId,activities,initialId,initialSource,onCourse,onSaved,onOpen,onAsk,onReview,onPlan}: {onReview?:import("react").ComponentProps<typeof TimedExam>["onAsk"];onPlan?:import("react").ComponentProps<typeof TimedExam>["onPlan"];notes:Note[];localModel?:string;request:Api;assets:CourseAsset[];courses:Course[];courseId:string;activities:Activity[];initialId?:string;initialSource?:StudySource|null;onCourse:(id:string)=>void;onSaved:()=>void;onOpen:(s:StudySource)=>void;onAsk?:(s:StudySource,text:string,study?:Record<string,unknown>)=>void}){
  const [asset,setAsset]=useState(''),[page,setPage]=useState(1);
  const [kind,setKind]=useState(()=>{
    const selected=new URLSearchParams(location.search).get('kind');
@@ -137,7 +137,7 @@ export function DesktopTools({notes,localModel,request,assets,courses,courseId,a
        <button disabled={busy} aria-pressed={kind==='exam'} onClick={()=>selectKind('exam')}>限时自测<small>限时作答，交卷后看批改</small></button>
      </nav>
      <div className="desktop-tool-result" ref={resultPanel}>
-       {kind==='exam'?<TimedExam request={request} onOpen={onOpen} onAsk={onAsk}
+       {kind==='exam'?<TimedExam request={request} onOpen={onOpen} onAsk={onReview} onPlan={onPlan}
          source={selectedAsset?{asset_id:asset,page,course_id:courseId||undefined}:courseId?{course_id:courseId}:undefined}/>:
        !active?<><h2>{toolNames[kind]}</h2>
          <p className="desktop-muted">{csv?'按原始行号检查数值、缺测和采样时间，不改动原文件。':

@@ -103,8 +103,12 @@
 .assistant .chat-markdown :is(.chat-table,.katex-display,pre){overflow:auto;overscroll-behavior-x:contain;max-width:100%}
 .assistant .chat-markdown .katex-display>.katex{width:max-content;min-width:100%;white-space:nowrap}
 .assistant .chat-markdown :is(li,p)>.katex{font-size:1.06em}
-.assistant .chat-markdown .chat-table table{width:max-content;min-width:100%}
-.assistant .chat-markdown .chat-table :is(th,td){max-width:24em;min-width:5em}
+.assistant .chat-markdown .chat-table{container-type:inline-size}
+.assistant .chat-markdown .chat-table table{width:100%;table-layout:auto}
+.assistant .chat-markdown .chat-table :is(th,td){max-width:24em;min-width:5em;overflow-wrap:anywhere;white-space:normal}
+@container (max-width:396px){
+ .assistant .chat-markdown .chat-table :is(th,td){font-size:14px;padding:6px;min-width:4em}
+}
 .assistant .chat-code{display:flex;flex-direction:column;border-radius:10px;background:color-mix(in srgb,currentColor 5%,transparent);margin:10px 0}
 .assistant .chat-code button{align-self:flex-end;color:inherit;background:transparent;padding:6px 12px;border:none}
 .assistant .chat-code pre,.assistant .chat-code pre code{white-space:pre;word-break:normal;overflow-wrap:normal;margin:0}

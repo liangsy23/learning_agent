@@ -50,6 +50,8 @@ internal data class CaptureState(
     val automaticLesson: String? = null,
     val paused: Boolean = false,
     val elapsedMs: Long = 0L,
+    // The same completion is visible across destinations, with one lifetime.
+    val noticeUntil: Long = if (notice.isNullOrBlank()) 0L else SystemClock.elapsedRealtime() + 5000L,
 )
 
 // Only the non-exported activity behind the explicit “开始录音” action can request the microphone.
@@ -320,6 +322,9 @@ class Recorder : Service() {
     }
 
     private fun record(f: File) {
+        // A one-time grant can be revoked between the activity and this service.
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            throw SecurityException("麦克风权限已失效，请重新授权")
         val size =
             maxOf(
                 4096,

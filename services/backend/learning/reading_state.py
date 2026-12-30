@@ -9,7 +9,9 @@ from datetime import datetime
 import time
 from fastapi import HTTPException, Request
 from .advice_api import NewGoal, create_goal
-from .db import User
+from .db import User, Asset
+from sqlalchemy import select, func
+import re
 
 router = APIRouter(prefix="/api/workspace")
 tools = APIRouter(prefix="/internal/runtime")
@@ -25,9 +27,64 @@ class ReadingState(BaseModel):
     title: str = Field(default="", max_length=240)
     position: int = Field(default=0, ge=0, le=10000000)
 
+def _history(data):
+    # Migrate the previous single location and per-kind markers lazily. History
+    # stores locators only. Never duplicate notes or reader selections here.
+    current = data.get("reading_state")
+    candidates = [*data.get("reading_history", []), current]
+    candidates.extend({"source": s} for s in (data.get("reading_recent") or {}).values())
+    seen = set()
+    for row in candidates:
+        source = (row or {}).get("source") or {}
+        key = source.get("note_id") or source.get("asset_id") or source.get("recording_id")
+        if key and key not in seen:
+            seen.add(key)
+            yield row
+        if len(seen) >= 10:
+            break
+
+
+def cover_label(name: str, first: str) -> str | None:
+    """Only substitute a heading for opaque filenames, never rename the file."""
+    stem = re.sub(r"\.(pdf|pptx?)$", "", name, flags=re.I)
+    if stem == name:
+        return None
+    clean = re.sub(r"^\d{7,}[_-](?=[\u4e00-\u9fff])", "", stem)
+    if clean != stem:
+        return re.sub(r"_p\d+$", "", clean, flags=re.I)
+    if not re.fullmatch(r"[\d \t()（）上下中._-]+", stem):
+        return None
+    found = re.match(r"^([\w\u4e00-\u9fff·/]{4,21})(?:\s|$)", first.strip())
+    if found and len(re.findall(r"[\u4e00-\u9fff]", found[1])) >= 3 and not re.search(
+            r"学院|大学|课程组|主讲|教师|版权所有|目录|出版社|^[这本该在请]|学校", found[1]):
+        return found[1]
+    return None
+
+
+def with_headings(db, owner, rows):
+    from .library_schema import pages, documents
+    from .library_index import ready
+    def aid(row):
+        source = row.get("source") or {}
+        if not (source.get("note_id") or source.get("recording_id")):
+            return source.get("asset_id")
+    ids = {aid(row) for row in rows} - {None}
+    if not ids:
+        return rows
+    candidates = db.execute(select(Asset.id, Asset.name, func.left(pages.c.body, 72))
+        .join(pages, pages.c.asset_id == Asset.id).join(documents, documents.c.asset_id == Asset.id)
+        .where(Asset.owner == owner, Asset.id.in_(ids), ~Asset.internal_snapshot, pages.c.page == 1, ready()))
+    titles = {key: cover_label(name, body) for key, name, body in candidates}
+    return [dict(row, heading=titles[aid(row)]) if titles.get(aid(row)) else row for row in rows]
+
+
 @router.get("/reading-state")
-def get_state(user: Principal, db: Db):
-    return _stored_settings_map(db, user.id).get("reading_state")
+def get_state(user: Principal, db: Db, history: bool = False):
+    data = _stored_settings_map(db, user.id)
+    current = data.get("reading_state")
+    if not history or not current:
+        return current
+    return {**current, "history": with_headings(db, user.id, list(_history(data)))}
 
 @router.put("/reading-state")
 def put_state(body: ReadingState, user: Principal, db: Db):
@@ -49,6 +106,9 @@ def put_state(body: ReadingState, user: Principal, db: Db):
     if location(data.get("reading_state") or {}) != location(item):
         data["reading_changed_at"] = int(time.time())
     kind = "note" if source.note_id else "recording" if source.recording_id else "material"
+    data["reading_history"] = list(_history({
+        **data, "reading_history": [dict(item, at_ms=int(time.time()*1000)), *data.get("reading_history", [])]
+    }))
     data["reading_recent"] = {**data.get("reading_recent",{}), kind:item["source"]}
     data["reading_state"]=item
     _write_settings_map(db,user.id,data)

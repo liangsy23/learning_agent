@@ -19,7 +19,7 @@ from .agent_schema import conversations, events, messages, workspace_snapshots a
 from .db import Asset
 
 _pdf_slots = threading.BoundedSemaphore(2)
-TURN_FIELDS = ("workspace_ref", "quoted_message_id", "help_level", "reasoning_effort", "method", "method_state", "line_state")
+TURN_FIELDS = ("workspace_ref", "quoted_message_id", "help_level", "reasoning_effort", "method", "method_state", "line_state", "exam_ref")
 
 
 class Input(BaseModel):

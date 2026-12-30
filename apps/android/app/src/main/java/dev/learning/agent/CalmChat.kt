@@ -100,7 +100,13 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
         if(focusKey.isBlank() || !client.chatLoaded)0 else {
             val rows=client.messages
             val index=rows.indexOfLast{row ->
-                val src=row.data.optJSONObject("context")?.optJSONObject("source")
+                val context=row.data.optJSONObject("context")
+                val src=context?.optJSONObject("source")
+                if(readingId.startsWith("exam:")){
+                    val exam=context?.optJSONObject("exam_ref")
+                    return@indexOfLast row.role=="user" && exam!=null &&
+                        "exam:"+(exam.optionalText("question")?:exam.optionalText("paper"))==readingId
+                }
                 row.role=="user" && src!=null && if(clip==null)src.optString("asset_id")==readingId
                 else src.optString("recording_id")==clip.optString("recording_id") && src.optInt("segment",-1)==clip.optInt("segment")
             }
@@ -603,8 +609,8 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
                 if(filtered && visibleMessages.isEmpty() && !showLoading && previewRun==null)item(key="paper-empty"){
                     Column(Modifier.fillParentMaxHeight(.95f).padding(vertical=18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                         val selectedBox=client.chatContext?.optJSONObject("workspace")?.has("selection")==true
-                        val suggestion=when {clip!=null->"老师在这里强调了什么？";selectedBox->"这里是怎么推出来的？";else->"这一页在讲什么？"}
-                        Text(when{clip!=null->"关于这段课堂原声";selectedBox->"想问框里的哪一步？";else->"一起看看？"},
+                        val suggestion=when {readingId.startsWith("exam:")->"帮我看看思路哪里出了问题。";clip!=null->"老师在这里强调了什么？";selectedBox->"这里是怎么推出来的？";else->"这一页在讲什么？"}
+                        Text(when{readingId.startsWith("exam:")->"想从哪一步开始复盘？";clip!=null->"关于这段课堂原声";selectedBox->"想问框里的哪一步？";else->"一起看看？"},
                             fontSize=18.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold)
                         if(client.chatDraft.isBlank())OutlinedButton(onClick={client.extendDraft(suggestion)}){Text(suggestion)}
                         if(firstForPaper>0)TextButton(onClick={allSubjects=true}){Text("此前对话",color=CalmMuted)}
@@ -729,7 +735,7 @@ internal fun ChatContextAndFiles(client: Client, openFile: (org.json.JSONObject)
                 val seconds=ctx.optLong("start_ms")/1000
                 " · "+(seconds/60)+":"+(seconds%60).toString().padStart(2,'0')+" · 第 "+(ctx.optInt("segment")+1)+" 段"
             }else ""
-            Text(ctx.optString("note_title", ctx.optString("asset_name", ctx.optString("course", "当前资料"))) + stamp +
+            Text((ctx.optionalText("exam_label")?:ctx.optString("note_title", ctx.optString("asset_name", ctx.optString("course", "当前资料")))) + stamp +
                 if (ctx.has("asset_id") && ctx.has("page")) " · 第 " + ctx.optInt("page") + " 页" +
                     (if (ctx.optJSONObject("workspace")?.has("selection") == true) "选区" else "") else "",
                 Modifier.weight(1f), fontSize = 12.sp, color = CalmMuted, maxLines = 2)
@@ -800,6 +806,7 @@ private fun ChatComposer(client: Client, add: () -> Unit, dictate:()->Unit, send
                     if (client.chatDraft.isEmpty()) Text(when {
                         client.chatWaiting -> "回复阿蓝…"
                         client.mode == LearningMode.Exam -> "想怎么考？说说范围或要求…"
+                        client.chatContext?.has("exam_ref")==true -> "想问哪一步？"
                         client.chatContext?.optJSONObject("workspace")?.optJSONObject("selection")?.optString("kind")=="region" -> "问问框选的内容…"
                         client.mode == LearningMode.Research -> "写下研究问题和范围…"
                         client.mode == LearningMode.Visual -> "描述想交互探索的现象…"

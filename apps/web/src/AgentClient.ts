@@ -24,7 +24,7 @@ export type AgentMessage = {id:string; ordinal?:number; role:string; text:string
   exam?:import("./ConversationTools").ExamCard;
   research_progress?:ResearchProgress;research_from?:string;research_state?:string;research_origin?:StudySource;research_outline_items?:ResearchOutline['sub_topics'];
   products?:Product[]; kind?:string;schedule_id?:string;title?:string;state?:string;action_text?:string;
-  context?:{line_state?:import("./LineExplorer").LineTrial;explicit?:boolean;method?:LearningMethod;method_state?:MethodState;workspace_unavailable?:boolean;workspace_ref?:string;workspace?:WorkspaceRef;quoted_message_id?:string;knowledge_ids?:string[];knowledge_titles?:string[];source?:StudySource;note_id?:string;
+  context?:{line_state?:import("./LineExplorer").LineTrial;explicit?:boolean;method?:LearningMethod;method_state?:MethodState;workspace_unavailable?:boolean;workspace_ref?:string;workspace?:WorkspaceRef;quoted_message_id?:string;exam_ref?:{paper:string;question?:string};knowledge_ids?:string[];knowledge_titles?:string[];source?:StudySource;note_id?:string;
     help_level?:'light'|'medium'|'deep';reasoning_effort?:'auto'|'high';research_scope?:'course'|'web'};
   can_restore?:boolean;preferences?:{help_level:string;reasoning_effort:string;profile:boolean;method?:LearningMethod};
   next_action?:{label:string;activity_id?:string;source?:StudySource;workspace_ref?:string};
@@ -56,7 +56,7 @@ export type ReminderView = {goal_id:string; title?:string; remind_at?:number; no
 export type AgentRun = {may_open?:boolean;workspace_action?:WorkspaceAction;research_progress?:ResearchProgress;id:string; conversation_id:string; engine:string; capability:string; state:string; answer:string; background_research?:boolean;waiting?:{text:string; questions:Question[]}|null; error:string};
 export type Conversation = {supports_high?:boolean;id:string; before?:number|null; title:string; updated:number; messages:AgentMessage[]; active_run:AgentRun|null;research_run?:AgentRun|null};
 export type LearningMethod='visual'|'research'|'exam'|'socratic'|'feynman';
-export type TurnOptions = {line_state?:import("./LineExplorer").LineTrial;view_id?:string;focus_epoch?:number;help_level?:'light'|'medium'|'deep';reasoning_effort?:'auto'|'high';method?:LearningMethod;method_state?:MethodState;workspace_ref?:string;quoted_message_id?:string;attachment_ids?:string[];engine?:string; capability?:string; config?:Record<string,unknown>; source?:Record<string,unknown>; note_id?:string;knowledge_ids?:string[];research_from?:string; mastery_answer?:{question_id:string; text:string; answers?:Record<string,string>}; mastery_skip?:{question_id:string}};
+export type TurnOptions = {line_state?:import("./LineExplorer").LineTrial;view_id?:string;focus_epoch?:number;help_level?:'light'|'medium'|'deep';reasoning_effort?:'auto'|'high';method?:LearningMethod;method_state?:MethodState;workspace_ref?:string;quoted_message_id?:string;exam_ref?:{paper:string;question?:string};attachment_ids?:string[];engine?:string; capability?:string; config?:Record<string,unknown>; source?:Record<string,unknown>; note_id?:string;knowledge_ids?:string[];research_from?:string; mastery_answer?:{question_id:string; text:string; answers?:Record<string,string>}; mastery_skip?:{question_id:string}};
 export const terminal = (state:string) => ['completed','failed','cancelled','interrupted'].includes(state);
 
 export class AgentError extends Error { constructor(message:string, readonly status=0) {super(message);} }

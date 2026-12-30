@@ -66,7 +66,8 @@ def requested_exam_result(db, run):
             and re.search(r"失分|扣分|丢分|哪里没做对|错在哪|批改|哪.{0,4}错|成绩|几分|复盘|一分(?:也|都)?没|[零0]\s*分|没拿到分", text)):
         return None
     now = run["created"] // 1000
-    recent = select(exams).where(exams.c.owner == run["owner"], exams.c.started_at <= now)
+    recent = select(exams).where(exams.c.owner == run["owner"], exams.c.started_at <= now,
+        exams.c.state != "replaced", exams.c.delivery["mode"].as_string().is_distinct_from("practice"))
     from .agent_schema import course_scope
     if scope := course_scope(run.get("payload") or {}):
         recent = recent.where(exams.c.source["course_id"].as_string() == str(scope))

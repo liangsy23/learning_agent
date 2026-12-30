@@ -7,6 +7,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,9 +34,10 @@ import org.json.JSONObject
 @Composable
 internal fun rememberRecordingItems(client: Client): List<LocalRecording> {
     val revision by Classes.recordingsChanged.collectAsState()
-    val list by produceState(emptyList<LocalRecording>(), client, revision) {
+    var list by remember(client) { mutableStateOf(emptyList<LocalRecording>()) }
+    LaunchedEffect(client, revision) {
         try {
-            value = client.recordingItems().sortedByDescending { it.createdAt }
+            list = client.recordingItems().sortedByDescending { it.createdAt }
         } catch (e: CancellationException) {
             throw e
         } catch (_: java.io.IOException) {
@@ -41,6 +45,70 @@ internal fun rememberRecordingItems(client: Client): List<LocalRecording> {
         }
     }
     return list
+}
+
+/** A single control strip follows an active class across the course, document and chat. */
+@Composable
+internal fun ClassCaptureBar(capture: CaptureState, error: String, showError: (String) -> Unit, details: () -> Unit) {
+    val context = LocalContext.current
+    var feedback by remember(capture.recordingId) { mutableStateOf("") }
+    var ending by remember(capture.recordingId) { mutableStateOf(false) }
+    LaunchedEffect(feedback) {
+        if (feedback.isNotBlank()) {
+            delay(1900)
+            feedback = ""
+        }
+    }
+    LaunchedEffect(ending, capture.phase) {
+        if (ending && capture.phase == CapturePhase.RECORDING) {
+            delay(3500)
+            ending = false
+        }
+    }
+    val expiry = capture.noticeUntil
+    var showResult by remember(expiry) { mutableStateOf(expiry > SystemClock.elapsedRealtime()) }
+    LaunchedEffect(expiry) {
+        if (showResult) {
+            delay((expiry - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+            showResult = false
+        }
+    }
+    if (capture.phase == CapturePhase.IDLE && error.isBlank() && !showResult) return
+    val recording = capture.phase == CapturePhase.RECORDING
+    val label = when (capture.phase) {
+        CapturePhase.STARTING -> "正在启动录音"
+        CapturePhase.STOPPING -> "正在保存录音"
+        CapturePhase.RECORDING -> if (capture.paused) "录音已暂停" else "正在录音"
+        CapturePhase.IDLE -> error.ifBlank { capture.notice.orEmpty() }
+    }
+    Surface(Modifier.fillMaxWidth(),color=if(recording) Color(0xfffdf3f1) else Color(0xfff3f6fa)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal=12.dp), verticalAlignment=Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).clickable(onClickLabel="查看录音详情",onClick=details).padding(horizontal=4.dp,vertical=6.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    if(recording && !capture.paused) RecordingPulse()
+                    val duration=if(recording)String.format(Locale.ROOT,"  %02d:%02d",capture.elapsedMs/60000,capture.elapsedMs/1000%60) else ""
+                    Text(label+duration,fontSize=14.sp,color=if(recording)Color(0xffa43735) else CalmMuted,maxLines=2)
+                }
+                if(recording) Text(error.ifBlank { feedback.ifBlank { capture.course ?: "临时课堂" } },
+                    fontSize=12.sp,color=CalmMuted,maxLines=1,overflow=TextOverflow.Ellipsis)
+            }
+            if(recording) {
+                TextButton(enabled=!ending&&!capture.paused,onClick={
+                    showError("")
+                    feedback=if(Recorder.markDoubt(context,capture.recordingId))"已标记此处疑问" else "没能标记，请重试"
+                }) { Text("标疑问") }
+                TextButton(enabled=!ending,onClick={
+                    showError("")
+                    ending=true
+                    try { context.startService(Recorder.stopIntent(context)) }
+                    catch (_:RuntimeException) { ending=false;showError("无法停止录音，请重试") }
+                }) { Text(if(ending)"保存中" else "结束录音",color=Color(0xffa43735)) }
+            } else if(capture.phase==CapturePhase.IDLE) {
+                TextButton(onClick=details){Text("查看")}
+                if(error.isNotBlank())TextButton(onClick={showError("")}){Text("关闭")}
+            }
+        }
+    }
 }
 
 @Composable
@@ -126,9 +194,10 @@ private fun RecordingPulse() {
 
 @Composable
 private fun ElapsedTime(startedAt: Long?) {
-    val seconds by produceState(0L, startedAt) {
+    var seconds by remember(startedAt) { mutableLongStateOf(0L) }
+    LaunchedEffect(startedAt) {
         if (startedAt != null) while (true) {
-            value = ((SystemClock.elapsedRealtime() - startedAt) / 1000).coerceAtLeast(0)
+            seconds = ((SystemClock.elapsedRealtime() - startedAt) / 1000).coerceAtLeast(0)
             delay(200)
         }
     }

@@ -82,8 +82,11 @@ def test_exam_stable_handwriting_assistance_and_partial_review(accounts,monkeypa
                  "criteria":[{"description":"A、C","points":2}]},
                 {"prompt":"解释原因","hint":"检查极性","explanation":"电压方向","subjective":True,
                  "criteria":[{"description":"判断极性","points":2}]}])
+        if schema == exams.ChoiceReview:
+            assert [q["number"] for q in evidence["questions"]] == [1]
+            return schema(items=[dict(number=1, options=["一", "二", "三"], letters=["A", "C"], explanation="组合 A、C")])
         assert "strokes" not in str(evidence)
-        return schema(items=[{"earned":[True],"feedback":"正确"},{"earned":[False],"feedback":"需要核对"}],next_step="检查")
+        return schema(items=[{"earned":[False],"feedback":"错误"},{"earned":[False],"feedback":"需要核对"}],next_step="检查")
     monkeypatch.setattr(exams,"model",fake)
     with sessions() as db:
         users=[SimpleNamespace(id=db.scalar(select(User.id).where(User.name==n))) for n in accounts[0]]
@@ -108,6 +111,7 @@ def test_exam_stable_handwriting_assistance_and_partial_review(accounts,monkeypa
         assert second["question_id"]==str(qid) and second["pending"] and second["assisted"] and not first["assisted"]
         assert paper["question_data"][1]["strokes"]==[[[0,.1],[.7,.6]]]
         assert second["explanation"]=="电压方向"
+        assert first["correct_answer"]=="A、C" and first["points"]==2
         with pytest.raises(HTTPException) as sealed:
             exams.help_question(key,qid,exams.Help(kind="solution"),user,db)
         assert sealed.value.status_code==409

@@ -42,7 +42,7 @@ class _Calls:
 def session(url, owner, session_id):
     """Bind only the current job's internal request, including its independent review."""
     calls = _current.get()
-    if calls is None or not session_id.startswith(("study-", "alan-internal-study-check-")):
+    if calls is None or not session_id.startswith(("study-", "alan-internal-study-check-", "alan-internal-exam-")):
         yield None
         return
     calls.active = dict(origin=url, user_id=owner, session_id=session_id, agent_id="default")

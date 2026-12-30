@@ -295,7 +295,9 @@
 }
 .alan-desk .desktop-assistant :is(.talk-choices,.talk-exam-card>div,.talk-trial)>button:hover{background:var(--press)}
 .alan-desk .desktop-assistant .talk-exam-card{padding:18px 20px;background:#f3f7ff;border-radius:16px;margin:10px auto;line-height:1.65}
-.alan-desk .desktop-assistant .talk-exam-card small{font-size:14px;display:block;font-weight:600}
+.alan-desk .desktop-assistant .talk-exam-card strong{display:block;font-size:17px;font-weight:650}
+.alan-desk .desktop-assistant .talk-exam-card small{font-size:14px;display:block;color:#536c8d;overflow-wrap:anywhere}
+.alan-desk .desktop-assistant .talk-exam-card summary{color:#52698b;cursor:pointer;font-size:13px;line-height:2}
 .alan-desk .desktop-assistant .talk-exam-card p{margin:.5em 0}
 .alan-desk .desktop-assistant .talk-exam-card>div button:first-child{background:var(--accent);border-color:var(--accent);color:white}
 .alan-desk .desktop-assistant .talk-trial{gap:2px;margin:3px 0 6px}

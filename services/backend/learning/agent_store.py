@@ -232,6 +232,7 @@ def conversation_view(db, owner, key, limit=None, before=None, at=None):
                 "expired": "作答时间已到。可以打开试卷，按限时内保存的答案批改。",
                 "submitted": "已交卷，等待批改。",
                 "graded": "试卷已批改，可以逐题回看。",
+                "replaced": "这份试卷已按后来的要求更新。",
                 "unavailable": "",
             }.get(live["state"], value["text"])
         if value["data"].get("products"):
@@ -432,7 +433,7 @@ def persist(key, lease_token, kind=None, data=None, native_seq=None, *, attachme
         db.execute(update(runs).where(runs.c.id == key, runs.c.lease == lease_token).values(**changes))
 
 
-def finish(key, lease, state, answer="", error="", *, local_action=False, retry_skill=False, guided=None, exam=None, located=None, comparison=None, semester=None, clip=None, lesson_change=None):
+def finish(key, lease, state, answer="", error="", *, local_action=False, retry_skill=False, guided=None, exam=None, exam_paper=None, located=None, comparison=None, semester=None, clip=None, lesson_change=None):
     with sessions.begin() as db:
         row = db.execute(select(runs).where(runs.c.id == key, runs.c.lease == lease).with_for_update()).mappings().first()
         if not row:
@@ -460,7 +461,11 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
             if row.cancel_requested:
                 state, answer = "cancelled", ""
             else:
-                data["exam"] = exam
+                from .exam_dialogue import publish as publish_exam
+                if exam_paper and not publish_exam(db, row.owner, exam, exam_paper):
+                    answer = "原试卷刚刚开始或已有新版本，已保留现有试卷，没有另开考试。"
+                else:
+                    data["exam"] = exam
         if state=="completed" and not row.payload.get("navigation") and not row.payload.get("assessment_rule"):
             if row.payload.get("preferences"):
                 data["preferences"] = row.payload["preferences"]

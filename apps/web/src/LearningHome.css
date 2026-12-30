@@ -143,11 +143,11 @@
 }
 @container(max-width:590px){
  .lh .resume-study{padding:18px 17px;min-height:170px;border-radius:16px}
- .lh .resume-study>div{width:67%}
+ .lh .resume-study>div{width:62%}
  .lh .resume-study h2{font-size:20px;margin:10px 0 4px}
  .lh .resume-study p{font-size:12px;margin:4px 0 15px}
  .desktop-app .lh .resume-study button{min-height:38px;padding:7px 12px}
- .lh .resume-study>img{width:51%;right:-15%;object-position:left center}
+ .lh .resume-study>img{width:45%;right:0;top:auto;bottom:8px;height:auto;object-position:right bottom}
  .lh .study-today{grid-template-columns:minmax(0,1fr);margin:16px 0;gap:20px}
  .lh .study-today:has(.is-live)>section:last-child{grid-row:1}
  .alan-desk .lh .study-recent>button:first-child{min-height:65px;padding-block:10px;gap:11px}

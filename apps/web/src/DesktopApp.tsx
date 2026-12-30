@@ -254,7 +254,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
   useEffect(()=>{const sync=()=>setOnline(navigator.onLine);window.addEventListener('online',sync);window.addEventListener('offline',sync);
     return()=>{window.removeEventListener('online',sync);window.removeEventListener('offline',sync)}},[]);
   const recentObjectsKey='alan.recentObjects.'+user.id;
-  type Visit=StudySource & {book_id?:string;page_id?:string};
+  type Visit=StudySource & {book_id?:string;page_id?:string;at_ms?:number};
   const [recentObjects,setRecentObjects]=useState<Visit[]>(()=>{
     try{const stored=JSON.parse(localStorage.getItem(recentObjectsKey)||'[]');return Array.isArray(stored)?stored.slice(0,10):[]}catch{return []}
   });
@@ -265,7 +265,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
     if(!visiting||!objectKey(visiting)||visiting.note_id==='new')return;
     const {note_id,asset_id,recording_id,course_id,page,segment,start_ms,book_id,page_id,name}:Visit=visiting;
     setRecentObjects(prev=>{
-      const list=[{note_id,asset_id,recording_id,course_id,page,segment,start_ms,book_id,page_id,name:book_id?name:undefined},...prev.filter(o=>objectKey(o)!==objectKey(visiting))].slice(0,10);
+      const list=[{at_ms:Date.now(),note_id,asset_id,recording_id,course_id,page,segment,start_ms,book_id,page_id,name:book_id?name:undefined},...prev.filter(o=>objectKey(o)!==objectKey(visiting))].slice(0,10);
       try{localStorage.setItem(recentObjectsKey,JSON.stringify(list))}catch{}
       return list;
     })
@@ -293,9 +293,11 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
     const lesson=data.lessons.find(l=>l.id===recording?.lesson_id);
     return recording?(lesson?.course||'课堂')+' · 原声':undefined;
   }
-  const historyItems=[...recentObjects,data.recent?.source as Visit|undefined].filter((o):o is Visit=>!!o&&!!objectKey(o))
+  const remoteObjects:Visit[]=(data.recent?.history||[]).map((row:{source:Visit;at_ms?:number})=>({...row.source,at_ms:row.at_ms}));
+  const historyItems=[...recentObjects,...remoteObjects,data.recent?.source as Visit|undefined].filter((o):o is Visit=>!!o&&!!objectKey(o))
+    .sort((a,b)=>(b.at_ms||0)-(a.at_ms||0))
     .filter((o,i,a)=>a.findIndex(j=>objectKey(j)===objectKey(o))===i)
-    .map(item=>({item,name:visitName(item)})).filter(h=>!!h.name).slice(0,10);
+    .map(item=>({item,name:visitName(item),heading:(data.recent?.history||[]).find((row:{source:Visit})=>objectKey(row.source)===objectKey(item))?.heading})).filter(h=>!!h.name).slice(0,10);
   const pinnedKey='alan.pinned.'+user.id;
   const [pins,setPins]=useState<Visit[]>(()=>{
     try{const list=JSON.parse(localStorage.getItem(pinnedKey)||'[]');return Array.isArray(list)?list.filter(x=>!!objectKey(x)):[]}catch{return []}
@@ -310,7 +312,8 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
   function resumeVisit(item:Visit){
     if(item.book_id){setBookJump({id:item.book_id,pageId:item.page_id});navigate('workbook')}
     else {
-      open(item);
+      const {at_ms,...location}=item;
+      open(location);
       if(item.recording_id&&!item.asset_id&&!item.note_id&&item.start_ms!=null)setReplay({ms:item.start_ms,play:false});
     }
   }
@@ -361,7 +364,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
   const refresh=useCallback(async()=>{
     const seq=++refreshSeq.current;
     const keys=['terms','courses','lessons','assets','notes','recordings','activities','recent'] as const;
-    const urls=['classroom/terms','classroom/courses','classroom/lessons','files','workspace/notes','classroom/recordings','workspace/activities','workspace/reading-state'];
+    const urls=['classroom/terms','classroom/courses','classroom/lessons','files','workspace/notes','classroom/recordings','workspace/activities','workspace/reading-state?history=true'];
     const results=await Promise.allSettled(urls.map(p=>request(p)));
     if(!alive.current||seq!==refreshSeq.current)return;
     setData(previous=>{const next={...previous};results.forEach((r,i)=>{if(r.status==='fulfilled')(next as any)[keys[i]]=r.value});return next});
@@ -524,6 +527,10 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
   function planExam(material?:StudySource,text=''){
     navigate('chat');
     setPrompt({seq:++sequence.current,exam:true,text,context:material?contextOf(material):undefined});
+  }
+  function reviewExam(review:NonNullable<ActiveContext["review"]>){
+    setContext(null);showAssistant();
+    setPrompt({seq:++sequence.current,text:'',context:{review}})
   }
   async function openExam(id:string,start=false){
     if(start)await request('workspace/exams/'+id+'/start',jsonBody({}));
@@ -1352,7 +1359,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
           {railCollapsed&&<span className="alan-rail-search">{searchButton}</span>}
 
           {(manage||['record','library','course','tools','exam'].includes(view)||(navigation.back?.search))&&
-            <button className="workspace-back" aria-label={returnLabel} title={returnLabel} onClick={goBack}><CalmIcon name="back"/><span>{returnLabel}</span></button>}<strong title={title}>{title}</strong>
+            <button className="workspace-back" aria-label={returnLabel} title={returnLabel} onClick={goBack}><CalmIcon name="back"/><span>{returnLabel===("返回"+title)?"返回":returnLabel}</span></button>}<strong title={title}>{title}</strong>
         </div>
         <div className="desktop-actions">
           {view==='chat'&&<div className="dialogue-tools" ref={setHistoryHost}/>}
@@ -1369,14 +1376,14 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
             </div>
           </>}
           {view==='tools'&&resumeReview&&<button onClick={()=>setReview(resumeReview)}>回到补读</button>}
-          {!['chat','workbook','tasks','record','schedule'].includes(view)&&<button className="alan-icon" aria-label="课堂录音" onClick={showRecordings}><CalmIcon name="mic"/></button>}
+          {!['chat','workbook','tasks','record','schedule','exam'].includes(view)&&<button className="alan-icon" aria-label="课堂录音" onClick={showRecordings}><CalmIcon name="mic"/></button>}
           <div className="alan-mobile">{searchButton}</div>
 
           {view==='tasks'&&<button type="button" className="follow-history" aria-label={followHistory?'返回跟进':'历史记录'} aria-pressed={followHistory} onClick={()=>{setAddingTask(false);setFollowHistory(v=>!v)}}><CalmIcon name={followHistory?'back':'history'}/><span>{followHistory?'返回跟进':'历史'}</span></button>}
           {view==='tasks'&&<button className="alan-icon" aria-label="提醒设置" title="提醒设置" onClick={()=>{navigation.pushLayer();setSettings(true)}}><CalmIcon name="settings"/></button>}
           {view==='workbook'&&!writing&&<><button className="book-exam" onClick={()=>planExam()}><CalmIcon name="check"/>模拟考试</button>
             <button className="book-new" onClick={()=>setBookJump({create:true})}><CalmIcon name="plus"/>新建作业</button></>}
-          {!['chat','schedule','tasks','workbook'].includes(view)&&<button className="surface-assist" aria-pressed={assistant} onClick={()=>{setContext(surfaceContext());assistant?closeAssistant():showAssistant()}}>{assistant?'收起助手':'问助手'}</button>}
+          {!['chat','schedule','tasks','workbook','exam'].includes(view)&&<button className="surface-assist" aria-pressed={assistant} onClick={()=>{setContext(surfaceContext());assistant?closeAssistant():showAssistant()}}>{assistant?'收起助手':'问助手'}</button>}
           {view==='tasks'&&<button className="follow-add" aria-label={addingTask?'收起添加':'添加提醒'} aria-expanded={addingTask} onClick={()=>{setFollowHistory(false);setAddingTask(v=>!v)}}><CalmIcon name={addingTask?'close':'plus'}/><span>{addingTask?'收起':'提醒'}</span></button>}
           <button className={'desktop-mobile-account'+(railCollapsed?' is-visible':'')} aria-label="账号设置" onClick={showAccount}><span>{user.name.slice(0,1).toUpperCase()}</span></button>
         </div>
@@ -1396,7 +1403,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
       <div data-panel={view} className={'desktop-body'+(view==='chat'?' desktop-body-chat':'')+(assistant&&view!=='chat'?' desktop-with-assistant':'')}>
         <div ref={surface} className={'desktop-surface'+(view==='work'?' desktop-surface-reader':'')} hidden={view==='chat'}>
           {examSetup&&<div className="desktop-page workspace-exam" hidden={view!=='exam'}>
-            <TimedExam key={examId||"list"} initialId={examId} onPlan={planExam} request={request} source={examSetup.source} initialTopic={examSetup.topic} onOpen={s=>openStudy({...s,preview:true,name:s.name||data.assets.find(a=>a.id===s.asset_id)?.name})} onAsk={ask}/>
+            <TimedExam key={examId||"list"} initialId={examId} onPlan={planExam} request={request} source={examSetup.source} initialTopic={examSetup.topic} onOpen={s=>openStudy({...s,preview:true,name:s.name||data.assets.find(a=>a.id===s.asset_id)?.name})} onAsk={reviewExam}/>
           </div>}
           {(showWorkbook||view==='workbook')&&<Workbook openBinding={()=>{if(view==='workbook'&&writing&&!binding){navigation.push(location.href);setBinding(true)}}} jump={bookJump} courses={data.courses} user={user.id} request={request} visible={view==='workbook'} onWriting={workbookView}
             binding={binding} close={goBack} open={(s,archive)=>{fromArchive.current=!!archive;open(s);if(s.selection)setTarget({key:crypto.randomUUID(),page:s.page||1,selection:s.selection})}} assets={data.assets} recordings={data.recordings} lessons={data.lessons}/>}
@@ -1405,7 +1412,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
            view==='course'?coursePage():
            view==='library'?library():
            view==='record'?recording():
-           view==='tools'?<DesktopTools notes={data.notes} localModel={user.local_model} request={request} assets={data.assets.filter(a=>!isAttachmentAsset(a))} courses={data.courses} courseId={courseId} onCourse={setCourseId} activities={data.activities} initialId={activityId} initialSource={source} onSaved={()=>void refresh()} onOpen={open} onAsk={ask}/>:
+           view==='tools'?<DesktopTools onReview={reviewExam} onPlan={planExam} notes={data.notes} localModel={user.local_model} request={request} assets={data.assets.filter(a=>!isAttachmentAsset(a))} courses={data.courses} courseId={courseId} onCourse={setCourseId} activities={data.activities} initialId={activityId} initialSource={source} onSaved={()=>void refresh()} onOpen={open} onAsk={ask}/>:
            view==='tasks'?<CalmFollowups lessonActions={lessonActions} historyMode={followHistory} askAt={s=>ask(s)} originFor={s=>{
              const rec=data.recordings.find(r=>r.id===s.recording_id);
              const lesson=rec&&data.lessons.find(l=>l.id===rec.lesson_id);

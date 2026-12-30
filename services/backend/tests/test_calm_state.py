@@ -10,8 +10,15 @@ def test_reading_position_is_private_and_checks_file_owner(client, accounts):
     state={'source':{'asset_id':asset['id'],'page':1},'title':'Reading','position':240}
     assert client.put('/api/workspace/reading-state',json=state).status_code==200
     assert client.get('/api/workspace/reading-state').json()['position']==240
+    second=client.post('/api/files?name=waves.md',content=b'# Waves').json()
+    client.put('/api/workspace/reading-state',json={'source':{'asset_id':second['id'],'page':2}}).raise_for_status()
+    state["source"]["page"]=4
+    client.put('/api/workspace/reading-state',json=state).raise_for_status()
+    history=client.get('/api/workspace/reading-state?history=true').json()['history']
+    assert [(row["source"]["asset_id"],row["source"]["page"]) for row in history]==[(asset["id"],4),(second["id"],2)]
+    assert "history" not in client.get('/api/workspace/reading-state').json()
     client.post('/api/login',json={'name':names[1],'password':pw}).raise_for_status()
-    assert client.get('/api/workspace/reading-state').json() is None
+    assert client.get('/api/workspace/reading-state?history=true').json() is None
     assert client.put('/api/workspace/reading-state',json=state).status_code==404
 
 def test_reminder_delivery_quiet_hours_and_late_reconnection():
@@ -91,3 +98,12 @@ def test_runtime_reminder_requires_ticket_and_retries_do_not_duplicate(client,ac
     b.raise_for_status()
     assert a.json()['reminder']['id']==b.json()['reminder']['id']
     assert a.json()['subject']==owner
+
+
+def test_only_use_readable_headings_for_numbered_files():
+    from learning.reading_state import cover_label
+    assert cover_label("10(7).pdf", "导行电磁波与波导 和分界面改变") == "导行电磁波与波导"
+    assert cover_label("9 上.pdf", "TEM波传输线与传输线理论 和上一章") == "TEM波传输线与传输线理论"
+    assert cover_label("13221411_信息论与编码理论.第2版_p338.pdf", "教育部") == "信息论与编码理论.第2版"
+    assert cover_label("10.pdf", "北京邮电大学") is None
+    assert cover_label("课后习题.pdf", "系统传输理论") is None

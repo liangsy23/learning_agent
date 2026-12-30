@@ -59,7 +59,7 @@ export function ConversationTools({method,choose,help,setHelp,reasoning,setReaso
   </div>
 }
 
-export type ExamCard={state:string;id?:string;requirements:string;minutes?:number;material_name?:string;
+export type ExamCard={state:string;id?:string;title?:string;requirements:string;minutes?:number;material_name?:string;
   ends_at?:number;server_now?:number;question_count?:number;covered_pages?:number[];choices?:string[]}
 
 export function ExamMessage({exam,edit,open,disabled}:{
@@ -80,12 +80,14 @@ export function ExamMessage({exam,edit,open,disabled}:{
   if(exam.state==='clarify')return <div className="talk-choices">
     {exam.choices?.map(choice=><button type="button" key={choice} disabled={disabled} onClick={()=>edit(choice)}>{choice}</button>)}
   </div>
+  if(exam.state==='replaced')return null
   if(!exam.id||exam.state==='unavailable')return <small>这份试卷已不在作业本中。</small>
   return <section className="talk-exam-card">
+    <strong>{exam.title||exam.requirements}</strong>
     <small>{exam.material_name||'模拟考试'} · {exam.question_count} 题 · {exam.minutes} 分钟</small>
     {exam.state==='active'&&exam.ends_at&&<span>{seconds>0?'剩余 '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'):'作答时间已到'}</span>}
-    <p>{exam.requirements}</p>
-    <div><button type="button" disabled={pending||!open} onClick={async()=>{
+    {exam.title&&ready&&<details><summary>查看出题要求</summary><p>{exam.requirements}</p></details>}
+    <div><button type="button" disabled={pending||!open||(ready&&disabled)} onClick={async()=>{
       setPending(true);setError('')
       try{await open?.(exam.id!,ready)}catch(e){setError((e as Error).message)}finally{setPending(false)}
     }}>{pending?'正在打开…':ready?'开始考试':exam.state==='graded'?'查看批改':exam.state==='active'?'继续作答':'查看试卷'}</button>

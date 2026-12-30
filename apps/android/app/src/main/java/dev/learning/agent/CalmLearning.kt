@@ -97,6 +97,8 @@ internal fun CalmLearning(
     manage: (FileAssignment) -> Unit,
     recordings: (String) -> Unit = { calendar() },
     showWeek: Boolean = false,
+    weekStatus: @Composable () -> Unit = {},
+    showShelf:Boolean=false, shelfShown:()->Unit={},
     toggleWeek: (Boolean) -> Unit = {},
     cancelSearch: () -> Unit = { onSearch(false) },
     onMessage: (String) -> Unit = {},
@@ -128,7 +130,6 @@ internal fun CalmLearning(
     }
     var libFilter by rememberSaveable(searching) { mutableStateOf("all") }
     var selectedTerm by rememberSaveable { mutableStateOf("") }
-    var termMenuOpen by remember { mutableStateOf(false) }
 
     var bodyMatches by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var bodySearching by remember { mutableStateOf(false) }
@@ -170,6 +171,7 @@ internal fun CalmLearning(
 
     val selected = allCourses.find { it.optString("course_id") == course }
     val courseName = selected?.optString("course").orEmpty()
+    LaunchedEffect(course){if(course.isEmpty())focusLesson=""}
     val groupedIds = if(course.isBlank()) emptySet() else setOf(course)
 
     var weekShift by rememberSaveable { mutableIntStateOf(0) }
@@ -177,7 +179,7 @@ internal fun CalmLearning(
     if (showProducts && course.isNotBlank()) CourseProducts(client,course,read) { showProducts=false }
     var editStyle by remember { mutableStateOf(false) }
     if (showWeek && course.isBlank() && !searching) QuickWeek(client, weekShift, { weekShift = it },
-        { course = it; courseTab = "notes" }, { toggleWeek(false); calendar() }, { toggleWeek(false) })
+        { toggleWeek(false); course = it; courseTab = "notes" }, { toggleWeek(false); calendar() }, { toggleWeek(false) }, status=weekStatus)
     if (editStyle && selected != null) CourseStyleDialog(client, selected, { editStyle=false }) { saved ->
         catalogue = catalogue.map { if (it.optString("course_id") == course)
             JSONObject(it.toString()).put("category", saved.optString("category")).put("cover", saved.optString("cover"))
@@ -226,6 +228,14 @@ internal fun CalmLearning(
 
     val timezone = TimeZone.getTimeZone(client.adviceSettings?.optString("timezone")?.takeIf { it.isNotBlank() } ?: "Asia/Shanghai")
     val homeScroll=rememberLazyListState()
+    val screenWidth=androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val shelfColumns=when{layout==1->1;screenWidth>=980->4;screenWidth>=720->3;else->2}
+    LaunchedEffect(showShelf){
+        if(showShelf) {
+            if(!inSubpage) homeScroll.animateScrollToItem(if(error.isBlank())1 else 2)
+            shelfShown()
+        }
+    }
     val subScroll=rememberLazyListState()
     val list=if(inSubpage)subScroll else homeScroll
     val keyboard = LocalSoftwareKeyboardController.current
@@ -371,51 +381,20 @@ internal fun CalmLearning(
 
             // ============ 1. LEARN HOME ============
             if (!inSubpage && query.isBlank()) {
-                item { StudyStatus(client,timezone.toZoneId(),{toggleWeek(true)},{course=it;courseTab="notes"},read) }
-                val src=recent?.optJSONObject("source")
-                val lastNote=notes.filter{it.optionalText("id")!=src?.optionalText("note_id")}.maxByOrNull{it.optDouble("updated_at",0.0)}
-                val previous=history.mapNotNull{id->client.files.find{it.id==id&&!it.isAttachment()&&it.id!=src?.optionalText("asset_id")}}.firstOrNull()
-                if(src!=null||lastNote!=null||previous!=null)item {
-                    HorizontalDivider(color=Color(0xffe6e8ec))
-                    if(src!=null)Row(Modifier.fillMaxWidth().clickable{read(JSONObject(src.toString()))}.padding(vertical=13.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(15.dp)){
-                        Surface(Modifier.size(49.dp,62.dp),shape=RoundedCornerShape(3.dp),color=Color.White,border=BorderStroke(1.dp,Color(0xffdae0e7))){
-                            ReadingThumbnail(src.optionalText("course")?:allCourses.find{it.optString("course_id")==src.optString("course_id")}?.optString("course")?:recent.optString("title"))
-                        }
-                        Column{
-                            Text("继续阅读",fontSize=12.sp,color=CalmMuted)
-                            Text(recent.optString("title").ifBlank{src.optString("name")},fontWeight=FontWeight.SemiBold,fontSize=16.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
-                            Text(listOfNotNull(src.optionalText("course"),src.optInt("page").takeIf{it>0}?.let{"第 $it 页"}).joinToString(" · "),fontSize=13.sp,color=CalmMuted)
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                        if(lastNote!=null)Column(Modifier.weight(1f).clickable{read(lastNote.asReaderNote())}.padding(vertical=8.dp)){
-                            Row(verticalAlignment=Alignment.CenterVertically){CalmGlyph("edit",Modifier.size(14.dp));Spacer(Modifier.width(4.dp));Text("最近笔记",fontSize=12.sp,color=CalmMuted)}
-                            Text(lastNote.optString("title"),fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
-                        }
-                        if(previous!=null)Column(Modifier.weight(1f).clickable{read(previous.studySource())}.padding(vertical=8.dp)){
-                            Row(verticalAlignment=Alignment.CenterVertically){CalmGlyph("file",Modifier.size(14.dp));Spacer(Modifier.width(4.dp));Text("最近查看",fontSize=12.sp,color=CalmMuted)}
-                            Text(previous.name,fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
-                        }
-                    }
-                    HorizontalDivider(color=Color(0xffe6e8ec))
-                }
-                item {
-                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                        Text("我的课程",fontSize=17.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
-                        Row(Modifier.background(Color(0xfff1f2f4),RoundedCornerShape(10.dp)).padding(3.dp)){
-                            listOf("书架","列表","紧凑").forEachIndexed{i,name->
-                                Text(name,Modifier.background(if(i==layout)Color.White else Color.Transparent,RoundedCornerShape(7.dp)).clickable{layout=i;prefs.edit().putInt("layout",i).apply()}.padding(9.dp,7.dp),fontSize=13.sp,fontWeight=if(layout==i)FontWeight.SemiBold else FontWeight.Normal)
-                            }
-                        }
-                    }
-                    if(terms.size>1)Box{
-                        Text((if(selectedTerm=="__ALL__")"全部学期" else selectedTerm)+" ▾",Modifier.clickable{termMenuOpen=true}.padding(vertical=6.dp),color=CalmMuted,fontSize=13.sp)
-                        DropdownMenu(expanded=termMenuOpen,onDismissRequest={termMenuOpen=false}){
-                            (terms+"__ALL__").forEach{t->DropdownMenuItem(text={Text(if(t=="__ALL__")"全部学期" else t)},onClick={selectedTerm=t;termMenuOpen=false})}
-                        }
+                item(key="study-start") {
+                    StudyStart(client,recent,history,notes,allCourses,timezone.toZoneId(),read,
+                        {manage(FileAssignment())},{weekShift=0;toggleWeek(true)}){lesson->
+                        course=lesson.getString("course_id")
+                        courseTab=if(client.files.any{it.courseId==course&&!it.isAttachment()})"files" else "notes"
+                        focusLesson=lesson.getString("id")
                     }
                 }
-                val cols=if(layout==1)1 else 2
+                item(key="my-courses"){
+                    ShelfHeading(terms,selectedTerm,{selectedTerm=it},layout){
+                        layout=it;prefs.edit().putInt("layout",it).apply()
+                    }
+                }
+                val cols=shelfColumns
                 items(visibleCourses.chunked(cols)){pair->
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
                         pair.forEach{c->
@@ -429,14 +408,15 @@ internal fun CalmLearning(
                                 a!=null -> "课件 · "+a.name
                                 else -> c.optionalText("teacher")?.let{"教师 · $it"}.orEmpty()
                             }
-                            val choose={course=id;courseTab="notes"}
+                            val choose={course=id;focusLesson="";courseTab=if(n==null&&a!=null)"files" else "notes"}
                             Box(Modifier.weight(1f)){
-                                ShelfCourse(c.optString("course"),visibleCourses.indexOf(c),layout,c.optionalText("category")?:caption,when{termOnly->"calendar";n!=null->"edit";a!=null->"file";else->"user"},choose,c.optionalText("cover")){
-                                    when{termOnly->choose();n!=null->read(n.asReaderNote());a!=null->read(a.studySource());else->choose()}
+                                val category=c.optionalText("category")?.takeIf{it.isNotBlank()&&!termOnly}
+                                ShelfCourse(c.optString("course"),visibleCourses.indexOf(c),layout,category?:caption,when{termOnly->"calendar";category!=null->"book";n!=null->"edit";a!=null->"file";else->"user"},choose,c.optionalText("cover")){
+                                    when{termOnly||category!=null->choose();n!=null->read(n.asReaderNote());a!=null->read(a.studySource());else->choose()}
                                 }
                             }
                         }
-                        if(pair.size<cols)Spacer(Modifier.weight(1f))
+                        if(pair.size<cols)Spacer(Modifier.weight((cols-pair.size).toFloat()))
                     }
                 }
                 item {

@@ -137,10 +137,10 @@ private fun ScanPreview(client: Client, run: String, page: JSONObject, open: (JS
     val index = page.getInt("index")
     var failed by remember(run, index) { mutableStateOf(false) }
     var expanded by rememberSaveable(run, index) { mutableStateOf(false) }
-    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, run, index) {
-        value = null
+    var bitmap by remember(client, run, index) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(client, run, index) {
         try {
-            value = client.scanPreview(run, index).asImageBitmap()
+            bitmap = client.scanPreview(run, index).asImageBitmap()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -242,8 +242,9 @@ internal fun ComparisonSources(client:Client, message:ChatMessage, pair:JSONObje
 private fun RowScope.Original(client:Client,run:String?,target:JSONObject,label:String,
                              caption:String,image:String?,open:(JSONObject)->Unit){
     val page=target.has("asset_id")
-    val preview by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, run, page, image){
-        value = try {
+    var preview by remember(client, run, page, image) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(client, run, page, image) {
+        preview = try {
             when {
                 image!=null -> client.noteImage(image).asImageBitmap()
                 page && run!=null && target.optString("name").endsWith(".pdf",true) -> client.scanPreview(run,0).asImageBitmap()

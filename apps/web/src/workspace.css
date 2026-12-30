@@ -89,7 +89,7 @@
 .desktop-app .book-evidence{padding:12px 0}
 .desktop-app .book-evidence .chat-markdown{font-size:14px;overflow-wrap:anywhere;margin-top:12px}
 .desktop-app .workspace-exam{max-width:810px}
-.desktop-app .workspace-exam>.timed-exam{width:100%}
+.desktop-app .workspace-exam>.timed-exam{width:100%;margin-inline:auto}
 .desktop-app .workspace-exam .timed-exam>header{position:sticky;top:0;z-index:1;background:#fff;flex-wrap:wrap;gap:5px;padding:6px 0}
 .desktop-app .research-mode{display:block;margin:0 auto 8px;color:#4d5c72;max-width:750px}
 .desktop-app .assistant .agent-visual-dialog:has(iframe[title="研究报告"]){width:100vw;height:100dvh;max-width:100vw;max-height:100dvh;border-radius:0}

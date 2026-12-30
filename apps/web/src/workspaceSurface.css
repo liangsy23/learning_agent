@@ -58,11 +58,6 @@
 .desktop-app .follow-page .next-step .next-kicker{font-size:13px;color:#617184}
 .desktop-app .follow-page .next-step .next-options{margin-left:0}
 .desktop-app .follow-page .next-step .next-options summary{min-width:40px;text-align:center}
-.desktop-app .workspace-exam .timed-exam{max-width:none}
-.timed-exam .exam-options{display:flex;gap:12px;flex-wrap:wrap}
-.timed-exam .exam-options label{flex:1 1 90px;min-width:0;margin:0}
-.timed-exam .exam-options :is(input[type=number],select,output){display:block;background:#fff;color:inherit;border:1px solid #d9dfe6;min-height:42px;width:100%;min-width:0;margin-top:6px;border-radius:9px;padding:9px 10px}
-.timed-exam .exam-options output{background:var(--action-bg);border-color:transparent}
 @media(min-width:701px) and (max-width:1100px){
  .desktop-app .desktop-rail .desktop-brand>.alan-icon{margin:0;align-self:center}
  .desktop-app .desktop-rail .desktop-brand{align-items:center}

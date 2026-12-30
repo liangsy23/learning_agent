@@ -661,6 +661,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         private set
 
     internal fun chooseMode(value: LearningMode, resume: TeachingSession? = null) {
+        if(value in listOf(LearningMode.Exam,LearningMode.Research)&&chatContext?.has("exam_ref")==true)chatContext=null
         mode = value
         if(value!=LearningMode.Visual)wave=null
         teaching = if (value.teaching) {
@@ -1033,6 +1034,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             if (pendingDraft != null && pendingDraft == chatDraft) chatDraft = ""
             if (pendingDraft != null && payload.optionalText("quoted_message_id") == quote?.id) quote = null
             if (pendingDraft != null && payload.has("line_state") && payload.optJSONObject("line_state") === lineTrial) lineTrial=null
+            if (pendingDraft != null && payload.has("exam_ref") && payload.optJSONObject("exam_ref")===chatContext?.optJSONObject("exam_ref"))chatContext=null
             if (pendingDraft != null && payload.has("workspace_ref") && payload.optionalText("workspace_ref") == chatContext?.optionalText("workspace_ref")) {
                 lastConsumedRef=payload.optString("workspace_ref")
                 chatContext = null
@@ -1121,12 +1123,13 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                 payload.put("method_state", JSONObject().put("kind", session.kind)
                     .put("session_id", session.id).put("step", session.step + 1))
             }
-            if(mode!=LearningMode.Exam && mode!=LearningMode.Research && chatContext?.has("recording_id")!=true &&
+            if(mode!=LearningMode.Exam && mode!=LearningMode.Research && chatContext?.has("exam_ref")!=true && chatContext?.has("recording_id")!=true &&
                 chatContext?.optJSONObject("workspace")?.optJSONObject("selection")==null)
                 lineTrial?.let { payload.put("line_state",it) }
             quote?.let { payload.put("quoted_message_id", it.id) }
         }
         chatContext?.takeIf { extra == null && utterance == null }?.let { context ->
+            context.optJSONObject("exam_ref")?.let { payload.put("exam_ref", it) }
             context.optionalText("workspace_ref")?.let { payload.put("workspace_ref", it) }
             val source = JSONObject()
             for (name in listOf("asset_id", "recording_id", "course_id", "page", "segment", "link_id"))

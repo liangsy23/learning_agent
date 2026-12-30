@@ -7,7 +7,7 @@ import type {StudySource} from './StudyWorkspace';
 import {CalmIcon} from './CalmIcon';
 import './LearningHome.css';
 
-export type RecentVisit = {item:StudySource & {book_id?:string;page_id?:string}; name?:string}
+export type RecentVisit = {item:StudySource & {book_id?:string;page_id?:string}; name?:string; heading?:string}
 type Props={
  visits:RecentVisit[];resume:(v:RecentVisit['item'])=>void;togglePin:(v:RecentVisit['item'])=>void;
  pinned:Set<string|undefined>;record:(l:Lesson)=>void;library:()=>void
@@ -46,9 +46,9 @@ export function LearningHome({visits,resume,togglePin,pinned,record,library,user
   <section className="resume-study">
     <img src={bookArt} alt="" draggable={false}/>
     <div><span><CalmIcon name="learn"/>{current?'继续学习':'学习空间'}</span>
-      <h2>{current?.name?.replace(/\.(pdf|pptx?|md)$/i,'')||'从一份资料开始'}</h2>
+      <h2 title={current?.name}>{current?.heading||current?.name?.replace(/\.(pdf|pptx?|md)$/i,'')||'从一份资料开始'}</h2>
       <p>{current?meta(current.item):'课件、课堂记录和笔记都能在这里找到。'}</p>
-      <button onClick={()=>current?resume(current.item):library()}>{!current?'打开资料库':current.item.book_id?'接着写':current.item.recording_id?'继续听':'继续阅读'} <CalmIcon name="forward"/></button>
+      <button onClick={()=>current?resume(current.item):library()}>{!current?'打开资料库':current.item.book_id?'接着写':current.item.recording_id?'继续听':current.item.note_id?'打开笔记':'继续阅读'} <CalmIcon name="forward"/></button>
     </div>
   </section>
   <div className="study-today">

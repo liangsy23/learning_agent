@@ -249,7 +249,8 @@ internal fun CalmReader(
                 content = d?.content ?: n.getString("content")
                 revision = d?.original?.revision?.takeIf { it >= 0 } ?: n.getInt("revision")
                 if (d != null) editing = true
-                val last = runCatching { client.apiCall("workspace/reading-state") as? JSONObject }.getOrNull()
+                val state = runCatching { client.apiCall("workspace/reading-state", query="history" to "true") as? JSONObject }.getOrNull()
+                val last=state?.optJSONArray("history")?.objects()?.find{it.optJSONObject("source")?.optionalText("note_id")==noteKey}?:state
                 if(noteScrollY>0)noteInitialScrollY=noteScrollY
                 else if (last?.optJSONObject("source")?.optString("note_id") == noteKey) {
                     noteInitialScrollY = last.optInt("position", 0)

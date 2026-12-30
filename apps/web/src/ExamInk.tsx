@@ -1,10 +1,12 @@
 import {useEffect,useRef,useState} from 'react';
+import ChatMarkdown from './ChatMarkdown';
 import {jsonBody,type Api} from './CalmApp';
 
 type Pen=[number,number];
 export type ExamQuestionData={id:string;source?:import('./StudyWorkspace').StudySource;strokes:Pen[][];ink_revision:number;help:Record<string,string>;options:string[];multiple:boolean};
 
-export function ExamInk({request,id,data,editing,pending,update}:{request:Api;id:string;data:ExamQuestionData;editing:boolean;pending:(id:string,unsaved:boolean)=>void;update:(q:ExamQuestionData)=>void}){
+export function ExamInk({request,id,data,editing,allowHelp,pending,update}:{request:Api;id:string;data:ExamQuestionData;editing:boolean;allowHelp:boolean;pending:(id:string,unsaved:boolean)=>void;update:(q:ExamQuestionData)=>void}){
+  const [replacing,confirmReplace]=useState(false);
   const key='alan-exam-ink:'+id+':'+data.id;
   const [initial]=useState(()=>{
     if(editing)try{
@@ -64,17 +66,19 @@ export function ExamInk({request,id,data,editing,pending,update}:{request:Api;id
         <button type="button" disabled={busy} onClick={()=>void submit()}>{busy?'正在同步':saved.current===strokes?'手写已同步':'保存手写'}</button></>}
       <small>手写内容保留在本题，自动评分依据文字作答，手写部分待复核。</small>
     </details>}
-    {editing&&<>{!data.help.hint&&<button disabled={busy} onClick={()=>void submit('hint')}>提示本题</button>}
+    {editing&&allowHelp&&<>{!data.help.hint&&<button disabled={busy} onClick={()=>void submit('hint')}>给我一点提示</button>}
       {!data.help.solution&&<button disabled={busy} onClick={()=>void submit('solution')}>查看解答并标为受助</button>}</>}
-    {Object.entries(data.help).map(([kind,text])=><p key={kind}>{kind==='hint'?'提示':'解答'} · {text}</p>)}
+    {Object.entries(data.help).map(([kind,text])=><div className="exam-guidance" key={kind}><b>{kind==='hint'?'已使用提示':'已看解答'}</b><ChatMarkdown text={text}/></div>)}
     {error&&<p role="alert">{error}</p>}
     {editing&&error&&<button onClick={async()=>{
-      if(!confirm('用另一台设备保存的笔迹替换这道题的本机手写稿？'))return;
+      if(!replacing){confirmReplace(true);return}
+      confirmReplace(false);
       try{
         const remote=(await request('workspace/exams/'+id)).question_data.find((v:ExamQuestionData)=>v.id===data.id);
         if(!remote)throw Error('本题不存在');
         revision.current=remote.ink_revision;saved.current=remote.strokes;draw(remote.strokes);update(remote);fail('')
       }catch(e){fail((e as Error).message)}
-    }}>读取服务器手写稿</button>}
+    }}>{replacing?'确认用服务器笔迹替换本题手写稿':'读取服务器手写稿'}</button>}
+    {replacing&&<button onClick={()=>confirmReplace(false)}>保留本机笔迹</button>}
   </div>
 }

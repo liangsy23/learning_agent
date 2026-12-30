@@ -57,6 +57,11 @@ class MasterySkip(Input):
     question_id: str = Field(min_length=1, max_length=200)
 
 
+class ExamRef(Input):
+    paper: UUID
+    question: UUID | None = None
+
+
 class TurnInput(Input):
     id: UUID
     text: str = Field(min_length=1, max_length=16000)
@@ -67,6 +72,7 @@ class TurnInput(Input):
     view_id: str | None = Field(default=None,min_length=1,max_length=128,pattern=r"^[\w.:-]+$")
     focus_epoch: int | None = Field(default=None,ge=0,le=2**53-1,strict=True)
     quoted_message_id: UUID | None = None
+    exam_ref: ExamRef | None = None
     help_level: Literal["light", "medium", "deep"] | None = None
     reasoning_effort: Literal["auto", "high"] | None = None
     method: Literal["visual", "research", "exam", "socratic", "feynman"] | None = None
@@ -174,7 +180,14 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
     from . import chat_policy, semester
     if body.workspace_ref:
         workspace_context.source_for(db,user.id,body.workspace_ref,body.source,body.material_scope)
-    if plan := semester.route(db,user.id,key,body):
+    if body.exam_ref:
+        from .exams import review_context
+        if (body.engine != "qwenpaw" or body.capability != "chat" or body.method in ("exam", "research")
+                or body.workspace_ref or body.line_state or body.source or body.config.get("study")):
+            raise HTTPException(422, "请移除试题再切换到其他任务。")
+        review_context(db, user.id, request["exam_ref"])
+        body = body.model_copy(update={"config": {**body.config, "auto_route": False}})
+    elif plan := semester.route(db,user.id,key,body):
         return semester.admit(db,user.id,key,body,plan,fingerprint)
     body = chat_policy.apply(body)
     workspace_methods.validate(body.method, body.method_state)
@@ -187,23 +200,27 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
     if body.quoted_message_id:
         workspace_context.message_quote(db, user.id, key, body.quoted_message_id)
     from .chat_navigation import intent
-    from .exam_dialogue import requested as wants_exam
-    exam_turn = wants_exam(body)
+    from .exam_dialogue import requested as wants_exam, followup as revising_exam
+    exam_turn = not body.exam_ref and (wants_exam(body) or revising_exam(db, key, user.id, body))
     if exam_turn:
         body = body.model_copy(update={"method": "exam", "method_state": None,
                                         "config": {**body.config, "auto_route": False}})
     from .classroom_changes import requested as wants_change, epoch as calendar_stamp
-    change = not exam_turn and wants_change(body)
+    change = not (body.exam_ref or exam_turn) and wants_change(body)
     if change:
         body=body.model_copy(update={"engine":"qwenpaw","line_state":None,"config":{**body.config,"auto_route":False}})
     from .study_comparison import intent as compare_intent
-    comparison = None if (exam_turn or change) else compare_intent(db,key,body)
+    comparison = None if (body.exam_ref or exam_turn or change) else compare_intent(db,key,body)
     from .classroom_exchange import intent as clip_intent
-    classroom_question = None if (change or exam_turn or comparison) else clip_intent(db,key,body)
+    classroom_question = None if (body.exam_ref or change or exam_turn or comparison) else clip_intent(db,key,body)
     if classroom_question and not (body.source and body.source.recording_id):
         body = body.model_copy(update={"source": Source(recording_id=classroom_question["recording_id"],
                                                          segment=classroom_question["segment"])})
-    navigation = None if (change or exam_turn or comparison or classroom_question) else intent(body)
+    # A direct request to replay a clip uses its timestamp, including when
+    # inferred from a previous answer. Do not ask a model to describe the audio.
+    navigation = None if (body.exam_ref or change or exam_turn or comparison) else intent(body)
+    if navigation:
+        classroom_question = None
     if navigation or comparison or classroom_question:
         body = body.model_copy(update={"config":{**body.config, "auto_route":False}})
     # Explicit reader selections and quotes have priority over automatic
@@ -215,7 +232,7 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
     from .study_corrections import eligible, selection
     submitted = selection(body.source) if body.material_scope == "page" else None
     from .study_material import prepare
-    body, material = (body, {}) if (change or exam_turn or comparison or classroom_question) else prepare(db, user.id, key, body)
+    body, material = (body, {}) if (body.exam_ref or change or exam_turn or comparison or classroom_question) else prepare(db, user.id, key, body)
     # Pin an unambiguous file and page before interpreting pronouns or a
     # follow-up action. We never infer a different page over an explicit link.
     if (not material and body.capability == "chat" and body.config.get("auto_route") is True
@@ -230,7 +247,9 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
                 body = body.model_copy(update={"source": Source(asset_id=asset.id,
                     course_id=asset.course_id, page=page), "material_scope": "page"})
     from .study_chat import route
-    if exam_turn:
+    if body.exam_ref:
+        study_fields = {}
+    elif exam_turn:
         study_fields = {"exam_dialogue": True}
     elif change:
         study_fields = {"change_lesson":calendar_stamp()}
@@ -346,7 +365,7 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
             raise HTTPException(422, "请先选择本课材料、课件页或课堂原声")
     if not (source and source.course_id or payload.get("course_hint")) and (course_hint := mentioned_course(db, user.id, body.text)):
         payload["course_hint"] = course_hint
-    if not (body.line_state or change or exam_turn or comparison or classroom_question or payload.get("research_scope") == "course" or navigation or knowledge_ids or note_id or payload.get("attachments") or payload.get("workspace_ref")
+    if not (body.exam_ref or body.line_state or change or exam_turn or comparison or classroom_question or payload.get("research_scope") == "course" or navigation or knowledge_ids or note_id or payload.get("attachments") or payload.get("workspace_ref")
             or payload.get("quoted_message_id") or payload.get("method_state") or body.config.get("speaking_practice")
             or payload.get("study_action") or payload.get("guide_request") or payload.get("guide_topic")
             or payload.get("material_clarification")):
@@ -436,7 +455,7 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
         if len(attached_courses)==1 and None not in attached_courses:
             payload["course_hint"] = attached_courses.pop()
     if (body.capability == "chat" and not source and not body.note_id and not study_fields
-            and not body.quoted_message_id and not body.method_state):
+            and not body.exam_ref and not body.quoted_message_id and not body.method_state):
         from .planning_tools import stated_rest_days, store_rest
         from .agent_memory import requests_saved_profile, requests_profile_change, saved_profile
         if requests_profile_change(body.text):

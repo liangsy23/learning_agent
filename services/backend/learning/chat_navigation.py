@@ -33,11 +33,11 @@ def intent(body):
     if body.method_state or body.config.get("speaking_practice") or len(body.text) > 220:
         return None
     text = re.sub(r"^(?:阿蓝[，, ]*)?(?:请你?|帮我|麻烦你?)? *", "", body.text.strip())
-    if not re.match(r"打开|翻到|定位到?|跳到|回听|播放|显示|圈出", text):
+    if not re.match(r"打开|翻到|定位到?|跳到|回听|重听|播放|再听一遍|显示|圈出", text):
         return None
     if re.search(r"然后|并且|并(?:帮|解|说|分)|解释|如何|怎么|能否|可以吗|不要|不必|[?？]", text):
         return None
-    if re.match(r"回听|播放", text):
+    if re.match(r"回听|重听|播放|再听一遍", text):
         kind = "recording"
     elif re.search(r"最近.*笔记|上次.*笔记", text):
         kind = "note"

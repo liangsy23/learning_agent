@@ -62,6 +62,7 @@ type Message = {
 };
 
 export type ActiveContext = {
+  review?: {ref:{paper:string;question?:string};label:string;preview:string};
   course?: string;
   course_id?: string;
   asset_id?: string;
@@ -199,6 +200,7 @@ export function Assistant(props: Props) {
   const [replay,setReplay]=useState<{state:MethodState}>();
   const stateRef=useRef<MethodState|undefined>(undefined);
   function chooseMethod(value?:LearningMethod,state?:MethodState){
+    if(value==='exam'||value==='research')setAnchored(old=>old?.review?null:old);
     stateRef.current=state;
     setMethod(value);setMode('chat');setReplay(state?{state}:undefined);
   }
@@ -320,7 +322,7 @@ export function Assistant(props: Props) {
   const livePaper=compact&&!anchored&&!!context?.reader&&!context.note_id&&context.segment==null;
   const readerPrompt=context&&!waiting&&!busy&&!disabled&&!assessment;
   const passage=context?.reader?.selection;
-  const contextLabel=livePaper?'':context?.recording_id&&context.segment!=null&&context.start_ms!=null&&!context.note_id
+  const contextLabel=context?.review?context.review.label:livePaper?'':context?.recording_id&&context.segment!=null&&context.start_ms!=null&&!context.note_id
     ? (context.course||'课堂录音')+' · '+chatClock(context.start_ms)+
       ' · 第 '+(context.segment+1)+' 段'+(context.asset_id&&context.page?' · 第 '+context.page+' 页':'')
     :context?.asset_id&&!context.note_id ? (context.asset_name||'课件')+(context.page?' · 第 '+context.page+' 页':'') : context?.note_title||(context?.note_id?'笔记':context?.recording_id&&context.segment!=null
@@ -350,8 +352,10 @@ export function Assistant(props: Props) {
     (previousSource?.asset_id!==context.asset_id||previousSource?.page!==context.page));
   const [earlier,setEarlier]=useState('');
   const classroom=!!context?.recording_id&&context.segment!=null&&!context.note_id;
-  const paperId=[client.conversation?.id,context?.asset_id,...(classroom?[context?.recording_id,context?.segment]:[])].join('.');
-  const changedSource=classroom
+  const question=context?.review?.ref;
+  const previousExam=previousTurn?.data.context?.exam_ref;
+  const paperId=[client.conversation?.id,context?.asset_id,question?.paper,question?.question,...(classroom?[context?.recording_id,context?.segment]:[])].join('.');
+  const changedSource=question?question.paper!==previousExam?.paper||question.question!==previousExam?.question:classroom
     ? previousSource?.recording_id!==context?.recording_id||previousSource?.segment!==context?.segment
     : livePaper&&newPage&&previousSource?.asset_id!==context?.asset_id;
   const freshPaper=!!(changedSource&&earlier!==paperId&&
@@ -444,9 +448,15 @@ export function Assistant(props: Props) {
     setAway(false);
   },[active,historical,tailId,tail?.data.activities?.length,client.partial,client.run?.waiting,client.readingPages.length,busy,compact,welcoming]);
   useEffect(()=>{const el=field.current;if(el){el.style.height='auto';el.style.height=Math.min(el.scrollHeight,130)+'px';}},[draft,compact]);
+  useLayoutEffect(()=>{
+    if(!active||!compact) setAnchored(old=>old?.review?null:old);
+  },[compact,active]);
   useEffect(()=>{
     if(!externalPrompt||!loaded||externalPrompt.seq===handled.current)return;
     handled.current=externalPrompt.seq;
+    if(externalPrompt.context?.review){
+      chooseMethod();setTrial(undefined);setPreviewContext(false);setEarlier('');setReturnTo(null);latest()
+    }
     if(externalPrompt.exam)chooseMethod('exam');
     if(externalPrompt.explain){
       chooseMethod('feynman');
@@ -458,7 +468,7 @@ export function Assistant(props: Props) {
       askFromStudy(externalPrompt.text,externalPrompt.study);return;
     }
     const target=externalPrompt.context||activeContext;
-    if(!externalPrompt.conversationId&&target&&(target.asset_id||target.note_id||target.recording_id)){
+    if(!externalPrompt.conversationId&&target&&(target.review||target.asset_id||target.note_id||target.recording_id)){
       setAnchored(compact&&target.reader&&!target.recording_id?null:target);
     }
     if(externalPrompt.conversationId)void client.choose(externalPrompt.conversationId);
@@ -576,7 +586,8 @@ export function Assistant(props: Props) {
           }
         }
       }
-      if(!quick&&!reply&&activeTrial&&!context?.recording_id&&!context?.reader?.selection&&chosenMethod!=='exam'&&chosenMethod!=='research')args.line_state=activeTrial;
+      if(!quick&&!reply&&activeTrial&&!context?.review&&!context?.recording_id&&!context?.reader?.selection&&chosenMethod!=='exam'&&chosenMethod!=='research')args.line_state=activeTrial;
+      if(!reply&&!quick&&context?.review)args.exam_ref=context.review.ref;
       if(sendQuote)args.quoted_message_id=sendQuote.id;
       if(files.length)args.attachment_ids=files.map(file=>file.id);
       latest();setReturnTo(null);
@@ -649,7 +660,10 @@ export function Assistant(props: Props) {
     rename===null&&!messageMenu&&!historical&&!context&&!sheet&&!attachments.length&&!knowledgeIds.length&&
     !away&&!studyOpen&&mode==='chat'&&!dragging;
   const course=props.suggestionCourse;
-  const suggestions:{label:string;text:string;method?:LearningMethod}[]=compact||classroom?[
+  const suggestions:{label:string;text:string;method?:LearningMethod}[]=question?[{
+    label:question.question?'帮我看看错在哪一步':'先看最值得订正的地方',
+    text:question.question?'对照题目条件，帮我看看我的答案错在哪一步。':'这份试卷我最该先订正什么？'
+  }]:compact||classroom?[
     passage?{label:'这部分怎么理解？',text:'请讲解我框选的部分。'}:
     {label:context?.note_id?'帮我检查笔记里的思路':context?.segment!=null?'老师在这里强调了什么？':'帮我理清这一页的思路',
       text:context?.note_id?'帮我检查笔记里的思路。':context?.segment!=null?'老师在这里强调了什么？':'帮我理清这一页的思路。'}
@@ -725,7 +739,7 @@ export function Assistant(props: Props) {
         {!loaded&&!client.error&&<p className="calm-muted" role="status">正在载入对话…</p>}
         {welcoming&&<div className={'desk-welcome'+(compact?' in-paper':'')}>
           {!compact&&<img src="/brand/alan-avatar.png" alt="" width="57" height="57"/>}
-          <h2>{classroom?'关于这段课堂原声':compact?'一起看看？':method==='exam'?'这次想怎么考？':'今天想学点什么？'}</h2>
+          <h2>{question?'想从哪一步开始复盘？':classroom?'关于这段课堂原声':compact?'一起看看？':method==='exam'?'这次想怎么考？':'今天想学点什么？'}</h2>
           {suggestions.map(s=><button type="button" key={s.label} onClick={()=>{
             if(s.method)chooseMethod(s.method);
             if(s.text)setDraft(old=>old?old.trimEnd()+' '+s.text:s.text);
@@ -964,8 +978,9 @@ export function Assistant(props: Props) {
           <button type="button" aria-label="本次不带圆图参数" onClick={()=>setTrial(undefined)}><CalmIcon name="close"/></button></div>}
         {quote&&<div className="composer-context-bar"><button type="button" className="context-chip" onClick={()=>followMessage(quote.id)}>“ {quote.text.slice(0,72)}</button><button type="button" aria-label="移除引用消息" onClick={()=>setQuoted(null)}>×</button></div>}
         {(contextLabel||mode!=='chat')&&<div className="composer-context-bar">{contextLabel&&<span className="context-chip"><button type="button" className="reader-chip-label" aria-expanded={previewContext} title={passage?.text||contextLabel} onClick={()=>setPreviewContext(v=>!v)}>{newPage?'提问范围 · ':''}{contextLabel}{passage?.kind==='region'?' · 原页区域':passage?.text?' · '+passage.text.slice(0,60):context?.excerpt?' · '+context.excerpt.slice(0,60):''}</button><button type="button" className="context-chip__close" aria-label="移除当前关联" onClick={()=>{setAnchored(null);onClearContext?.()}}>×</button></span>}{mode!=='chat'&&<span className="context-chip">{modes[mode]}<button type="button" className="context-chip__close" aria-label="返回普通对话" onClick={()=>setMode('chat')}>×</button></span>}</div>}
-        {previewContext&&contextLabel&&context&&<div className="desktop-notice" style={{maxHeight:170,overflow:'auto'}}>
+        {previewContext&&contextLabel&&context&&<div className="desktop-notice" style={{display:context.review?"block":undefined,maxHeight:170,overflow:'auto'}}>
           <strong>{contextLabel}</strong>
+          {context.review&&<p>{context.review.preview}</p>}
           {passage?.text&&<p>{passage.text}</p>}
           {!!passage?.rects?.length&&<svg viewBox="0 0 100 100" aria-label="选区在原页内的位置" width={92} height={110} style={{background:'#fff',border:'1px solid #bdd0ef'}}>
             {passage.rects.map(([x,y,w,h],i)=><rect key={i} x={100*x} y={100*y} width={100*w} height={100*h} fill="#528bdb" fillOpacity=".55"/>)}
@@ -989,7 +1004,7 @@ export function Assistant(props: Props) {
         </div>}
         <div className="composer">
         <button type="button" ref={addTrigger} className="agent-attach-button" aria-label="添加" aria-expanded={sheet==='add'} onClick={()=>{field.current?.blur();setSheet('add')}}><CalmIcon name="plus"/></button>
-          <textarea ref={field} onPaste={e=>{if(canAttach&&e.clipboardData.files.length){e.preventDefault();attach(Array.from(e.clipboardData.files));}}} rows={1} maxLength={16000} aria-label="向阿蓝提问" placeholder={waiting?'回复阿蓝…':method==='feynman'?'用自己的话讲一个概念…':method==='visual'?'想观察什么变化？':method==='exam'?(tail?.data.exam?'补充或修改考试要求…':'想考哪部分？可以直接说…'):context?.reader?.selection?'问问框选的内容…':context?.asset_id?'问问这一页…':'发消息给阿蓝…'} value={draft} onChange={e=>{setDraft(e.target.value)}} onKeyDown={key}/>
+          <textarea ref={field} onPaste={e=>{if(canAttach&&e.clipboardData.files.length){e.preventDefault();attach(Array.from(e.clipboardData.files));}}} rows={1} maxLength={16000} aria-label="向阿蓝提问" placeholder={waiting?'回复阿蓝…':method==='feynman'?'用自己的话讲一个概念…':method==='visual'?'想观察什么变化？':method==='exam'?(tail?.data.exam?'补充或修改考试要求…':'想考哪部分？可以直接说…'):context?.review?(context.review.ref.question?'想问这道题的哪一步？':'这份试卷想怎么复盘？'):context?.reader?.selection?'问问框选的内容…':context?.asset_id?'问问这一页…':'发消息给阿蓝…'} value={draft} onChange={e=>{setDraft(e.target.value)}} onKeyDown={key}/>
           {!waiting&&mode==='chat'&&(props.preferences?<ConversationTools method={method} choose={chooseMethod} help={help} setHelp={setHelp}
             reasoning={props.preferences.reasoning} setReasoning={props.preferences.setReasoning} focus={()=>field.current?.focus()}/>:
             <HelpSelect auto value={help} change={setHelp} disabled={busy}/>)}

@@ -116,8 +116,110 @@ def test_exam_dialogue_has_an_open_question_and_a_ready_state(accounts, monkeypa
     with sessions() as db:
         owner = db.scalar(select(User.id).where(User.name == accounts[0][0]))
         context = dict(id=str(uuid4()), conversation_id=str(uuid4()), owner=owner, payload={}, text="电路这章，考考我")
-        question, card = exam_dialogue.prepare(db, context)
-        assert card["state"] == "clarify" and card["choices"] and exams.Paper not in called
+        question, card, draft = exam_dialogue.prepare(db, context)
+        assert draft is None and card["state"] == "clarify" and card["choices"] and exams.Paper not in called
         monkeypatch.setattr(exam_dialogue, "previous", lambda db, run: card)
-        text, result = exam_dialogue.prepare(db, {**context, "text": "电路基础，10 分钟，只要选择题"})
+        text, result, draft = exam_dialogue.prepare(db, {**context, "text": "电路基础，10 分钟，只要选择题"})
         assert result["state"] == "ready" and "欧姆" not in str(result) and "开始" in text
+        user = SimpleNamespace(id=owner)
+        assert not exams.recent(user, db)  # the worker hasn't committed a receipt yet
+        assert exam_dialogue.publish(db, owner, result, draft)
+        db.commit()
+        monkeypatch.setattr(exam_dialogue, "previous", lambda db, run: result)
+        revised = dict(context, id=str(uuid4()), text="改成五分钟，只出三道选择题")
+        assert exam_dialogue.revising(revised["text"])
+        assert not exam_dialogue.revising("把课表改成课前五分钟提醒")
+        _, replacement, paper = exam_dialogue.prepare(db, revised)
+        assert paper.replaces == result["id"] and exams.recent(user, db)[0]["id"] == result["id"]
+        assert exam_dialogue.publish(db, owner, replacement, paper)
+        db.commit()
+        with pytest.raises(HTTPException) as old:
+            exams.start(result["id"], user, db)
+        assert old.value.status_code == 409
+        assert [row["id"] for row in exams.recent(user, db)] == [replacement["id"]]
+        assert not exams.get_exam(replacement["id"], user, db)["ends_at"]
+        current = exams.start(replacement["id"], user, db)
+        assert not exam_dialogue.publish(db, owner, result, exam_dialogue.Prepared(draft.questions, replacement["id"]))
+        assert exams.get_exam(current["id"], user, db)["ends_at"] == current["ends_at"]
+
+
+def test_simulation_with_separate_assisted_retry(accounts, monkeypatch):
+    from learning import exam_dialogue
+
+    def answer(db, owner, task, evidence, schema):
+        if schema == exams.Question:
+            assert evidence["当时作答"] == "TEM"
+            return schema(prompt="反过来，两分量都为零是什么模式？", hint="注意横向分量",
+                          correct_answer="TEM", criteria=[dict(description="TEM", points=1)])
+        assert schema == exams.Marking
+        return schema(items=[dict(earned=[evidence["student_answers"]==["TEM"] and
+            evidence["mode"]=="practice"], feedback="比较两个纵向分量")], next_step="复核定义")
+    monkeypatch.setattr(exams, "model", answer)
+    with sessions() as db:
+        user, other = [SimpleNamespace(id=db.scalar(select(User.id).where(User.name == n))) for n in accounts[0]]
+        key, qid, attempt = uuid4(), uuid4(), exams.PracticeAttempt(id=uuid4())
+        item = exams.Question(prompt="纵向电场为零而纵向磁场不为零是什么模式？",
+                              hint="想想电场", correct_answer="TE", criteria=[dict(description="TE", points=1)])
+        prepared = exam_dialogue.Prepared([{**item.model_dump(), "id": str(qid)}], None)
+        assert exam_dialogue.publish(db, user.id, {"id":str(key), "source":None,
+                                                   "requirements":"波导","minutes":5}, prepared)
+        db.commit()
+        opened = exams.start(key, user, db)
+        assert opened["mode"]=="independent" and "correct_answer" not in str(opened)
+        with pytest.raises(HTTPException) as denied:
+            exams.help_question(key, qid, exams.Help(kind="hint"), user, db)
+        assert denied.value.status_code == 409
+        ref = {"paper":str(key), "question":str(qid)}
+        with pytest.raises(HTTPException):
+            exams.review_context(db, user.id, ref)
+        with pytest.raises(HTTPException):
+            exams.practice(key, qid, attempt, user, db)
+        exams.save_draft(key, exams.Draft(answers=["TEM"], revision=0), user, db)
+        sealed = exams.submit(key, user, db)
+        assert not sealed["result"]["items"][0]["assisted"] and sealed["result"]["items"][0]["correct_answer"]=="TE"
+        with pytest.raises(HTTPException) as forbidden:
+            exams.practice(key, qid, attempt, other, db)
+        assert forbidden.value.status_code == 404
+        context = exams.review_context(db, user.id, ref)
+        assert context["submitted"] == "TEM" and context["assessment"]["correct_answer"] == "TE"
+        assert "overview" not in context
+        with pytest.raises(HTTPException):
+            exams.review_context(db, other.id, ref)
+        with pytest.raises(HTTPException):
+            exams.review_context(db, user.id, {**ref, "question": str(uuid4())})
+        exercise = exams.practice(key, qid, attempt, user, db)
+        assert exercise["state"] == exercise["mode"] == "practice" and not exercise["ends_at"]
+        assert len(exercise["questions"]) == 1 and "correct_answer" not in str(exercise)
+        assert exams.practice(key, qid, attempt, user, db)["questions"] == exercise["questions"]
+        question = exercise["question_data"][0]
+        exams.help_question(attempt.id, question["id"], exams.Help(kind="hint"), user, db)
+        exams.save_draft(attempt.id, exams.Draft(answers=["TEM"], revision=0), user, db)
+        result = exams.submit(attempt.id, user, db)["result"]
+        assert result["items"][0]["assisted"] and result["total"]==1
+        assert exams.get_exam(key, user, db)["result"]==sealed["result"] and sealed["result"]["total"]==0
+
+
+def test_display_title_is_separate_from_the_full_brief():
+    topic = "电磁场课程，按《10(7).pdf》“导行电磁波与波导”整章组卷，侧重模式概念，共三道选择题。"
+    assert exams.short_title(None, topic) == "导行电磁波与波导自测"
+    assert exams.short_title("波导模式", topic) == "波导模式"
+    assert exams.short_title(topic, "波导模式") == "波导模式"
+
+
+def test_choices_get_an_unprimed_key_before_publication(monkeypatch):
+    base = exams.Question(prompt="选正数", options=["-1", "1"], correct_answer="A",
+                          explanation="旧解释", criteria=[dict(description="旧依据", points=4)])
+    def review(_db, _owner, _instruction, visible, schema):
+        assert schema is exams.ChoiceReview
+        assert tuple(visible["questions"][0]) == ("number", "prompt", "options", "multiple")
+        assert visible["questions"][0]["number"] == 2
+        return schema(items=[dict(number=2, options=["A. -1", "B. 1"], explanation="1 大于零", letters=["B"])])
+    monkeypatch.setattr(exams, "model", review)
+    first = base.model_copy(update={"options": []})
+    result = exams.review_choices(None, None, [first, base])
+    assert result[0] == first and base.correct_answer == "A"
+    assert result[1].options == ["-1", "1"] and result[1].correct_answer == "B"
+    assert result[1].explanation == "1 大于零" and result[1].criteria[0].points == 4
+    assert result[1].criteria[0].description == "选出B"
+    with pytest.raises(HTTPException):
+        exams.review_choices(None, None, [first, base, base])

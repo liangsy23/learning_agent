@@ -58,7 +58,8 @@ export function useReadingProgress(request:Api,source:StudySource,title:string,r
     setFailed(false);
     if(!restored.current) {
       restored.current=true;
-      void latest.current.request(path).then(state=>{
+      void latest.current.request(path+'?history=true').then(result=>{
+        const state=result?.history?.find((entry:{source:StudySource})=>locationOf(entry.source)===key)||result;
         if(cancelled||disturbed.current||key!==latest.current.key||locationOf(state?.source)!==key)return;
         if(scroll.current)scroll.current.scrollTop=state.position||0;
         last.current=key+':'+Math.round(scroll.current?.scrollTop||0);

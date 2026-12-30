@@ -1,14 +1,16 @@
 """Plan an exam in the student's normal conversation; only Start opens a paper."""
 import re
-from types import SimpleNamespace
+from dataclasses import dataclass
+from time import time
 from uuid import UUID, uuid5
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from . import exams
 from .agent_schema import messages
+from .exam_schema import exams as papers
 from .classroom_schema import courses
 from .db import Asset
 from .library_index import ready
@@ -17,12 +19,13 @@ from .workspace import Source
 
 
 class Plan(BaseModel):
+    title: str = Field(default="", max_length=72)
     requirements: str = Field(min_length=1, max_length=1100)
     minutes: int | None = Field(default=None, ge=1, le=180)
     # Numbers refer to this request's server-owned list, never client/model UUIDs.
     material: int | None = Field(default=None, ge=1)
     whole_chapter: bool = False
-    question: str = Field(default="", max_length=220)
+    question: str = Field(default="", max_length=220, description="只填缺失条件的追问。若可出卷填空字符串。禁止填写考题。")
     choices: list[str] = Field(default_factory=list, max_length=4)
 
 
@@ -37,17 +40,61 @@ def requested(body):
         and not re.search(r"不要|别|取消|上次|复盘|之前|批改|错题", body.text))
 
 
-def previous(db, run):
-    """Only a pending clarification or an explicit quote continues a plan."""
-    quoted = run["payload"].get("quoted_message_id")
-    stmt = select(messages.c.data).where(messages.c.conversation_id == run["conversation_id"],
-                                          messages.c.role == "assistant")
+def plan_message(db, conversation_id, quoted=None):
+    stmt = select(messages.c.data).where(messages.c.conversation_id == str(conversation_id),
+                                        messages.c.role == "assistant")
     if quoted:
-        stmt = stmt.where(messages.c.id == quoted)
-    prev = (db.scalar(stmt.order_by(messages.c.ordinal.desc()).limit(1)) or {}).get("exam")
-    if prev and (quoted or prev.get("state") == "clarify"):
+        stmt = stmt.where(messages.c.id == str(quoted))
+    return (db.scalar(stmt.order_by(messages.c.ordinal.desc()).limit(1)) or {}).get("exam") or {}
+
+
+def revising(text):
+    return (re.search(r"(?:改(?:成|为|考|一下|下|到)|换(?:成|为)|缩短|加长|调整|只(?:出|考|要|留)|再加|多出|少出|"
+                      r"难一?点|简单一?点|别出|不要出|题量|题型|难度|时长)", text)
+            and re.search(r"(?:分钟|小时|刻钟|选择|填空|题|简答|多选|单选|判断|计算|题量|难度|时长|考点|"
+                          r"难一?点|简单一?点|改考|只考|考卷|卷子|试卷)", text)
+            and not re.search(r"(?:课表|笔记|请解释|解释一下|为什么|不想考|不考了|取消考试|不要改|不改|别改)", text))
+
+
+def followup(db, key, owner, body):
+    """A terse amendment in normal chat applies only to the immediately preceding unstarted paper."""
+    if (body.capability != "chat" or body.method or body.config.get("study") or body.config.get("speaking_practice")
+            or body.note_id or body.attachment_ids or body.workspace_ref or body.line_state or not revising(body.text)):
+        return False
+    prev = plan_message(db, key, body.quoted_message_id)
+    if prev.get("state") != "ready":
+        return False
+    return db.scalar(select(papers.c.state).where(papers.c.owner == owner, papers.c.id == prev["id"])) == "ready"
+
+
+def previous(db, run):
+    quoted = run["payload"].get("quoted_message_id")
+    prev = plan_message(db, run["conversation_id"], quoted)
+    if prev.get("state") == "clarify" or (prev.get("state") == "ready" and (quoted or revising(run["text"]))):
         return prev
     return {}
+
+
+@dataclass
+class Prepared:
+    """Private answer keys stay in memory until the worker can commit the matching receipt."""
+    questions: list[dict]
+    replaces: str | None
+
+
+def publish(db, owner, card, paper):
+    if paper.replaces:
+        replaced = db.scalar(update(papers).where(
+            papers.c.id == paper.replaces, papers.c.owner == owner, papers.c.state == "ready"
+        ).values(state="replaced").returning(papers.c.id))
+        if not replaced:
+            return False
+    db.execute(papers.insert().values(
+        id=card["id"], owner=owner, topic=card["requirements"], minutes=card["minutes"],
+        source=card["source"], paper=paper.questions, answers=[""] * len(paper.questions),
+        delivery={"mode":"independent","title":card.get("title")},
+        revision=0, started_at=int(time()), ends_at=0, state="ready"))
+    return True
 
 
 def catalogue(db, owner, course_id, asset_ids):
@@ -66,7 +113,7 @@ def catalogue(db, owner, course_id, asset_ids):
 
 
 GUIDANCE = """你负责和学生商量一份试卷，当前不要出题。根据之前已说的和这次补充合并出 requirements，
-requirements 用简练自然的一句话记录学生明确给出的学科、范围、题量、题型、难度、目的和时长。不要列字段，不要把选项、模型建议或估计时间当学生要求。最新指示优先。
+title 写内容和目的，像“波导模式 · 基础自测”，20 字以内。不要在标题写文件名、题量、时长。\nrequirements 用简练自然的一句话记录学生明确给出的学科、范围、题量、题型、难度、目的和时长。不要列字段，不要把选项、模型建议或估计时间当学生要求。最新指示优先。学生若已给题干，请将要考的知识点写入 requirements。完整题干会自动传给命题环节，不要写进 question。
 用户补充目的、题型或时长，不代表改变以前已明确的范围。期末模拟表示难度与方式，不自动扩大到全书。
 如果目标和范围足够，直接定稿，question 留空，不做重复确认。学生说了时间则换算成分钟。
 只说一章考考我，没有说明侧重或题型和时长时，先问最影响内容的一个问题，给出 2 到 3 个有区别、
@@ -83,6 +130,10 @@ requirements 用简练自然的一句话记录学生明确给出的学科、范�
 def prepare(db, run):
     owner, payload = run["owner"], run["payload"]
     last = previous(db, run)
+    replaces = last.get("id") if last.get("state") == "ready" else last.get("amends")
+    if replaces and db.scalar(select(papers.c.state).where(
+            papers.c.owner == owner, papers.c.id == replaces)) != "ready":
+        return "原试卷已经开始或有新的版本，不能直接修改。需要的话可以另出一份。", None, None
     origin = payload.get("source") or last.get("source") or {}
     explicit = [a["id"] for a in payload.get("attachments", [])]
     if origin.get("asset_id") and not explicit:
@@ -90,7 +141,7 @@ def prepare(db, run):
     available = catalogue(db, owner, origin.get("course_id") or payload.get("course_hint"), explicit)
     if explicit and not available:
         return "所选资料还没有可读的正文。等处理完成后再试，或换一份课件。", dict(
-            state="clarify", requirements=run["text"][:1100], source=origin)
+            state="clarify", requirements=run["text"][:1100], source=origin, amends=replaces), None
     plan = exams.model(db, owner, GUIDANCE, {
         "previous": {k: last[k] for k in ("requirements", "question", "minutes", "said") if k in last},
         "request": run["text"][:4000], "current_page": origin.get("page"),
@@ -112,6 +163,8 @@ def prepare(db, run):
     card = dict(state="clarify", requirements=plan.requirements, said=said, minutes=plan.minutes if timed else None,
                 source=source.model_dump(mode="json") if source else None,
                 material_name=selected.name if selected else None)
+    if replaces:
+        card["amends"] = replaces
     if not selected and (explicit or plan.material):
         plan.question = "要用哪份资料出题？可以直接说文件名，或从资料库选一份。"
         plan.choices = [r.name for r in list(available.values())[:3]]
@@ -130,7 +183,11 @@ def prepare(db, run):
         card["asking"] = "purpose"
         plan.question = "这次主要想检查什么？也可以直接说想考哪类题。"
         plan.choices = ["快速自测", "期末模拟", "针对薄弱点"]
-    elif known and (last.get("asking") == "time" and timed or delegated) and not (explicit and not selected):
+    elif ((selected or not (explicit or plan.material)) and known and
+          (delegated or (timed and (last.get("asking") == "time" or
+                          re.search(r"(?:选择|填空|计算|简答|单选|多选|判断|推导|论述|证明)题|[0-9一二两三四五六七八九十]+道", text))))):
+        # A complete brief needs no confirmation. Do not surface a sample question
+        # (occasionally returned in the clarification field) before the timer starts.
         plan.question = ""
     if not origin and not last and re.fullmatch(
             r"(?:请|我|想|做|来|帮|给|一[次场张套个份]|开始|准备|要|安排|[，。,.！!\s])*(?:模拟考试|模拟考|考考我|小测验|测测我|模拟卷)[吧。！!\s]*", text):
@@ -152,18 +209,23 @@ def prepare(db, run):
     if plan.question.strip():
         card.update(question=plan.question.strip(),
                     choices=list(dict.fromkeys(c.strip()[:120] for c in plan.choices if c.strip())))
-        return card["question"], card
-    # A resumed worker must return the very same paper, never begin another clock.
+        return card["question"], card, None
+    # A resumed worker uses the same id. Only a live, uncancelled turn can publish.
     body = exams.Create(id=uuid5(UUID(run["id"]), "exam"), topic=plan.requirements,
                         minutes=card["minutes"] or last.get("minutes") or 10, source=source, defer_start=True,
                         whole_chapter=bool(selected and (plan.whole_chapter or re.search(
-                            r"章|整份|整本|全套", plan.requirements) or not explicit)
+                            r"章|整份|整本|全套", plan.requirements) or last.get("whole_chapter") or not explicit)
                             and not re.search(r"本页|这[一]?页|当前页", plan.requirements)))
     try:
-        result = exams.create(body, SimpleNamespace(id=owner), db)
+        info, origins = exams.exam_material(db, owner, source, body.topic, body.whole_chapter)
+        questions = exams.generate_paper(db, owner, body, info, origins, brief=said)
     except HTTPException as exc:
         if exc.status_code != 422:
             raise
-        return str(exc.detail), {**card, "question": str(exc.detail)}
-    card.update({k: result[k] for k in ("id", "state", "minutes", "question_count", "covered_pages") if k in result})
-    return "试卷准备好了。点开始后计时，离开这里也能在作业本里找回。", card
+        return str(exc.detail), {**card, "question": str(exc.detail)}, None
+    card.pop("amends", None)
+    card.update(id=str(body.id), state="ready", title=exams.short_title(plan.title, plan.requirements), minutes=body.minutes, question_count=len(questions),
+                whole_chapter=body.whole_chapter,
+                covered_pages=sorted({q["origin"]["page"] for q in questions if q.get("origin", {}).get("asset_id")}))
+    intro = "已按新要求调整试卷。" if replaces else "试卷准备好了。"
+    return intro + "点开始后计时，离开这里也能在作业本里找回。", card, Prepared(questions, replaces)
