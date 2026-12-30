@@ -1,0 +1,211 @@
+/* Keep the editor available while long tools and attachment lists scroll. */
+.calm-app.desktop-app .desktop-assistant .chat-footer.chat-surface {
+  display:flex; flex-direction:column; gap:4px; overflow:visible;
+  min-height:0; max-height:calc(100% - 72px); padding-block:6px 14px;
+}
+.chat-surface > :is(.chat-options,.workspace-preferences,.composer-card,.chat-status-line) {
+  width:100%; max-width:750px; margin-inline:auto;
+}
+.desktop-app .chat-surface .chat-options {
+  min-height:0; flex:0 1 auto; overflow-y:auto; overscroll-behavior:contain;
+  scrollbar-width:thin; max-height:44dvh; color:#4d5661;
+}
+.desktop-app .chat-options:empty {display:none}
+.desktop-app .chat-surface .workspace-preferences[hidden] {display:none}
+.desktop-app .desktop-assistant .assistant-head .assistant-tools .calm-icon[aria-expanded=true] {background:#eef1f4;border-radius:10px}
+.desktop-app .chat-options .wm-teach header .wm-row {flex:1;min-width:0;justify-content:flex-start;gap:4px;margin:0}
+.desktop-app .chat-options .wm-teach header .wm-row button {margin:0; padding-inline:8px}
+.desktop-app .chat-options .wm-teach header .wm-row small {width:100%}
+.desktop-app .chat-surface .workspace-preferences {
+  margin-block:0; flex:none; gap:2px; padding:1px 0; scrollbar-width:none;
+}
+.desktop-app .chat-surface .workspace-preferences select,
+.desktop-app .chat-surface .workspace-preferences select:has(option:checked:not([value=""]):not([value="auto"])),
+.desktop-app .chat-surface .passage-actions select {
+  width:auto;min-width:0; flex:0 0 auto; field-sizing:content; min-height:34px;
+  color:#555e69; background-color:transparent; font-size:13px;
+  padding:5px 19px 5px 8px!important; border:none; border-radius:8px; cursor:pointer;
+}
+.desktop-app .chat-surface .workspace-preferences select:is(:hover,:focus-visible),
+.desktop-app .chat-surface .workspace-preferences select:has(option:checked:not([value=""]):not([value="auto"])) {
+  color:#222b33; background-color:#f0f2f4;
+}
+.desktop-app .chat-options :is(.wm-card,.wm-teach,.research-mode) {
+  margin-block:0; background:#f7f8f9;color:#3e4854; border:none; border-radius:10px; padding:8px 10px;
+}
+.desktop-app .chat-options .wm-teach {background:none;padding:0 4px}
+.desktop-app .chat-options .wm-teach header {flex-wrap:nowrap}
+.desktop-app .chat-options .wm-teach header span,
+.desktop-app .chat-options .wm-teach details {font-size:14px; color:#4d5661; line-height:1.55}
+.desktop-app .chat-options :is(.wm-row,.passage-actions,.research-mode,.chat-visual-choice) {
+  display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-block:0; font-size:14px;
+}
+.desktop-app .chat-options :is(.research-mode,.chat-visual-choice) {justify-content:space-between; padding:5px 8px}
+.desktop-app .chat-options :is(.research-mode,.chat-visual-choice) select {width:auto; font-size:14px; min-height:34px; padding-block:4px}
+.desktop-app .chat-options .chat-status-line {font-size:13px; margin:4px 6px; line-height:1.5}
+.desktop-app .chat-options :is(.wm-row,.wm-card,.passage-actions,.chat-visual-choice) button:not(.wm-primary),
+.desktop-app .chat-options .next-strip {
+  min-height:34px; padding:6px 10px; background:#f0f2f4; color:#303944;
+  border-radius:8px; font-size:13px; border:none; font-weight:500;
+}
+.desktop-app .chat-options .wm-row:not(:empty) {margin:4px 0}
+.desktop-app .chat-options .wm-card header button {white-space:nowrap}
+.desktop-app .chat-options .wm-card button:not(.wm-primary) {background:#fff; border:1px solid #e1e5e9}
+.desktop-app .chat-surface .composer-card {
+  min-height:0;display:flex;flex-direction:column;margin-block:0;flex:0 0 auto;
+  max-height:min(36dvh,290px);overflow-y:auto;scrollbar-width:thin;
+}
+.desktop-app .chat-surface .composer-card > * {flex-shrink:0}
+.desktop-app .chat-surface .composer-card:not(:has(.composer-context-bar,.agent-attachment-list)){
+  overflow:visible;max-height:none;
+}
+.desktop-app .chat-surface .composer-card .composer {
+  position:sticky; bottom:0; flex:none; width:100%; background:white; box-shadow:0 1px 6px #1620320b;
+}
+.desktop-app .chat-surface .composer textarea:is(:focus,:focus-visible) {outline:none; box-shadow:none; border-color:transparent}
+.desktop-app .chat-surface .composer:focus-within {border-color:#6985a5; box-shadow:0 0 0 2px #5078a320}
+.desktop-app .chat-surface .composer-context-bar .context-chip {color:#333d49;background:#f2f4f6;font-size:13px}
+.desktop-app .chat-surface .composer-card > .desktop-muted {font-size:12px;line-height:1.55;color:#626d79}
+.desktop-app .chat-previous {text-align:center;color:#626d79;line-height:2.1;font-size:13px;background:#f6f7f8}
+.desktop-app .desktop-assistant .assistant-head {display:flex;justify-content:space-between;gap:8px}
+.desktop-app .desktop-assistant .assistant-head .assistant-tools {position:static;display:flex;margin-left:auto}
+.desktop-app .desktop-assistant .assistant-head .assistant-tools button {position:static;flex:none}
+.desktop-app .chat-surface .chat-status-line {max-height:14dvh;overflow-y:auto}
+@media(max-height:520px) {
+  .calm-app.desktop-app .desktop-assistant .chat-footer.chat-surface {padding-block:3px 5px;gap:2px}
+  .desktop-app .chat-surface .chat-options {max-height:31dvh}
+  .desktop-app .chat-surface .composer textarea {max-height:15dvh}
+  .desktop-app .chat-surface .workspace-preferences select {min-height:32px}
+}
+@media(max-width:380px) {
+  .desktop-app .chat-surface .workspace-preferences select,
+  .desktop-app .chat-surface .workspace-preferences select:has(option:checked:not([value=""]):not([value="auto"])) {
+    font-size:12px; padding-inline:5px 16px!important;
+  }
+}
+
+/* The add menu opens by its trigger. Longer lists use the screen edge. */
+.calm-app.desktop-app .assistant .calm-overlay.chat-sheet-overlay,
+.calm-app.desktop-app .assistant .calm-overlay.chat-sheet-overlay:has(.agent-sheet[aria-label="添加"]) {
+  background:#1c27351a; padding:0; justify-content:flex-end; align-items:stretch; z-index:130;
+}
+.desktop-app .assistant .chat-sheet-overlay.alan-history {justify-content:flex-start}
+.desktop-app .assistant .chat-sheet-overlay .agent-sheet.chat-sheet {
+  width:min(100vw,430px);height:100%;max-height:100%;outline:none;box-shadow:0 10px 40px #13233314;
+  border-radius:0;padding:14px 20px max(18px,env(safe-area-inset-bottom));margin:0; min-width:0;
+}
+.desktop-app .assistant .chat-sheet-overlay .agent-sheet.chat-sheet-add {
+  position:fixed;left:var(--chat-add-left,12px);bottom:var(--chat-add-gap,70px);
+  width:min(330px,96vw);height:auto;max-height:calc(100dvh - var(--chat-add-gap,70px) - 12px);
+  border:1px solid #e7eaed; border-radius:16px; padding:10px;
+}
+.desktop-app .chat-sheet > .agent-sheet-head {
+  min-height:46px;flex:none;gap:8px;margin:0 0 10px;display:flex;align-items:center;
+}
+.desktop-app .assistant .chat-sheet-add > .agent-sheet-head {margin:0 0 4px;padding-left:8px}
+.desktop-app .assistant .chat-sheet > .agent-sheet-head h2 {font-size:18px;font-weight:600;color:#202831}
+.desktop-app .chat-sheet .agent-sheet-head button,.chat-profile .memory-drawer__head button {
+  display:flex;align-items:center;justify-content:center;gap:4px;min-width:40px;min-height:40px;
+  color:#394654;font-size:14px;border:0;border-radius:8px;background:transparent;
+}
+.desktop-app .chat-sheet .agent-sheet-head svg,.chat-profile .memory-drawer__head svg {width:20px;height:20px}
+.desktop-app .assistant .chat-sheet-add > button {
+  min-height:44px;font-size:15px; border-radius:8px;padding:8px 10px;flex:none;
+}
+.desktop-app .chat-sheet-add > button svg {flex:none}
+.desktop-app .assistant .chat-sheet .agent-history-list {max-height:none;min-height:0;flex:1;overflow:auto}
+.desktop-app .assistant .chat-sheet-material > input {flex:none;margin-bottom:8px}
+.desktop-app .assistant .chat-sheet-material .agent-history-list button {
+  display:grid;width:100%;text-align:left;gap:4px;line-height:1.5;
+  padding:12px 4px; font-size:15px; border-bottom:1px solid #ebedf0;
+}
+.desktop-app .chat-sheet-material .agent-history-list button > span {overflow-wrap:anywhere;white-space:normal}
+.desktop-app .chat-sheet-material .agent-history-list small {font-size:13px;color:#606a77;overflow-wrap:anywhere}
+.desktop-app .chat-sheet-material .agent-history-list small span {white-space:nowrap}
+.desktop-app .chat-sheet-empty {color:#606a77;font-size:14px;text-align:center;margin:36px 0}
+.desktop-app .chat-sheet .agent-knowledge-list .chat-group-member {font-size:14px;color:#404b59;line-height:1.55}
+.desktop-app .chat-sheet .agent-knowledge-list .chat-group-member span {color:#677181}
+.desktop-app .chat-sheet .speech-practice p {color:#505b68;line-height:1.65;margin:0 0 12px}
+.desktop-app .chat-sheet :is(.speech-practice button,.history-quick button,.agent-knowledge button.plain) {
+  padding:8px 12px;min-height:40px;background:#f1f3f5;color:#293441;border-radius:9px;font-size:14px;
+}
+.desktop-app .chat-sheet .speech-practice button.chat-speech-start {background:#243242;color:white}
+.desktop-app .chat-sheet .history-quick {margin-top:auto; flex:none;padding-top:12px;border-top:1px solid #e7ebee}
+.desktop-app .chat-sheet .history-quick form {width:100%}
+.desktop-app .chat-sheet .agent-list-tabs {flex:none;gap:4px}
+.desktop-app .chat-sheet .agent-list-tabs button[aria-pressed=true] {background:#eceff1;color:#20272f;font-weight:600}
+.desktop-app .chat-sheet-history .agent-list-tabs button:last-child {margin-left:auto}
+.desktop-app .chat-sheet .agent-history-row button {padding:12px 5px}
+.desktop-app .chat-sheet .agent-history-row button.plain {color:#5b6875;font-size:13px}
+@media(max-width:700px),(max-height:520px) {
+  .desktop-app .assistant .chat-sheet-overlay .agent-sheet.chat-sheet-add {
+    width:100%;left:0;bottom:0;max-height:94dvh; border-radius:18px 18px 0 0;
+    padding:8px 14px max(14px,env(safe-area-inset-bottom));
+  }
+}
+@media(max-height:520px) and (min-width:500px) {
+  .desktop-app .assistant .chat-sheet-overlay .agent-sheet.chat-sheet-add {
+    width:min(470px,100%); height:100%; max-height:100%; left:auto;right:0;top:0;border-radius:0;
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:3px;
+  }
+  .desktop-app .chat-sheet-add :is(.agent-sheet-head,p) {grid-column:1/-1}
+  .desktop-app .assistant .chat-sheet-add > button {min-height:48px}
+}
+
+/* Keep the dialog itself as the scroll container so Back restores the result. */
+.calm-app.desktop-app.alan-search.chat-search .desktop-overlay > .desktop-dialog {
+  --search-head:56px; padding:0 18px 20px; scroll-padding-top:calc(var(--search-head) + 104px);
+}
+.chat-search .desktop-dialog > header,.chat-search-fields {position:sticky;z-index:2;background:white}
+.chat-search .desktop-dialog > header {height:var(--search-head);top:0;margin:0;align-items:center}
+.chat-search .desktop-dialog > header button {width:40px;height:40px}
+.chat-search-fields {top:var(--search-head);padding:2px 0 10px;border-bottom:1px solid #e6e9ed}
+.chat-search .chat-search-filters {margin-top:8px;display:flex;background:#f3f5f6;padding:3px;gap:2px;border-radius:10px}
+.chat-search .chat-search-filters button {flex:1 0 auto;width:auto;min-height:35px;padding:3px;color:#4b5562;border-radius:7px;font-size:14px}
+.chat-search .chat-search-filters button[aria-pressed=true] {background:white;color:#192431;font-weight:600;box-shadow:0 1px 3px #2334471a}
+.chat-search .chat-hit {padding:6px 0;border-bottom:1px solid #ebedf0}
+.chat-search .chat-hit .alan-result {display:grid;gap:6px;padding:10px 6px;line-height:1.55;font-size:15px;color:#232d39}
+.chat-search .chat-hit .alan-result span {overflow:visible;white-space:normal;overflow-wrap:anywhere;text-overflow:clip}
+.chat-search .alan-result :is(.chat-hit-title,.chat-hit-detail) {display:flex;align-items:flex-start;gap:8px;min-width:0}
+.chat-search .chat-hit-title svg {margin-top:3px;color:#627081}
+.chat-search .chat-hit-detail {font-size:14px;color:#536171}
+.chat-search .chat-hit-detail b {font-size:13px;font-weight:600;color:#33404f;white-space:nowrap}
+.chat-search mark {color:inherit;background:#ffedab;border-radius:3px}
+@media(max-width:390px){
+  .calm-app.desktop-app.alan-search.chat-search .desktop-overlay > .desktop-dialog {padding-inline:10px}
+  .chat-search .chat-search-filters button {padding-inline:1px;font-size:13px}
+}
+@media(max-height:520px){
+  .calm-app.desktop-app.alan-search.chat-search .desktop-overlay > .desktop-dialog {--search-head:44px}
+}
+
+.desktop-app .desktop-dialog .chat-account-note {color:#596674;font-size:13px;line-height:1.6;margin:0 0 10px}
+.desktop-app:has(.desktop-account-menu) .chat-surface .workspace-preferences {visibility:hidden}
+.desktop-app .desktop-dialog .desktop-account-menu label {font-size:14px}
+.chat-profile.modal-backdrop {
+  display:flex;justify-content:flex-end;align-items:stretch;padding:0;background:#1a283619;backdrop-filter:none;z-index:135;
+}
+.chat-profile .memory-drawer {
+  display:block;width:min(100%,510px);height:100%;max-height:none;border-radius:0;border:none;
+  background:white;padding:0 18px 24px;color:#24303d;overscroll-behavior:contain;scroll-padding-top:68px;
+}
+.chat-profile .memory-drawer__head {position:sticky;top:0;background:white;z-index:1;align-items:center;min-height:60px}
+.chat-profile .memory-card {padding:14px 0;gap:8px;border:none;border-top:1px solid #e4e8ec;background:white;border-radius:0;min-width:0}
+.chat-profile .memory-card__top {flex-wrap:wrap}
+.chat-profile .memory-card__top .pill-badge {color:#202b37;background:none;font-size:16px;padding:0;border:none;font-weight:600}
+.chat-profile .memory-card__body {color:#465463;line-height:1.65;overflow-wrap:anywhere}
+.chat-profile .memory-card .chip-row {display:flex;gap:6px;flex-wrap:wrap}
+.chat-profile .memory-card :is(.focus-pill,.micro-chip) {
+  width:100%;height:auto;white-space:normal;overflow-wrap:anywhere;padding:10px 12px;
+  text-align:left;line-height:1.65;background:#f4f6f8;border:0;border-radius:9px;color:#2e3b49;font-size:14px;
+}
+.chat-profile .memory-card .focus-pill span {display:block;font-size:13px;color:#566577;margin-bottom:3px}
+.chat-profile .memory-card :is(.micro-chip,.focus-pill):hover {background:#e9edf1}
+.chat-profile .memory-card .course-tag {white-space:normal;overflow-wrap:anywhere;color:#526070}
+.chat-profile .memory-card :is(.chat-cancel,.icon-ghost-btn) {min-height:36px;padding:6px 12px;font-size:14px;color:#33404f;background:#f0f2f4;border-radius:8px}
+.chat-profile .memory-card textarea {min-height:96px;font-size:15px;line-height:1.6}
+@container (min-width:590px) {
+  .desktop-app .chat-options .wm-wave:has(>p) > header {grid-column:1/2}
+  .desktop-app .chat-options .wm-wave > p {grid-area:1/2;align-self:center;margin:0;font-size:13px}
+  .desktop-app .chat-options .wm-wave > button {grid-area:2/2;align-self:end}
+}

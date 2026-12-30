@@ -69,7 +69,7 @@
   .desktop-app .desktop-body-chat .desktop-assistant .chat-footer{padding:7px 12px 11px}
   .desktop-app .desktop-topbar .desktop-actions{gap:1px}
   .desktop-app .desktop-topbar .desktop-actions button{padding:6px}
-  .desktop-app .desktop-topbar:has(.workspace-back) .desktop-breadcrumb strong{display:none}
+  .desktop-app .desktop-topbar .workspace-back span{display:none}
   .desktop-app .desktop-topbar:has(.workspace-back) .alan-mobile{display:none}
   .desktop-app .desktop-topbar .workspace-back{max-width:40vw}
   .desktop-app .desktop-topbar.alan-top-workbook .desktop-actions>.alan-icon{display:none}
@@ -142,13 +142,6 @@
  .desktop-app button{border:1px solid ButtonText}
 }
 
-.follow-queue{margin-block:0 28px}
-.follow-queue .fq-item{border-bottom:1px solid #e1e5ec;padding:16px 0}
-.follow-queue .fq-item h3{font-size:17px;margin:5px 0 6px;line-height:1.55}
-.follow-queue .fq-item p{white-space:pre-line;overflow-wrap:anywhere;line-height:1.7}
-.follow-queue .fq-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.follow-queue button,.follow-queue summary{cursor:pointer;min-height:40px;padding:8px 6px 8px 0;color:#2158a4}
-.follow-queue :is(.fq-actions.secondary button,small){font-size:13px;color:#536076}
 .follow-queue fieldset{border:1px solid #d5dfeb;border-radius:12px;margin:14px auto;padding:12px;min-width:0}
 .follow-queue fieldset label{display:flex;align-items:center;gap:10px;min-height:42px}
 .follow-queue fieldset input{width:18px;height:18px}

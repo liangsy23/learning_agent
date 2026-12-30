@@ -145,10 +145,12 @@ internal fun WaveDialog(data:JSONObject, client:Client, close:()->Unit){
             saves=result.getJSONArray("items").objects().mapNotNull{WaveTrial.read(it.getJSONObject("state"))}
         }catch(e:CancellationException){throw e}catch(_:Exception){note="暂时无法读取试算历史"}
     }
-    Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)){
+    Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
         Surface(Modifier.fillMaxSize()){
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                Text("电压反射试算",style=MaterialTheme.typography.titleLarge)
+            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()){
+              CalmHeader("电压反射试算",close,data.optString("back","返回原稿").removePrefix("返回"))
+              Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
+                .padding(horizontal=18.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text((current?.origin?:origin).ifBlank{"无损线 · 纯电阻负载"})
                 excerpt?.let{
                     Text("本次作答选区",color=CalmMuted)
@@ -158,17 +160,20 @@ internal fun WaveDialog(data:JSONObject, client:Client, close:()->Unit){
                 OutlinedTextField(zl,{playing=false;zl=it},label={Text("负载 0–1000 Ω")},singleLine=true)
                 OutlinedTextField(volts,{playing=false;volts=it},label={Text("入射电压 −50–50 V")},singleLine=true)
                 if(current==null)Text("请补齐参数并核对范围。")else{
+                    Text("负载阻抗  ${rounded(current.zl)} Ω",style=MaterialTheme.typography.labelLarge)
                     Slider(value=current.zl.toFloat(),onValueChange={playing=false;zl=rounded(it.toDouble()).toString()},valueRange=0f..1000f,
                         modifier=Modifier.semantics{contentDescription="试算负载，单位欧姆"})
                     WavePreview(current)
                     Text("蓝色入射 →    ← 橙色反射")
                     Text("Γ = "+rounded(current.gamma)+"   反射电压 "+rounded(current.reflected)+" V")
+                    Text("传播进度  ${(phase*100).toInt()}%",style=MaterialTheme.typography.labelLarge)
                     Slider(value=phase.toFloat(),onValueChange={playing=false;phase=it.toDouble()},
                         modifier=Modifier.semantics{contentDescription="传播进度"})
-                    Row{
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(Modifier.fillMaxWidth()){
                         TextButton(onClick={if(baseline==null)baseline=current;playing=!playing}){Text(if(playing)"暂停" else "播放")}
-                        TextButton(onClick={baseline?.let(::use)}){Text("复位")}
-                        if(conversation.isNotBlank()||localKey!=null)TextButton(onClick={
+                        TextButton(colors=ButtonDefaults.textButtonColors(contentColor=CalmMuted),onClick={baseline?.let(::use)}){Text("复位")}
+                        if(conversation.isNotBlank()||localKey!=null)TextButton(colors=ButtonDefaults.textButtonColors(contentColor=CalmMuted),onClick={
                             playing=false
                             scope.launch{
                                 try{
@@ -196,7 +201,7 @@ internal fun WaveDialog(data:JSONObject, client:Client, close:()->Unit){
                 }
                 if(note.isNotEmpty())Text(note)
                 saves.forEach{v->TextButton(onClick={use(v);baseline=v}){Text("打开 "+v.origin.take(48)+" · "+v.zl+" Ω · "+rounded(v.reflected)+" V")}}
-                TextButton(onClick=close){Text(data.optString("back","返回原稿"))}
+              }
             }
         }
     }

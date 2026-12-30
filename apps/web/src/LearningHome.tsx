@@ -78,13 +78,16 @@ export function LearningHome({user,courses,lessons,notes,assets,recent,terms,ter
    <div className="lh-modes">{['书架','列表','紧凑'].map((v,i)=><button key={v} aria-pressed={mode===i} onClick={()=>{setMode(i);try{localStorage.setItem(key,String(i))}catch{}}}><CalmIcon name={['grid','list','layers'][i]}/>{v}</button>)}</div>
   </div>
   <div className={'lh-courses mode-'+mode}>{visible.map((c,i)=>{
-   const {colors,path}=cover(c.name,c.cover)
+   const {colors,path}=cover(c.name,c.cover||(/通信与网络|网络综合/.test(c.name)?'network':undefined))
+   const split=c.name.match(/^(.{3,})(综合实验|课程设计|实验|实训|实践)([（(].+[）)])?$/)
    const n=notes.find(n=>n.source.course_id===c.id),a=assets.find(a=>a.course_id===c.id&&!isAttachmentAsset(a))
-   const caption=c.category||(!term&&terms.length>1?c.term:'')||n?.title||a?.name||c.teacher||''
+   const showTerm=!term&&terms.length>1
+   const caption=showTerm?c.term:c.category||n?.title||a?.name||c.teacher
+   const kind=showTerm?'学期':c.category?'类别':n?'笔记':a?'课件':'教师'
    return <div key={c.id}><button title={c.name} className="lh-cover" style={{background:mode===0?colors[0]:'',color:mode===0?colors[1]:''}} onClick={()=>choose(c)}>
-    {mode===0&&<svg aria-hidden="true" viewBox="0 0 100 70"><path d={path} fill="none" stroke="currentColor" strokeWidth=".8"/></svg>}<strong>{c.name}</strong>{mode===0&&<i>{String(i+1).padStart(2,'0')}</i>}
+    {mode===0&&<svg aria-hidden="true" viewBox="0 0 100 70"><path d={path} fill="none" stroke="currentColor" strokeWidth=".8"/></svg>}<strong>{split?<>{split[1]}<span style={{whiteSpace:'nowrap'}}>{split[2]}{split[3]}</span></>:c.name}</strong>{mode===0&&<i>{String(i+1).padStart(2,'0')}</i>}
    </button>
-   {caption&&<button className="lh-caption" onClick={()=>!term&&terms.length>1?choose(c):n?note(n):a?file(a):choose(c)}><CalmIcon name={!term&&terms.length>1?'calendar':n?'edit':a?'file':'book'}/><span>{caption}</span></button>}</div>
+   {caption&&<button className="lh-caption" title={caption} onClick={()=>showTerm||c.category?choose(c):n?note(n):a?file(a):choose(c)}><span>{kind} · {caption}</span></button>}</div>
   })}</div>
   {!visible.length&&<button className="lh-open" onClick={manage}><CalmIcon name="plus"/>导入课表或添加课程</button>}
  </div>

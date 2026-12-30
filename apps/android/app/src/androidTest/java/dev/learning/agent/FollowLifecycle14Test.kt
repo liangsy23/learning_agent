@@ -7,7 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
 import org.junit.Test
 
-/** The test account is disposable and contains exactly one pending two-part exercise. */
+/** The isolated account contains pending two-part exercises and a single open check. */
 class FollowLifecycle14Test {
     @get:Rule val screen = createAndroidComposeRule<MainActivity>()
     private val ui=CurrentUi(screen)
@@ -26,20 +26,21 @@ class FollowLifecycle14Test {
         }
         ui.waitText(title)
     }
+    private fun actions(kind:String) {
+        val trigger = hasContentDescription("更多跟进操作") and hasAnyAncestor(hasTestTag("follow-actions-$kind"))
+        screen.onAllNodes(trigger).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+    }
     @Test fun practiceLaterIgnoreUndo() {
         start()
         for(label in listOf("明天再看","忽略")) {
             ui.waitText("试两道新题")
-            val anchor=screen.onNodeWithText("试两道新题").fetchSemanticsNode().boundsInRoot.top
-            val buttons=screen.onAllNodes(hasText(label) and hasClickAction())
-            val nearest=buttons.fetchSemanticsNodes().withIndex()
-                .filter{ it.value.boundsInRoot.top > anchor }
-                .minBy{ it.value.boundsInRoot.top }.index
-            buttons[nearest].performSemanticsAction(SemanticsActions.OnClick)
+            val before=count("试两道新题")
+            actions("practice")
+            ui.click(label)
             ui.waitText("撤销上一步")
-            check(count("试两道新题")==0)
+            check(count("试两道新题")==before-1)
             screen.onNodeWithText("撤销上一步").performSemanticsAction(SemanticsActions.OnClick)
-            screen.waitUntil(12000){count("试两道新题")==1 && count("撤销上一步")==0}
+            screen.waitUntil(12000){count("试两道新题")==before && count("撤销上一步")==0}
         }
     }
     @Test fun followupDecisionUndo() {
@@ -52,6 +53,8 @@ class FollowLifecycle14Test {
         ui.waitText("核对记录")
         for(action in listOf("明天再看","完成","忽略")) {
             check(count("核对记录")==1)
+            actions("check")
+            if(action=="明天再看") ui.captureReview("A02-actions")
             choose(action)
             ui.waitText("撤销上一步")
             check(count("核对记录")==0)
@@ -65,6 +68,7 @@ class FollowLifecycle14Test {
     }
     @Test fun reminderPreviewThenChangeState() {
         start()
+        ui.captureReview("A02-follow")
         val title="检查课题报告"+System.currentTimeMillis().toString().takeLast(5)
         ui.icon("添加跟进")
         screen.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("明晚八点提醒我检查作业")
@@ -80,6 +84,7 @@ class FollowLifecycle14Test {
             locate(title)
             ui.click(title)
             ui.waitText(action)
+            if(action=="暂停提醒") ui.captureReview("A02-reminder")
             ui.click(action)
             screen.waitUntil(10000){ count("结束跟进")==0 }
         }

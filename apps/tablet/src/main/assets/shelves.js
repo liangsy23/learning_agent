@@ -79,18 +79,18 @@ window.AlanShelves=(()=>{
  function taskRow(work,list){
   const c=subject(work.courseId,list),doc=chosen(work),s=status(work);
   const count=work.pageIds?.length||work.pages?.length||1;
-  const detail=doc?title(doc)+'　·　'+count+' 页作答':count+' 页作答';
-  const label=(c?c.name+'　·　':'')+work.name;
+  const hint=work.assignment?.question||work.assignment?.requirement||'';
+  const detail=[doc?title(doc):hint||(!c?'未分科':''),count+' 页作答'].filter(Boolean).join(' · ');
+  const label=(c?c.name+' · ':'')+work.name;
   const token=c?symbols[tone(c)]:glyph('NotebookPen');
   return `<div class="sh-task" data-book="${esc(work.id)}">
    <button class="sh-open" data-sh="open">
     <span class="sh-token sh-tone${c?tone(c):'Plain'}">${token}</span>
-    <span class="sh-stack"><b>${esc(label)}</b><small>${c?'':'未分科　·　'}${esc(detail)}</small></span>
+    <span class="sh-stack"><b>${esc(label)}</b><small>${esc(detail)}</small>
+      <span class="sh-meta"><span data-state="${esc(s)}">${esc(s)}</span><time>${dateLabel(work.updated)}</time></span>
+    </span>
    </button>
-   <button class="sh-state" data-sh="edit" data-state="${esc(s)}" title="修改名称、课程或完成状态" aria-label="编辑作业 ${esc(work.name)}，${esc(s)}">
-    <i></i>${esc(s)}${glyph('ChevronDown')}
-   </button>
-   <button data-sh="open" class="sh-arrow" aria-label="打开 ${esc(work.name)}"><span class="sh-date">${dateLabel(work.updated)}</span>${glyph('ChevronRight')}</button>
+   <button class="sh-edit" data-sh="edit" title="修改名称、课程或完成状态" aria-label="编辑作业 ${esc(work.name)}，${esc(s)}">${glyph('PenLine')}</button>
   </div>`
  }
  function mount(host,html,click){
@@ -154,19 +154,23 @@ window.AlanShelves=(()=>{
  }
  function tasks(host){
   const list=courseList(),states=['全部','进行中','待订正','已订正','已完成'];
+  if(byCourse&&!subject(byCourse,list))byCourse='';
   const rows=books.filter(b=>(!byCourse||b.courseId===byCourse)&&(filter==='全部'||status(b)===filter));
   if(order==='course')rows.sort((a,b)=>(subject(a.courseId,list)?.name||'未分科').localeCompare(subject(b.courseId,list)?.name||'未分科','zh-CN')||newest(a,b));
   else if(order==='name')rows.sort((a,b)=>a.name.localeCompare(b.name,'zh-CN',{numeric:true}));
   else rows.sort(newest);
   const tabs=states.filter(s=>s!=='已订正'||filter===s||books.some(b=>status(b)===s)).map(s=>
    '<button data-sh="filter" aria-pressed="'+(s===filter)+'">'+s+'</button>').join('');
-  const root=mount(host,`<div class="sh-heading sh-head"><h1>${embedded?'作业本':'我的作业'}</h1>${action('new','新建作业','Plus','cta')}</div>
-    <div class="sh-filters"><div class="sh-tabs">${tabs}</div>
-     <div class="sh-sort"><select aria-label="作业排序"><option value="updated">按最近编辑</option><option value="name">按作业名称</option><option value="course">按所属课程</option></select>${glyph('ChevronDown')}</div>
-    </div>
-    ${embedded&&list.length?'<select id="taskCourse" aria-label="按课查找作业">'+option('','全部课程')+list.map(c=>option(c.id,c.name)).join('')+'</select>':''}
-    <div class="sh-rows">${rows.map(b=>taskRow(b,list)).join('')||'<p class="sh-empty">'+(filter==='全部'?'还没有作业。':'没有「'+filter+'」的作业。')+'</p>'}</div>
-    <div class="sh-hint">${action('growth','查看订正记录'+glyph('ChevronRight'),'ClipboardCheck')}</div>`,(act,b)=>{
+  const coursePicker=embedded&&list.length?`<label class="sh-course"><select id="taskCourse" aria-label="按课查找作业">${option('','全部课程')+list.map(c=>option(c.id,c.name)).join('')}</select>${glyph('ChevronDown')}</label>`:'';
+  const root=mount(host,`<div class="sh-toolbar">
+    ${embedded?'':'<h1>我的作业</h1>'}
+    ${coursePicker}
+    <div class="sh-sort"><select aria-label="作业排序"><option value="updated">最近编辑</option><option value="name">作业名称</option><option value="course">所属课程</option></select>${glyph('ChevronDown')}</div>
+    ${action('new','新建作业','Plus','cta')}
+   </div>
+   <div class="sh-filters"><div class="sh-tabs">${tabs}</div></div>
+   <div class="sh-rows">${rows.map(b=>taskRow(b,list)).join('')||'<p class="sh-empty">'+(filter!=='全部'?'没有「'+filter+'」的作业。':byCourse?'这门课还没有作业。':'还没有作业。')+'</p>'}</div>
+   <div class="sh-hint">${action('growth','查看订正记录','ClipboardCheck')}</div>`,(act,b)=>{
      if(act==='new'){
       if(!embedded)return workForm();
       filter='全部';
@@ -175,9 +179,6 @@ window.AlanShelves=(()=>{
      if(act==='growth')hub().go('growth');
      if(act==='filter'){filter=b.textContent;tasks(host)}
     });
-  if(embedded){
-   root.querySelector('.sh-hint').prepend(Object.assign(document.createElement('span'),{textContent:'本机自动保存 · 联网同步笔迹'}));
-  }
   Assignment.shelf(root);
   const c=root.querySelector('#taskCourse');
   if(c){c.value=byCourse;c.onchange=()=>{byCourse=c.value;tasks(host)}}
@@ -270,7 +271,7 @@ window.AlanShelves=(()=>{
   const list=courseList(),all=library(list),courseId=initial?.id||work?.courseId||'';
   const count=books.filter(b=>(b.courseId||'')===courseId).length;
   const name=work?.name||(sourceDoc?title(sourceDoc).slice(0,55):courseId?'第 '+(count+1)+' 次作业':'作业 '+(books.length+1));
-  const mark=work?'<label class="sh-finish"><input id="shDone" type="checkbox" '+(work.done?'checked':'')+'>标记为已完成</label>':'';
+  const mark=work?'<label class="sh-finish"><input id="shDone" type="checkbox" '+(work.done?'checked':'')+'>标记为已完成</label><small class="sh-status-help">待订正和已订正会随订正记录自动更新。</small>':'';
   let choices=[];
   form(work?'编辑作业':'新建作业',`<label for="shWorkName">作业名称</label>
    <input type="text" id="shWorkName" value="${esc(name)}" maxlength="55" autocomplete="off">

@@ -52,7 +52,8 @@ export function SpeechPractice({onSend,onClose,dictate=false,available=16000}:{d
     mic.node.port.postMessage('finish');
   }
   return <section className="speech-practice">
-    {phase==='idle'&&<button type="button" onClick={()=>void start()}>开始口述</button>}
+    {phase==='idle'&&<><p>{dictate?'转写后可以核对，再放入草稿。':'用英语说一段话，核对转写后再提交反馈。'}</p>
+      <button type="button" className="chat-speech-start" onClick={()=>void start()}>开始口述</button></>}
     {phase==='starting'&&<p role="status">正在打开麦克风…</p>}
     {phase==='recording'&&<><p role="status">正在听，你说完再点结束。</p><button type="button" onClick={finish}>我说完了</button></>}
     {phase==='working'&&<p role="status">正在整理这次口述…</p>}

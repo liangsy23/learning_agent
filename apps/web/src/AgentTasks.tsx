@@ -7,6 +7,7 @@ const post=(data:unknown)=>({method:'POST',body:JSON.stringify(data)});
 export function AgentTasks({onOpen,revision,children,hasGoals}:{hasGoals?:boolean;onOpen:(conversation:string,schedule:string)=>void;revision:number;children?:ReactNode}){
   const [jobs,setJobs]=useState<Job[]>([]),[selected,setSelected]=useState<Job|null>(null),[form,setForm]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const [title,setTitle]=useState(''),[text,setText]=useState(''),[at,setAt]=useState('');
+  const [unavailable,setUnavailable]=useState(false);
   const [repeat,setRepeat]=useState(0);
   const formId=useRef(crypto.randomUUID()),command=useRef<{key:string;id:string}|null>(null);
   const editing=useRef(form);
@@ -19,8 +20,8 @@ export function AgentTasks({onOpen,revision,children,hasGoals}:{hasGoals?:boolea
       if(request!==generation.current)return;
       setJobs(next);
       if(!editing.current)setSelected(previous=>previous ? next.find(item=>item.id===previous.id)??null : null);
-      setError('');
-    }catch(e){if(request===generation.current)setError((e as Error).message);}
+      setUnavailable(false);
+    }catch{if(request===generation.current)setUnavailable(true);}
   }
   useEffect(()=>{void load();const timer=setInterval(load,10000);return()=>clearInterval(timer);},[revision]);
   async function operation(path:string,body:unknown,method='POST'){
@@ -54,14 +55,18 @@ export function AgentTasks({onOpen,revision,children,hasGoals}:{hasGoals?:boolea
   function edit(job:Job|null){
     const next=job?.state?.next_run_at||job?.schedule.run_at;
     const date=next?new Date(next):null;
-    formId.current=crypto.randomUUID();setSelected(job);setTitle(job?.title||'');setText(job?.text||'');
+    setError('');formId.current=crypto.randomUUID();setSelected(job);setTitle(job?.title||'');setText(job?.text||'');
     setRepeat(job?.schedule.repeat_every_days||0);
     setAt(date?new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16):'');
     setForm(true);
   }
   return <section className="agent-tasks">
     {(jobs.length>0||hasGoals)&&<h2 className="calm-page-title">已安排</h2>}
-    {error&&<p role="alert">{error}</p>}{jobs.map(job=><button type="button" className="calm-task" key={job.id} onClick={()=>setSelected(job)}><strong>{job.title}</strong><small>阿蓝执行 · {status(job)}</small></button>)}
+    {unavailable&&<div className="schedule-offline" role="status">
+      <span>{jobs.length?'定时任务未刷新，以下是上次的安排。':'定时任务暂时无法加载。'}</span>
+      <button type="button" onClick={()=>void load()}>重试</button>
+    </div>}
+    {jobs.map(job=><button type="button" className="calm-task" key={job.id} onClick={()=>{setError('');setSelected(job)}}><strong>{job.title}</strong><small>阿蓝执行 · {status(job)}</small></button>)}
     {children}
     {(selected||form)&&<div className="calm-overlay" onClick={()=>{if(!busy){setSelected(null);setForm(false);}}}><section className="calm-sheet" role="dialog" aria-modal="true" aria-label={form?'安排任务':selected!.title} onClick={e=>e.stopPropagation()}><h2>{form?'安排任务':selected!.title}</h2>
       {form?<form onSubmit={e=>{e.preventDefault();void save();}}><label>任务名称<input required maxLength={160} value={title} onChange={e=>setTitle(e.target.value)}/></label><label>让阿蓝做什么<textarea required rows={4} maxLength={8000} value={text} onChange={e=>setText(e.target.value)} placeholder="例如：整理这门课今天的笔记，生成复习提纲"/></label><label>执行时间<input required type="datetime-local" value={at} onChange={e=>setAt(e.target.value)}/></label><label>重复<select value={repeat} onChange={e=>setRepeat(Number(e.target.value))}>

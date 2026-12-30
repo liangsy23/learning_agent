@@ -111,14 +111,16 @@ test('N41 后一分钟有解释时回听解释、保存对应段落、忽略并�
   const pending={key:'pending',kind:'question',title:'回听标记的疑问',status:'active',source:sound(3),reason:segments[3].text};
   const {errors,writes}=await prepare(page,{items:[related,pending]});
   await page.goto('/advice');
-  const article=card(page,related.title),unanswered=card(page,pending.title);
+  const article=card(page,segments[0].text),unanswered=card(page,segments[3].text);
   await expect(article).toContainText(segments[0].text);
-  await expect(article).toContainText('可能相关 · '+segments[1].text);
+  await expect(article).toContainText('可能相关的讲解'+segments[1].text);
   await listen(page,article,1);
+  await button(article,'更多操作').click();
   await button(article,'存为笔记').click();
+  await button(article,'更多操作').click();
   await expect(button(article,'已存入笔记')).toBeDisabled();
   expect(writes.filter(w=>w.path==='workspace/notes')).toMatchObject([{body:{
-    title:related.title,content:related.reason,source:{recording_id:recording,segment:1}
+    title:segments[0].text,content:related.reason,source:{recording_id:recording,segment:1}
   }}]);
   await button(article,'忽略').click();
   await expect(article).toBeHidden();
@@ -323,7 +325,7 @@ test('N40 先核对缺本组数据，回听并回到原稿续写，补关联第 
   const check=card(page,'实验报告 · 作业核对');
   const change=card(page,'实验报告 · 要求已确认');
   for(const [id,text] of [[recording,missing],[asset,resolved]]){
-    await button(page,'作业依据').click();
+    await button(page.frameLocator('iframe.workspace-workbook'),'作业依据').click();
     await dialog.getByLabel('关联原件').selectOption(id);
     if(id===recording)await dialog.getByLabel('老师的原话').selectOption('2');
     else await dialog.getByLabel('课件页码').fill('2');

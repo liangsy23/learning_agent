@@ -1,7 +1,6 @@
 package dev.learning.agent
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -21,6 +20,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -248,7 +249,7 @@ internal fun CalmLearning(
                             Modifier.weight(1f),
                             fontSize = 18.sp,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                         TextButton(onClick = {
@@ -304,7 +305,7 @@ internal fun CalmLearning(
                         CalmIcon("back", "返回") { cancelSearch() }
                         TextField(
                             query, onQuery,
-                            placeholder = { Text("搜索对话、资料、录音、作业本…", fontSize = 14.sp) },
+                            placeholder = { Text("搜索对话、资料…", fontSize = 14.sp, maxLines = 1) },
                             singleLine = true,
                             modifier = Modifier.weight(1f).focusRequester(focus).padding(end = 8.dp),
                             shape = RoundedCornerShape(14.dp),
@@ -314,22 +315,26 @@ internal fun CalmLearning(
                             } else null,
                         )
                     }
-                    val unassignedCount = notes.count { it.optJSONObject("source")?.optionalText("course_id") == null } +
-                        client.files.count { it.courseId == null && !it.isAttachment() }
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        listOf(
-                            "all" to "全部",
-                            "chat" to "对话", "files" to "资料", "notes" to "笔记", "courses" to "课程", "audio" to "录音", "books" to "作业本",
-                            "unassigned" to if (unassignedCount > 0) "未归类 ($unassignedCount)" else "未归类",
-                        ).forEach { (id, label) ->
-                            FilterChip(
-                                selected = libFilter == id,
-                                onClick = { libFilter = id },
-                                label = { Text(label, fontSize = 12.sp) },
-                            )
+                    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp)) {
+                        val filters=listOf("all" to "全部", "chat" to "对话", "files" to "资料", "notes" to "笔记",
+                            "courses" to "课程", "audio" to "录音", "books" to "作业本", "unassigned" to "未归类")
+                        val columns = if (maxWidth >= 480.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale) 8 else 4
+                        Column {
+                            filters.chunked(columns).forEach { group ->
+                                Row(Modifier.fillMaxWidth()) {
+                                    group.forEach { (id,label) ->
+                                        val active = libFilter == id
+                                        Surface(selected=active,onClick={libFilter=id},modifier=Modifier.weight(1f),
+                                            shape=RoundedCornerShape(10.dp),
+                                            color=if(active) Color(0xFFEAF0FA) else Color.Transparent) {
+                                            Box(Modifier.heightIn(min=36.dp),contentAlignment=Alignment.Center) {
+                                                Text(label,fontSize=13.sp,color=if(active) CalmBlue else CalmMuted,
+                                                    fontWeight=if(active) FontWeight.SemiBold else FontWeight.Normal)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     HorizontalDivider(color = Color(0xFFECEEF2))
@@ -366,18 +371,18 @@ internal fun CalmLearning(
                         }
                         Column{
                             Text("继续阅读",fontSize=12.sp,color=CalmMuted)
-                            Text(recent.optString("title").ifBlank{src.optString("name")},fontWeight=FontWeight.SemiBold,fontSize=16.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text(recent.optString("title").ifBlank{src.optString("name")},fontWeight=FontWeight.SemiBold,fontSize=16.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
                             Text(listOfNotNull(src.optionalText("course"),src.optInt("page").takeIf{it>0}?.let{"第 $it 页"}).joinToString(" · "),fontSize=13.sp,color=CalmMuted)
                         }
                     }
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)){
                         if(lastNote!=null)Column(Modifier.weight(1f).clickable{read(lastNote.asReaderNote())}.padding(vertical=8.dp)){
                             Row(verticalAlignment=Alignment.CenterVertically){CalmGlyph("edit",Modifier.size(14.dp));Spacer(Modifier.width(4.dp));Text("最近笔记",fontSize=12.sp,color=CalmMuted)}
-                            Text(lastNote.optString("title"),fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text(lastNote.optString("title"),fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
                         }
                         if(previous!=null)Column(Modifier.weight(1f).clickable{read(previous.studySource())}.padding(vertical=8.dp)){
                             Row(verticalAlignment=Alignment.CenterVertically){CalmGlyph("file",Modifier.size(14.dp));Spacer(Modifier.width(4.dp));Text("最近查看",fontSize=12.sp,color=CalmMuted)}
-                            Text(previous.name,fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                            Text(previous.name,fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
                         }
                     }
                     HorizontalDivider(color=Color(0xffe6e8ec))
@@ -406,7 +411,12 @@ internal fun CalmLearning(
                             val n=notes.firstOrNull{it.optJSONObject("source")?.optionalText("course_id")==id}
                             val a=client.files.firstOrNull{it.courseId==id&&!it.isAttachment()}
                             val termOnly=selectedTerm=="__ALL__"&&terms.size>1
-                            val caption=if(termOnly)c.optString("term") else n?.optionalText("title")?:a?.name?:c.optionalText("teacher").orEmpty()
+                            val caption=when {
+                                termOnly -> c.optString("term")
+                                n!=null -> "笔记 · "+n.optString("title")
+                                a!=null -> "课件 · "+a.name
+                                else -> c.optionalText("teacher")?.let{"教师 · $it"}.orEmpty()
+                            }
                             val choose={course=id;courseTab="notes"}
                             Box(Modifier.weight(1f)){
                                 ShelfCourse(c.optString("course"),visibleCourses.indexOf(c),layout,c.optionalText("category")?:caption,when{termOnly->"calendar";n!=null->"edit";a!=null->"file";else->"user"},choose,c.optionalText("cover")){
@@ -428,11 +438,18 @@ internal fun CalmLearning(
             // ============ 2. COURSE DETAIL (SEGMENTED TABS) ============
             else if (!searching && course.isNotBlank()) {
                 item {
-                    Row(Modifier.horizontalScroll(rememberScrollState())) {
-                        TextButton(onClick = { recordings(course) }) { Text("课堂录音与转写") }
-                        TextButton(onClick = { showProducts=true }) { Text("作业与成果") }
-                        TextButton(onClick = { editStyle=true }) { Text("分类与封面") }
-                        TextButton(onClick = calendar) { Text("管理课表") }
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        TextButton(onClick = { recordings(course) },contentPadding=PaddingValues(horizontal=6.dp)) { Text("课堂录音与转写") }
+                        TextButton(onClick = { showProducts=true },colors=ButtonDefaults.textButtonColors(contentColor=CalmMuted)) { Text("作业与成果") }
+                        Spacer(Modifier.weight(1f))
+                        Box {
+                            var options by remember{mutableStateOf(false)}
+                            CalmIcon("settings","课程设置"){options=true}
+                            DropdownMenu(expanded=options,onDismissRequest={options=false}){
+                                DropdownMenuItem(text={Text("分类与封面")},onClick={options=false;editStyle=true})
+                                DropdownMenuItem(text={Text("管理课表")},onClick={options=false;calendar()})
+                            }
+                        }
                     }
                 }
                 when (courseTab) {
@@ -486,10 +503,13 @@ internal fun CalmLearning(
             else {
                 val q = query.trim()
                 if(libFilter=="chat" || libFilter=="all" && chatHits.isNotEmpty()){
-                    item { Text("对话",fontSize=13.sp,color=CalmMuted) }
+                    if(libFilter=="all")item { Text("对话",fontSize=13.sp,color=CalmMuted) }
                     if(libFilter=="chat" && (q.isEmpty() || chatHint.isNotEmpty()))item { Text(if(q.isEmpty())"输入关键词查找对话" else chatHint,color=CalmMuted) }
                     items(chatHits,key={"chat-"+it.getString("id")}){hit->
-                        CalmRow(hit.optString("text").take(110),"", "chat"){onMessage(hit.getString("id"))}
+                        Text(searchPreview(hit.optString("text"),q),Modifier.fillMaxWidth()
+                            .clickable { onMessage(hit.getString("id")) }.padding(vertical=10.dp),
+                            fontSize=15.sp,lineHeight=23.sp,maxLines=4,overflow=TextOverflow.Ellipsis)
+                        HorizontalDivider(color=Color(0xFFE9EDF2))
                     }
                 }
                 if (libFilter=="courses" || libFilter=="all"&&q.isNotEmpty()) {
@@ -508,6 +528,7 @@ internal fun CalmLearning(
                 val showFiles = libFilter in setOf("all", "files", "unassigned")
 
                 if (showNotes) {
+                    val notesInBody=bodyMatches.mapNotNull { it.optJSONObject("source")?.optionalText("note_id") }.toSet()
                     val matchedNotes = notes.filter { n ->
                         val src = n.optJSONObject("source")
                         val matchesFilter = libFilter != "unassigned" || src?.optionalText("course_id") == null
@@ -515,7 +536,7 @@ internal fun CalmLearning(
                             n.optString("title").contains(q, true) ||
                             n.optString("excerpt").contains(q, true) ||
                             src?.optString("course")?.contains(q, true) == true
-                        matchesFilter && matchesQuery
+                        matchesFilter && matchesQuery && n.optString("id") !in notesInBody
                     }
                     if (matchedNotes.isNotEmpty()) {
                         item { Text("笔记 (${matchedNotes.size})", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = CalmMuted) }
@@ -581,12 +602,18 @@ internal fun CalmLearning(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                val rawTitle=item.optString("title")
+                                val audioTime=if(src.has("start_ms")) recordingClock(src.optLong("start_ms")) else null
+                                val title=if(audioTime!=null)rawTitle.replace(Regex(" · \\d+(?::\\d{2}){1,2}$"),"") else rawTitle
+                                Text(searchPreview(title,q),fontSize=14.sp,fontWeight=FontWeight.SemiBold,
+                                    maxLines=2,overflow=TextOverflow.Ellipsis)
+                                val location=listOfNotNull(
+                                    if(p>0) "第 $p 页" else null,
+                                    audioTime?.let{"录音 $it"}
+                                ).joinToString(" · ")
+                                if(location.isNotEmpty())Text(location,fontSize=13.sp,color=CalmMuted)
                                 Text(
-                                    item.optString("title") + if (p > 0) " · 第 $p 页" else "",
-                                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    item.optString("snippet"),
+                                    searchPreview(item.optString("snippet"), q),
                                     fontSize = 12.5.sp, color = CalmMuted, lineHeight = 19.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -600,11 +627,36 @@ internal fun CalmLearning(
 
 private fun JSONObject.asReaderNote() = JSONObject(optJSONObject("source")?.toString()?:"{}").put("note_id",getString("id"))
 
+// Only the short card preview is plain text. The reader keeps the original formula source.
+private val noteMath = Regex("""(?s)\$\$.*?(?:\$\$|$)|\\\[.*?(?:\\\]|$)|\\\(.*?(?:\\\)|$)|\$[^\n$]+\$|\\(?:boxed|frac|partial|begin|sqrt)\b[^\n]*""")
+internal fun noteSummary(raw:String):String = raw.replace(noteMath,"〔公式〕")
+    .replace(Regex("""!\[[^\]]*]\([^)]*\)"""),"〔图片〕")
+    .replace(Regex("""(?m)^\s*#{1,6}\s*"""),"")
+    .replace("**","").replace(Regex("""\s+""")," ").trim()
+
+internal fun searchPreview(raw:String,query:String) = buildAnnotatedString {
+    val clean=raw.replace("**","").replace("`","").replace(Regex("\\s+")," ").trim()
+    val word=query.trim()
+    val hit=if(word.isBlank()) -1 else clean.indexOf(word,ignoreCase=true)
+    val left=(hit-14).coerceAtLeast(0)
+    val right=(left+150).coerceAtMost(clean.length)
+    val text=(if(left!=0)"…" else "")+clean.substring(left,right)+(if(right<clean.length)"…" else "")
+    append(text)
+    if(hit>=0) {
+        val emphasis=SpanStyle(background=Color(0xFFFFE8A3),color=Color(0xFF302A16),fontWeight=FontWeight.Medium)
+        var i=text.indexOf(word,ignoreCase=true)
+        while(i>=0) {
+            addStyle(emphasis,i,i+word.length)
+            i=text.indexOf(word,startIndex=i+word.length,ignoreCase=true)
+        }
+    }
+}
+
 @Composable
 private fun NoteCardItem(n: JSONObject, showCourseBadge: Boolean, onClick: () -> Unit) {
     val src = n.optJSONObject("source")
     val courseLabel = src?.optionalText("course")
-    val excerpt = n.optString("excerpt").trim()
+    val excerpt = remember(n) { noteSummary(n.optString("excerpt")) }
     val updated = relativeNoteTime(n.optDouble("updated_at", 0.0))
     Surface(
         onClick = onClick,

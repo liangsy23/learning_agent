@@ -2,10 +2,18 @@
 const panel=$('#tutor'),dialogue=$('#talk'),question=$('#prompt');
 let session=null,selectMode='',previous='pen',pos={w:378,h:544,x:0,y:0},isSmall=false,preferredHeight=544;
 function constrain(){
+ if(embedded&&!isSmall&&innerWidth<=740&&innerHeight>500){
+  const height=Math.round(Math.min(innerHeight*.53,session?.turns.length||session?.images.length?460:326));
+  Object.assign(panel.style,{left:'0px',top:innerHeight-height+'px',width:innerWidth+'px',height:height+'px'});
+  return
+ }
  pos.w=clamp(pos.w,Math.min(312,innerWidth-12),Math.min(720,innerWidth-12));
- pos.h=clamp(pos.h,Math.min(337,innerHeight-12),innerHeight-12);
+ const desk=embedded&&innerHeight>=525&&!isSmall;
+ const top=desk?Math.min(175,$('#tools').offsetHeight+94):6;
+ const limit=innerHeight-top-(desk&&innerHeight>=615?108:6);
+ pos.h=clamp(pos.h,Math.min(312,limit),limit);
  pos.x=clamp(pos.x,6,innerWidth-(isSmall?153:pos.w)-6);
- pos.y=clamp(pos.y,6,innerHeight-(isSmall?50:pos.h)-6);
+ pos.y=clamp(pos.y,top,innerHeight-(isSmall?50:pos.h)-6);
  Object.assign(panel.style,{left:pos.x+'px',top:pos.y+'px',width:pos.w+'px',height:pos.h+'px'})
 }
 function floatDrag(el,resizing){
@@ -147,6 +155,15 @@ function renderTutor(){
    const wave=document.createElement('button');wave.textContent='波形试算';wave.onclick=Assignment.plot;quick.append(wave)
   }
  }
+ if(embedded){
+  const choices=document.createElement('select');
+  choices.setAttribute('aria-label','更多作业操作');
+  choices.add(new Option('更多操作',''));
+  const actions=[...quick.children].filter(node=>!['给我提示','分步讲解','逐步批改','只提示错因','停止'].includes(node.textContent));
+  actions.forEach((node,index)=>{choices.add(new Option(node.textContent,node.textContent));node.remove()});
+  choices.onchange=()=>{const index=choices.selectedIndex-1;choices.selectedIndex=0;actions[index]?.click()};
+  if(actions.length)quick.append(choices);
+ }
  requestAnimationFrame(()=>{dialogue.scrollTop=dialogue.scrollHeight})
 }
 question.oninput=()=>{if(session){session.empty=false;session.draft=question.value}};
@@ -244,6 +261,7 @@ on('#review',reviewOptions);
 on('#history',()=>{
  if(['select','box'].includes(tool))cancelSelection();
  if(embedded){
+  if(!panel.hidden&&!isSmall){collapse(true);return}
   if(session&&session.book===book.id){panel.hidden=false;collapse(false);renderTutor()}
   else createSession([]);
   return

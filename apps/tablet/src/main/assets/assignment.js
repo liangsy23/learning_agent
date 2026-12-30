@@ -38,10 +38,10 @@ window.Assignment=(()=>{
  function refresh(){
   if(!embedded||!book)return;
   const a=book.assignment||{},changed=page().strokes.some(s=>!s.mark&&(s.requirement||'')!==(a.version||''));
-  const label=[a.number||book.name,a.requirement||a.question||'题面与要求',changed?'有旧条件下的步骤':''].filter(Boolean).join(' · ');
+  const label=[a.number,a.requirement||a.question||'题面与要求',changed?'有旧条件下的步骤':''].filter(Boolean).join(' · ');
   $('#assignmentTitle').textContent=label;$('#assignmentTitle').title=label;
   $('#range').textContent=selection?'选区 ×':'第 '+(book.at+1)+' 页';
-  $('#range').disabled=!selection;
+  $('#range').hidden=!selection;
   $('#review').setAttribute('aria-label',sendingWork?.job?'停止检查':selection?'检查选区':'检查当前页');
   $('#review span').textContent=sendingWork?.job?'停止检查':'检查';
  }
@@ -140,8 +140,10 @@ window.Assignment=(()=>{
  }
  function create(courseId){
   const empty=()=>AlanHub.newWork('作业 '+(books.length+1),courseId);
-  if(!book||!books.some(b=>b.id===book.id))return empty();
-  dialog('新建作业','<button class="wide" id="emptyBook">新建空白本</button><button class="wide tint" id="copyBook">按当前题面另写 · '+esc(book.assignment?.number||book.name)+'</button><p>带入题目、要求及依据，原来的笔迹和批注留在旧稿。</p>');
+  const task=book?.assignment;
+  if(!book||!books.some(b=>b.id===book.id)||(courseId&&book.courseId!==courseId)||
+     !(task?.question||task?.requirement||task?.number||book.sources?.length||book.docs?.length))return empty();
+  dialog('新建作业','<button class="wide tint" id="emptyBook">新建空白本</button><button class="wide" id="copyBook">按当前题面另写 · '+esc(book.assignment?.number||book.name)+'</button><p>带入题目、要求及依据，原来的笔迹和批注留在旧稿。</p>');
   on('#emptyBook',()=>empty().catch(fail));on('#copyBook',copy)
  }
  async function history(){
@@ -212,7 +214,6 @@ window.Assignment=(()=>{
    const b=document.createElement('button');b.className='sh-link';b.textContent=label;b.onclick=fn;
    root.querySelector('.sh-hint').append(b)
   };
-  if(android)button('模拟考试',()=>native('openExam').catch(fail));
   if(legacy.length)button('导入旧稿 · '+legacy.length,()=>{
    dialog('从本机旧稿继续写','<p>选择后建立独立作业并随账号同步。旧稿保留在原处。</p>'+legacy.map((v,i)=>'<button class="wide" data-old="'+i+'">'+esc(v.title)+'</button>').join(''));
    $$('[data-old]').forEach(b=>b.onclick=()=>open(legacy[+b.dataset.old]).catch(fail))
@@ -228,6 +229,12 @@ window.Assignment=(()=>{
   const panel=document.createElement('div');panel.id='assignmentBar';
   panel.innerHTML='<button id="assignmentTitle" aria-label="题面与要求"></button><button id="range"></button>';
   $('#paperPane').append(panel);
+  if(!android){
+   const links=document.createElement('div'),button=document.createElement('button');
+   links.id='bookSources';button.textContent='作业依据';
+   button.onclick=()=>parent.postMessage({type:'book-open-sources'},location.origin);
+   links.append(button);$('#paperPane').append(links)
+  }
   on('#assignmentTitle',details);on('#range',()=>select(null));
   on('#review',()=>review());
   addEventListener('pagehide',remember);

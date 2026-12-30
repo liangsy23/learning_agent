@@ -36,10 +36,26 @@ function showFailure() {
   };
   status.append(retry);
 }
-let lastWidth = 0, resizeFrame = 0, fitting = false;
+const more=document.querySelector('#pdf-more'), tools=document.querySelector('#pdf-extras');
+function setMore(open){more.setAttribute('aria-expanded',String(open))}
+more.onmousedown=e=>e.preventDefault();
+more.onclick=()=>setMore(more.getAttribute('aria-expanded')!=='true');
+document.addEventListener('pointerdown',e=>{if(!tools.contains(e.target)&&e.target!==more)setMore(false)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&more.getAttribute('aria-expanded')==='true'){setMore(false);more.focus()}});
+tools.addEventListener('click',e=>{if(!e.target.closest('form')&&e.target.closest('button,a'))setMore(false)});
+let lastWidth = 0, resizeFrame = 0, fitting = false, autoSize=true;
+function fitReadingArea(){
+  viewer.currentScaleValue='page-width';
+  const view=viewer.getPageView(viewer.currentPageNumber-1)?.viewport;
+  // Tall phone screens can fit three tiny landscape slides. Keep manual zoom
+  // and restored positions intact and offer a one-tap width reset.
+  if(autoSize&&view&&container.clientWidth<540&&view.width>view.height&&container.clientHeight>view.height*1.9){
+    viewer.currentScale=viewer.currentScale*Math.min(1.55,container.clientHeight/(1.75*view.height));
+  }
+}
 new ResizeObserver(([entry]) => {
   const width = Math.round(entry.contentRect.width);
-  if (!ready || !width || width === lastWidth || viewer.currentScaleValue !== 'page-width') return;
+  if (!ready || !width || width === lastWidth || (!autoSize && viewer.currentScaleValue !== 'page-width')) return;
   lastWidth = width;
   // PDF.js may still have the previous layout's page as its scroll anchor.
   // Keep the point at the top of the current page while the column reflows.
@@ -51,9 +67,9 @@ new ResizeObserver(([entry]) => {
   const top = box?.height ? Math.max(0,(container.getBoundingClientRect().top-box.top)/box.height) : 0;
   cancelAnimationFrame(resizeFrame);
   resizeFrame = requestAnimationFrame(() => {
-    if (!ready || viewer.currentScaleValue !== 'page-width') return;
+    if (!ready || (!autoSize && viewer.currentScaleValue !== 'page-width')) return;
     if(restore || page!==viewer.currentPageNumber || !sheet?.isConnected) {
-      viewer.currentScaleValue = 'page-width';
+      fitReadingArea();
       return;
     }
     // PDF.js emits pagechanging for an intermediate page as it recomputes
@@ -61,7 +77,7 @@ new ResizeObserver(([entry]) => {
     // the parent frame navigate back to it after the reflow is complete.
     fitting = true;
     try {
-      viewer.currentScaleValue = 'page-width';
+      fitReadingArea();
       if(viewer.currentPageNumber!==page)viewer.currentPageNumber=page;
       const after=sheet.getBoundingClientRect();
       container.scrollBy(0,after.top-container.getBoundingClientRect().top+top*after.height);
@@ -98,7 +114,7 @@ bus.on('updatefindcontrolstate', event => {
   if (event.state === FindState.NOT_FOUND) findStatus.textContent = searchInput.value.trim() ? '无匹配' : '';
   else countMatches(event.matchesCount);
 });
-document.querySelector('#fit').onclick = () => { viewer.currentScaleValue = 'page-width'; };
+document.querySelector('#fit-small').onclick = document.querySelector('#fit').onclick = () => { autoSize=false;fitReadingArea(); };
 
 function outlineList(entries) {
   const list = document.createElement('ul');
@@ -188,7 +204,7 @@ function restoreTarget(target){
   document.querySelectorAll('.reference-focus').forEach(el=>el.remove());
   focus=target;restore=target;
   const zoom=target.position?.zoom;
-  if(zoom==='page-width'||Number.isFinite(zoom)&&zoom>0)viewer.currentScaleValue=zoom;
+  if(zoom==='page-width'||Number.isFinite(zoom)&&zoom>0){autoSize=false;viewer.currentScaleValue=zoom}
   go(target.page);
   requestAnimationFrame(()=>showTarget(target.page));
 }
@@ -210,8 +226,8 @@ window.addEventListener('message', event => {
 });
 input.addEventListener('change', () => go(input.valueAsNumber));
 input.addEventListener('keydown', e => {if(e.key === 'Enter') input.blur();});
-document.querySelector('#smaller').onclick = () => viewer.decreaseScale();
-document.querySelector('#larger').onclick = () => viewer.increaseScale();
+document.querySelector('#smaller').onclick = () => {autoSize=false;viewer.decreaseScale()};
+document.querySelector('#larger').onclick = () => {autoSize=false;viewer.increaseScale()};
 const rendered = new Set();
 const reportReady = page => parent.postMessage({type:'course-pdf-ready',page},location.origin);
 function publishPage(page) {
@@ -231,11 +247,12 @@ bus.on('pagerendered', event => {
   } else rendered.delete(event.pageNumber);
 });
 bus.on('pagesinit', () => {
-  viewer.currentScaleValue = 'page-width';
+  fitReadingArea();
   ready = true;
   go(desired);
   parent.postMessage({type:'course-pdf-init',page:viewer.currentPageNumber},location.origin);
   input.max = document.querySelector('#total').textContent = String(viewer.pagesCount);
+  input.disabled = false;
   status.hidden = true;
 });
 try {

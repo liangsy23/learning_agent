@@ -302,11 +302,12 @@ internal fun RecordingDetails(client: Client, capture: CaptureState, recordings:
         pendingRecording = null
     }
     var microphoneNotice by remember { mutableStateOf("") }
-    StudyDrawer(false,close) {
+    StudyDrawer(false,close,showClose=false) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (courseId == null) "课堂录音" else "本课程录音", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                TextButton(onClick = { cloudRevision++ }) { Text("刷新云端") }
+                Text(if (courseId == null) "本机录音与云端原声" else "本课程录音", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                CalmIcon("refresh","刷新云端") { cloudRevision++ }
+                CalmIcon("close","关闭",close)
             }
             if (checkedAt.isNotEmpty()) Text("上次核对云端 " + checkedAt, style = MaterialTheme.typography.bodySmall, color = CalmMuted)
             Text("本机占用 " + Formatter.formatShortFileSize(context, total) + " · 可用 " +
@@ -316,7 +317,8 @@ internal fun RecordingDetails(client: Client, capture: CaptureState, recordings:
             if (courseId == null || capture.phase != CapturePhase.IDLE) {
                 Text(capture.course ?: "开始后自动关联当前课次，无课时保存为临时录音。",
                     style = MaterialTheme.typography.bodySmall)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(Modifier.fillMaxWidth()) {
                     RecordingButton(capture) { microphoneNotice = it }
                     if (capture.phase == CapturePhase.RECORDING) {
                         TextButton(onClick = { Recorder.togglePause() }) { Text(if (capture.paused) "继续" else "暂停") }

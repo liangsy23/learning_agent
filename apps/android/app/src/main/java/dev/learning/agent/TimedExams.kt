@@ -12,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -43,14 +44,48 @@ private fun examStatus(value: String) = when (value) {
     else -> "进行中"
 }
 
+private val questionKinds = listOf("单选","多选","判断","填空","计算","简答","论述","证明")
+
+@Composable
+private fun QuestionPlan(counts:List<Int>,apply:(List<Int>)->Unit,close:()->Unit) {
+    var draft by rememberSaveable { mutableStateOf(counts) }
+    val total=draft.sum()
+    AlertDialog(onDismissRequest=close,
+        title={Text("题型与题量 · $total / 12")},
+        text={
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())){
+                Text("总题量不超过 12 题。全部为 0 时按考查内容和时长组卷。",color=CalmMuted,fontSize=13.sp)
+                questionKinds.forEachIndexed { index,label ->
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        Text(label,Modifier.weight(1f))
+                        IconButton(enabled=draft[index]>0,onClick={draft=draft.toMutableList().apply{set(index,get(index)-1)}}){
+                            Text("−",fontSize=20.sp)
+                        }
+                        Text(draft[index].toString(),modifier=Modifier.widthIn(min=22.dp))
+                        IconButton(enabled=total<12,onClick={draft=draft.toMutableList().apply{set(index,get(index)+1)}}){
+                            Text("+",fontSize=20.sp)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton={TextButton(onClick={apply(draft)}){Text("应用")}},
+        dismissButton={TextButton(onClick=close){Text("取消")}})
+}
+
 @Composable
 internal fun TimedExams(client: Client, back: () -> Unit, status: @Composable () -> Unit, openStudy:(JSONObject)->Unit, initialTopic:String?, initialId:String?=null, fromFollowup:Boolean=false, rememberPaper:(String)->Unit={}, ask:(String)->Unit) {
     val scope = rememberCoroutineScope()
     var selected by rememberSaveable(initialId) { mutableStateOf(initialId.orEmpty()) }
     var topic by rememberSaveable { mutableStateOf(initialTopic.orEmpty().trim()) }
     var minutes by rememberSaveable { mutableStateOf(examPlan(initialTopic.orEmpty()).first) }
+    var counts by rememberSaveable { mutableStateOf(questionKinds.map { 0 }) }
+    var editingCounts by rememberSaveable { mutableStateOf(false) }
+    val plan=questionKinds.mapIndexedNotNull { index,label->counts[index].takeIf{it>0}?.let{"$label $it 题"} }.joinToString("、")
+    val requested=topic.trim()+if(plan.isNotBlank())"\n题型与题量以此为准，$plan。" else ""
+    if(editingCounts)QuestionPlan(counts,{counts=it;editingCounts=false},{editingCounts=false})
     var creating by rememberSaveable { mutableStateOf(initialTopic != null && initialId.isNullOrBlank()) }
-    var createId by rememberSaveable(topic, minutes) { mutableStateOf(UUID.randomUUID().toString()) }
+    var createId by rememberSaveable(requested, minutes) { mutableStateOf(UUID.randomUUID().toString()) }
     var recent by remember { mutableStateOf(emptyList<JSONObject>()) }
     var loaded by remember { mutableStateOf(false) }
     var paper by remember(selected) { mutableStateOf<JSONObject?>(null) }
@@ -115,20 +150,24 @@ internal fun TimedExams(client: Client, back: () -> Unit, status: @Composable ()
                     else "确认考查内容与时长后开始。对话中的原草稿会保留。", color = CalmMuted)
                 }
                 OutlinedTextField(topic, { topic = it }, label = { Text("考查内容") },
-                    maxLines = 6, isError = topic.length > 1600,
-                    supportingText = { if (topic.length > 1600) Text("请将考查内容缩短至 1600 字以内。") },
+                    maxLines = 6, isError = requested.length > 1600,
+                    supportingText = { if (requested.length > 1600) Text("考查内容和题量要求合计不能超过 1600 字。") },
                     placeholder = { Text("例如一阶 RC 电路的时间常数") }, modifier = Modifier.fillMaxWidth(), enabled = !busy)
                 if(initialTopic!=null&&client.chatContext?.optionalText("asset_id")!=null)
                     Text("按当前课件页组卷。可在考查内容写“第 2、6 页”，最多选六页。",color=CalmMuted)
-                Text("题量计划 · "+examPlan(topic).second+" · "+minutes+" 分钟", color=CalmMuted)
-                OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit).take(3) },
-                    label = { Text("时长（分钟）") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.width(160.dp), enabled = !busy)
-                Button(enabled = !busy && topic.isNotBlank() && topic.length <= 1600 && minutes.toIntOrNull() in 1..180, onClick = {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
+                    OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit).take(3) },
+                        label = { Text("时长（分钟）") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f), enabled = !busy)
+                    OutlinedButton(enabled=!busy,onClick={editingCounts=true},contentPadding=PaddingValues(12.dp)){Text("题型与题量")}
+                }
+                val summary=if(plan.isBlank())examPlan(topic).second else "${counts.sum()} 题 · $plan"
+                Text("题量计划 · "+summary+" · "+minutes+" 分钟", color=CalmMuted)
+                Button(enabled = !busy && topic.isNotBlank() && requested.length <= 1600 && minutes.toIntOrNull() in 1..180, onClick = {
                     busy = true; error = ""
                     scope.launch {
                         try {
-                            val payload=JSONObject().put("id", createId).put("topic", topic.trim()).put("minutes", minutes.toInt())
+                            val payload=JSONObject().put("id", createId).put("topic", requested).put("minutes", minutes.toInt())
                             if(initialTopic!=null)client.chatContext?.let{ctx->
                                 val ref=JSONObject()
                                 for(k in listOf("asset_id","course_id","recording_id","segment","page"))
@@ -253,7 +292,7 @@ private fun ExamPaper(client: Client, initial: JSONObject, back: () -> Unit, sta
         }
     }
     BackHandler { leave() }
-    CalmSecondaryPage("限时自测", ::leave, status) {
+    CalmSecondaryPage("模拟考试", ::leave, status) {
         Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(paper.getString("topic"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold,

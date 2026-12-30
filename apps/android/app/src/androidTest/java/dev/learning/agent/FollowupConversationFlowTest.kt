@@ -112,7 +112,7 @@ class FollowupConversationFlowTest {
         val audio=uuid()
         val pdf=uuid()
         val src=JSONObject().put("recording_id",audio).put("asset_id",pdf).put("segment",2).put("start_ms",79000).put("page",2)
-        cards.put(JSONObject().put("key","qa-change").put("kind","change").put("status","active")
+        cards.put(JSONObject().put("key","qa-check").put("kind","check").put("status","active")
             .put("title","课堂更正").put("reason","已确认修改负载").put("book",main).put("source",src))
         inConversation(client) {
             screen.runOnUiThread {
@@ -121,8 +121,17 @@ class FollowupConversationFlowTest {
                     AgentScheduledTasks(client,{_,_->error("unexpected result")},0)
                 } } }
             }
-            click("回听原声")
-            click("打开课件")
+            fun fromMenu(action:String) {
+                val more=screen.onNodeWithContentDescription("更多跟进操作")
+                more.performClick()
+                click(action)
+                screen.waitUntil(5000){screen.onAllNodesWithText(action).fetchSemanticsNodes().isEmpty()}
+            }
+            ui.waitText("核对记录")
+            screen.onNodeWithText("回听原声").assertDoesNotExist()
+            screen.onNodeWithText("打开课件").assertDoesNotExist()
+            fromMenu("回听原声")
+            fromMenu("打开课件")
             click("回到原稿")
             check(received.size==3)
             val (a,f,b)=received

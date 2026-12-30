@@ -39,31 +39,18 @@
 .alanShelf .sh-stack b{font-size:18px;font-weight:550}
 .alanShelf .sh-stack small{font-size:15px;font-weight:415;color:#758297}
 .alanShelf .sh-date{color:#808b9f;font-size:15px;font-weight:430;white-space:nowrap}
-.alanShelf .sh-filters,.alanShelf .sh-tabs,.alanShelf .sh-sort{display:flex;align-items:center}
+.alanShelf .sh-filters,.alanShelf .sh-tabs{display:flex;align-items:center}
 .alanShelf .sh-filters{justify-content:space-between;border-bottom:1px solid #dfe5ee;gap:5px 14px;flex-wrap:wrap}
 .alanShelf .sh-tabs{gap:37px}
 .alanShelf .sh-tabs button{padding:0 3px 13px;min-width:auto;min-height:44px;font-size:17px;font-weight:460;color:#687482;border-radius:0;border-bottom:3px solid transparent;background:transparent}
 .alanShelf .sh-tabs button[aria-pressed=true]{font-weight:570;color:#285bc8;border-color:#3262ca}
-.alanShelf .sh-sort{position:relative;color:#64748a;padding-bottom:12px}
-.alanShelf .sh-sort select{appearance:none;background:none;border:0;border-radius:8px;padding:5px 23px 5px 5px;cursor:pointer;width:auto;font-size:15px;min-height:35px}
-.alanShelf .sh-sort svg{pointer-events:none;position:absolute;right:0;width:16px;height:16px}
 .alanShelf .sh-rows{margin-top:4px}
 .alanShelf .sh-task{min-height:112px;gap:20px}
-.alanShelf .sh-open,.alanShelf .sh-arrow{align-self:stretch;padding:8px 0;justify-content:flex-start;gap:23px}
+.alanShelf .sh-open{align-self:stretch;padding:8px 0;justify-content:flex-start;gap:23px}
 .alanShelf .sh-open{flex:1;min-width:0}
-.alanShelf .sh-arrow{gap:clamp(15px,4vw,56px)}
 .alanShelf .sh-token{font:400 31px Georgia,'Noto Serif SC',serif;border-radius:14px;width:55px;height:55px;background:var(--sh-bg);color:var(--sh-fg)}
 .alanShelf .sh-task .sh-stack{gap:7px}
 .alanShelf .sh-task b{font-size:19px}
-.alanShelf .sh-state{width:146px;justify-content:flex-start;gap:8px;min-height:44px;font-size:15px;color:#627084;font-weight:450}
-.alanShelf .sh-state i{background:#8f9cab;width:7px;height:7px;border-radius:50%}
-.alanShelf .sh-state svg{width:15px;height:15px;opacity:.75}
-.alanShelf .sh-state[data-state=进行中]{color:#345aa3}
-.alanShelf .sh-state[data-state=进行中] i{background:#4777cc}
-.alanShelf .sh-state[data-state=待订正]{color:#aa642f}
-.alanShelf .sh-state[data-state=待订正] i{background:#d4934f}
-.alanShelf .sh-state[data-state=已订正]{color:#1f7b67}
-.alanShelf .sh-state[data-state=已订正] i{background:#33917c}
 .alanShelf .sh-hint{border-top:1px solid #edf1f5;display:flex;justify-content:flex-end;padding-top:14px}
 .alanShelf .sh-hint button{font-size:16px;gap:8px}
 .alanShelfForm label,.alanShelfForm>span{display:block;padding:12px 0 6px;font-weight:550}
@@ -87,8 +74,6 @@
  .alanShelf .sh-tabs{gap:22px}
  .alanShelf .sh-task{gap:13px;min-height:92px}
  .alanShelf .sh-open{gap:16px}
- .alanShelf .sh-state{width:107px}
- .alanShelf .sh-arrow{gap:15px}
  .alanShelf .sh-task b{font-size:17px}
 }
 @container(max-width:675px){
@@ -101,7 +86,6 @@
  .alanShelf .sh-task,.alanShelf .sh-file{gap:10px;min-height:85px}
  .alanShelf .sh-open{gap:12px}
  .alanShelf .sh-stack small{font-size:14px}
- .alanShelf .sh-arrow{min-width:22px}
  .alanShelf .sh-heading{gap:7px}
  .alanShelf .sh-detail{margin-top:19px}
  .alanShelf .sh-link{font-size:14px}
@@ -118,15 +102,11 @@
  .alanShelf .sh-tabs{width:100%;justify-content:space-between;gap:3px}
  .alanShelf .sh-tabs button{font-size:14px;padding:0 0 7px}
  .alanShelf .sh-filters{justify-content:flex-end}
- .alanShelf .sh-sort{order:-1;padding-bottom:0}
- .alanShelf .sh-sort select{font-size:13px}
  .alanShelf .sh-task{gap:2px}
  .alanShelf .sh-task .sh-arrow{display:none}
  .alanShelf .sh-open{gap:9px}
  .alanShelf .sh-stack b{font-size:16px}
  .alanShelf .sh-stack small{font-size:13px}
- .alanShelf .sh-state{padding:0 2px 0 6px;gap:4px;font-size:14px;width:auto}
- .alanShelf .sh-state i{width:6px;height:6px}
  .alanShelf .sh-subhead h2{flex-basis:100%;font-size:20px}
  .alanShelf .sh-detail h3{font-size:17px;min-width:80px}
  .alanShelf .sh-docicon{width:40px;height:43px}
@@ -136,4 +116,61 @@
  .alanShelf .sh-tabs button{font-size:13px}
  .alanShelf .sh-cover strong{font-size:15px}
  .alanShelf .sh-count{white-space:normal}
+}
+
+/* One shelf shared by Android, browser and tablet. The host owns navigation. */
+.alanShelf:has(.sh-toolbar){max-width:1024px;padding:clamp(16px,3vw,32px) clamp(14px,3vw,32px) calc(32px + env(safe-area-inset-bottom))}
+.sh-toolbar{display:flex;align-items:center;gap:10px;min-width:0;margin-bottom:18px}
+.sh-toolbar :is(.sh-sort,.sh-course){position:relative;display:flex;align-items:center;min-width:0;padding:0}
+.sh-toolbar .sh-course{max-width:clamp(108px,29%,252px)}
+.sh-toolbar :is(.sh-sort,.sh-course) svg{pointer-events:none;position:absolute;right:10px;width:16px;height:16px;color:#677381}
+.alanShelf .sh-toolbar :is(select,#taskCourse){appearance:none;display:block;width:auto;min-width:0;max-width:100%;min-height:40px;cursor:pointer;border-radius:10px;margin:0;border:1px solid #dfe4ea;padding:0 32px 0 12px;background:#fff;font-size:14px;color:#293748;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.alanShelf .sh-toolbar .sh-cta{margin-left:auto;flex:none;min-height:40px;padding:0 16px;gap:6px;background:#245cc9;color:white;border-radius:10px;font-size:15px}
+.sh-toolbar .sh-cta svg{width:17px}
+.alanShelf .sh-tabs{gap:clamp(14px,3vw,30px);overflow-x:auto}
+.alanShelf .sh-tabs button{flex-shrink:0;min-height:40px;font-size:15px;padding:0 1px 8px;border-bottom-width:2px}
+.alanShelf .sh-task{min-height:0;gap:10px}
+.alanShelf .sh-open{gap:15px;padding:18px 0;min-width:0;text-align:left}
+.alanShelf .sh-task .sh-stack{gap:4px}
+.alanShelf .sh-task .sh-stack b{font-size:17px;line-height:1.5}
+.alanShelf .sh-task .sh-stack small{font-size:14px;line-height:1.5}
+.alanShelf .sh-task .sh-token{width:44px;height:48px;flex:none;border-radius:12px}
+.sh-status-help{display:block;color:#667383;font-size:13px;line-height:1.5;padding-block:4px}
+.sh-meta{display:flex;align-items:center;gap:10px;font-size:13px;color:#626f80;font-weight:400}
+.sh-meta [data-state]{display:flex;align-items:center;gap:6px}
+.sh-meta [data-state]::before{content:"";width:7px;height:7px;border-radius:50%;background:#768499}
+.sh-meta [data-state=待订正]::before{background:#d68a2c}
+.sh-meta :is([data-state=已完成],[data-state=已订正])::before{background:#32906f}
+.sh-meta [data-state=进行中]::before{background:#3c73cf}
+.alanShelf button.sh-edit{height:40px;width:40px;min-width:40px;padding:0;justify-content:center;color:#58697a;border-radius:10px;border:1px solid #e4e8ed}
+.alanShelf button.sh-edit svg{width:17px}
+.alanShelf :is(button.sh-edit,.sh-open):hover{background:#f6f8fa}
+#hub .alanShelf .sh-hint{justify-content:flex-start;gap:8px;padding-block:14px}
+#hub .alanShelf .sh-hint button{border-radius:10px;background:#f2f5f8;min-height:38px;color:#364656;padding:0 12px;font-size:14px}
+#hub .alanShelf .sh-empty{padding:34px 0;text-align:center;color:#546372;font-size:15px}
+@container(min-width:660px){
+ .alanShelf .sh-task .sh-stack{display:grid;grid-template-columns:minmax(0,max-content) 1fr auto;column-gap:14px;align-items:center}
+ .alanShelf .sh-task .sh-stack b{grid-column:1;min-width:0}
+ .alanShelf .sh-task .sh-stack small{grid-column:1/3;grid-row:2;min-width:0}
+ .sh-meta{display:contents}
+ .sh-meta [data-state]{grid-column:2;grid-row:1;white-space:nowrap}
+ .sh-meta time{grid-column:3;grid-row:1/3;text-align:right;margin-right:4px}
+}
+@container(max-width:510px){
+ .sh-toolbar{gap:6px;display:grid;grid-template-columns:minmax(0,1fr) auto auto;margin-bottom:12px}
+ .sh-toolbar h1{grid-column:1/-1}
+ .sh-toolbar .sh-course{max-width:none}
+ .alanShelf .sh-toolbar :is(select,#taskCourse){width:100%;font-size:13px;padding:0 22px 0 8px}
+ .sh-toolbar :is(.sh-sort,.sh-course) svg{right:6px;width:13px}
+ .alanShelf .sh-toolbar .sh-cta{padding:0 10px;font-size:14px;gap:3px}
+ .alanShelf .sh-tabs{gap:9px}
+ .alanShelf .sh-tabs button{font-size:14px}
+ .alanShelf .sh-open{gap:10px;padding-block:14px}
+ .alanShelf .sh-task .sh-stack b{font-size:16px}
+ .alanShelf .sh-task .sh-stack small{font-size:13px}
+ .alanShelf .sh-task .sh-token{width:36px;height:40px}
+}
+@container(max-width:315px){
+ .alanShelf .sh-toolbar .sh-cta svg{display:none}
+ .alanShelf .sh-tabs button{font-size:13px}
 }

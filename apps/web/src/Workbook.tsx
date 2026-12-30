@@ -12,6 +12,7 @@ import {useEffect,useRef,useState} from 'react';
 // One mounted editor preserves the current page, undo stack and unsent
 // question when the student opens a source or the main conversation.
 type Props={
+  openBinding:()=>void;
   jump?:unknown;courses?:{id:string;name:string}[];
   request:Api;user:string;visible:boolean;onWriting:(writing:boolean)=>void;
   binding:boolean;close:()=>void;assets:CourseAsset[];lessons:Lesson[];recordings:Recording[];
@@ -19,7 +20,7 @@ type Props={
 };
 type Check={id:string;created:string;text:string;sources:StudySource[]};
 const time=(ms=0)=>Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0');
-export function Workbook({user,request,jump,courses,visible,onWriting,binding,close,assets,lessons,recordings,open}:Props){
+export function Workbook({openBinding,user,request,jump,courses,visible,onWriting,binding,close,assets,lessons,recordings,open}:Props){
   const [ready,setReady]=useState(false);
   const [wave,setWave]=useState<{text:string;title:string;id:string;pageId:string;course_id?:string;source?:StudySource;selectionImage?:string}>();
   const [waveSession,setWaveSession]=useState<string>();
@@ -85,6 +86,7 @@ export function Workbook({user,request,jump,courses,visible,onWriting,binding,cl
   }
   const [scope,setScope]=useState('');
   const frame=useRef<HTMLIFrameElement>(null);
+  const bindingCallback=useRef(openBinding);bindingCallback.current=openBinding;
   const writingCallback=useRef(onWriting);writingCallback.current=onWriting;
   useEffect(()=>{
     let active=true;
@@ -93,6 +95,7 @@ export function Workbook({user,request,jump,courses,visible,onWriting,binding,cl
     });
     const receive=(event:MessageEvent)=>{
       if(event.source!==frame.current?.contentWindow||event.origin!==location.origin)return;
+      if(event.data?.type==='book-open-sources'){bindingCallback.current();return}
       if(event.data?.type==='book-ready'){setReady(true);return;}
       if(event.data?.type==='book-wave'){
         setWave(event.data.payload);

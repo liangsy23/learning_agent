@@ -257,7 +257,7 @@ internal fun CalmChat(client: Client, openExam: () -> Unit, record: () -> Unit, 
                         query="";client.chatSearchOpen=false;focused=id
                     } catch(e:kotlinx.coroutines.CancellationException){throw e}
                     catch(_:Exception){searchError="这段对话暂时无法读取"}
-                }}){Text(item.getString("text").take(135),maxLines=2,overflow=TextOverflow.Ellipsis)}
+                }}){Text(searchPreview(item.getString("text"),query),maxLines=3,overflow=TextOverflow.Ellipsis)}
             }
         }
         if(backFromQuote!=null)TextButton(onClick={backFromQuote?.invoke()}){Text("返回引用处")}
@@ -572,6 +572,11 @@ internal fun CalmChat(client: Client, openExam: () -> Unit, record: () -> Unit, 
                 }
             }
         }
+        // Keep the composer and send button outside the scrollable context tray.
+        val short = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
+        val typing = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current)>0
+        val trayLimit = when { short && typing -> 42.dp; short -> 96.dp; typing -> 128.dp; else -> 228.dp }
+        Column(Modifier.heightIn(max=trayLimit).verticalScroll(rememberScrollState())) {
         if(searchError.isNotBlank()&&!client.chatSearchOpen)Text(searchError,Modifier.padding(horizontal=20.dp),color=MaterialTheme.colorScheme.error,fontSize=13.sp)
         if (client.chatNotice.isNotBlank()) Row(
             Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically,
@@ -601,7 +606,6 @@ internal fun CalmChat(client: Client, openExam: () -> Unit, record: () -> Unit, 
             Spacer(Modifier.weight(1f))
             CalmIcon("close","收起阅读入口",dismissResume)
         }
-        Column(Modifier.heightIn(max = 210.dp).verticalScroll(rememberScrollState())) {
             ChatContextAndFiles(client, openFile, ::followQuote)
             client.rejectedDraft?.let { saved ->
                 Row(Modifier.padding(horizontal=16.dp), verticalAlignment=Alignment.CenterVertically) {
@@ -610,12 +614,12 @@ internal fun CalmChat(client: Client, openExam: () -> Unit, record: () -> Unit, 
                     CalmIcon("close","移除未发送的草稿"){client.rejectedDraft=null}
                 }
             }
-        }
         if (!client.chatWaiting && !client.supportsHigh && client.chatNotice.isBlank() &&
             (client.reasoningEffort=="high" || client.mode==LearningMode.Research))
             Text(if(client.mode==LearningMode.Research) "深度研究需要支持深度思考的账号。当前输入会保留。" else "当前账号不支持深度思考，请改选自动思考。",
                 modifier=Modifier.padding(horizontal=18.dp),fontSize=13.sp,color=CalmMuted)
-        if (!client.chatWaiting) ChatPreferences(client, openExam)
+        }
+        if (!client.chatWaiting && !(short && typing)) ChatPreferences(client, openExam)
         ChatComposer(client, add = { add = true }, send = ::send)
     }
     if (add) ChatAddSheet(client, upload, record, camera, { materials=true;client.loadFiles() },
@@ -722,6 +726,7 @@ internal fun ChatContextAndFiles(client: Client, openFile: (org.json.JSONObject)
 
 @Composable
 private fun ChatComposer(client: Client, add: () -> Unit, send: () -> Unit) {
+    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     // A raised, borderless surface works on every supported Android version.
@@ -729,7 +734,7 @@ private fun ChatComposer(client: Client, add: () -> Unit, send: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(28.dp), color = Color.White,
         shadowElevation = 3.dp, tonalElevation = 0.dp,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if(compact)4.dp else 8.dp),
     ) {
         Row(Modifier.padding(horizontal = 4.dp, vertical = 5.dp), verticalAlignment = Alignment.Bottom) {
             if (client.chatLoaded && !client.chatWaiting && !client.chatBusy && !client.chatNeedsRefresh &&
@@ -745,7 +750,7 @@ private fun ChatComposer(client: Client, add: () -> Unit, send: () -> Unit) {
                 value = client.chatDraft,
                 onValueChange = { if (it.length <= 16000) client.chatDraft = it },
                 textStyle = LocalTextStyle.current.copy(fontSize = 17.sp, lineHeight = 27.sp),
-                maxLines = 4, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                maxLines = if(compact)2 else 4, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { send() }),
                 modifier = Modifier.weight(1f).padding(start = 15.dp, end = 4.dp, top = 11.dp, bottom = 11.dp)
                     .semantics { contentDescription = "向阿蓝提问" },
@@ -811,24 +816,26 @@ private fun ChatAddSheet(
         Triple("拍照解题", "camera", camera), Triple("添加图片或文件", "file", upload),
         Triple("已有资料", "book", materials), Triple("语音输入", "mic", dictate),
         Triple("资料组", "book") { client.chatKnowledgeOpen = true },
-        Triple("课堂录音", "mic", record), Triple("英语口述", "chat", speak),
+        Triple("课堂录音", "audio", record), Triple("英语口述", "chat", speak),
     )
     val full = client.chatAttachmentIds.size >= 5
     ModalBottomSheet(onDismissRequest = { close() }, sheetState = sheet, containerColor = Color.White) {
         if (full) Text("本条已附 5 件。可先移除一件或分次发送。",Modifier.padding(16.dp))
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
             .padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            tools.chunked(2).forEach { row ->
+            val columns = if(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp>=610)3 else 2
+            tools.chunked(columns).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { (label, icon, run) ->
-                        FilledTonalButton(onClick = { close(); run() }, Modifier.weight(1f),
+                        FilledTonalButton(onClick = { close(); run() }, Modifier.weight(1f),contentPadding=PaddingValues(8.dp),
                             enabled = label !in listOf("拍照解题","添加图片或文件","已有资料") ||
                                 (!full && client.chatLoaded && !client.chatBusy && !client.chatWaiting && !client.chatNeedsRefresh)) {
                             CalmGlyph(icon, Modifier.size(19.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(label)
+                            Text(label,fontSize=14.sp)
                         }
                     }
+                    repeat(columns-row.size){Spacer(Modifier.weight(1f))}
                 }
             }
         }
@@ -839,9 +846,9 @@ private fun ChatAddSheet(
 @Composable
 private fun ChatMaterials(client: Client, close:()->Unit) {
     var search by remember { mutableStateOf("") }
-    val files = client.files.filter { it.name.contains(search.trim(),ignoreCase=true) }
+    val files = client.files.filter { it.name.contains(search.trim(),ignoreCase=true) || it.course?.contains(search.trim(),true)==true }
     ModalBottomSheet(onDismissRequest=close, sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
-        OutlinedTextField(search,{search=it},label={Text("按文件名查找")},modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp))
+        OutlinedTextField(search,{search=it},label={Text("按文件名查找，也可输入课程名")},singleLine=true,modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp))
         if (files.isEmpty()) Text("没有匹配的资料",Modifier.padding(20.dp))
         LazyColumn(Modifier.heightIn(max=440.dp).imePadding()) {
             items(files,key={it.id}) { file ->
@@ -849,7 +856,7 @@ private fun ChatMaterials(client: Client, close:()->Unit) {
                     modifier=Modifier.fillMaxWidth().padding(horizontal=12.dp)) {
                     Column(Modifier.fillMaxWidth()) {
                         Text(file.name)
-                        Text(listOfNotNull(file.course ?: "未归课",file.term).joinToString(" · "),color=CalmMuted,fontSize=12.sp)
+                        Text(listOfNotNull(file.course ?: "未归课",file.term,formatSize(file.size).replace(' ','\u00A0')).joinToString(" · "),color=CalmMuted,fontSize=12.sp)
                     }
                 }
             }
@@ -898,7 +905,8 @@ private fun CalmBubble(text: String, mine: Boolean, highlighted:Boolean=false, s
 
 @Composable
 private fun ChatPreferences(client: Client, openExam: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.SpaceEvenly) {
+    Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(4.dp)) {
         ChatChoice("学习方法", client.mode.name, LearningMode.entries.associate { it.name to it.label },
             if (client.mode == LearningMode.Auto) "方法" else client.mode.label) {
             val selected=LearningMode.valueOf(it)
@@ -919,31 +927,20 @@ private fun ChatPreferences(client: Client, openExam: () -> Unit) {
 private fun RowScope.ChatChoice(label:String, current:String, items:Map<String,String>, title:String, choose:(String)->Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box(Modifier.weight(1f)) {
+        val main = label=="学习方法"
+        val customized = !main && current!="auto"
         TextButton(onClick={expanded=true},modifier=Modifier.fillMaxWidth().semantics{contentDescription=label},
-            contentPadding=PaddingValues(horizontal=2.dp)) {
-            Text("$title ▾",fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+            colors=ButtonDefaults.textButtonColors(
+                containerColor=if(main)Color(0xFFF0F3F7) else Color.Transparent,
+                contentColor=if(main||customized)Color(0xFF24344B) else CalmMuted),
+            contentPadding=PaddingValues(horizontal=3.dp,vertical=5.dp)) {
+            Text("$title ▾",fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
         }
         DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) {
             items.forEach { (id,name) ->
                 DropdownMenuItem(text={Text((if(id==current)"✓ " else "")+name)},
                     onClick={expanded=false;choose(id)})
             }
-        }
-    }
-}
-
-@Composable
-internal fun ChatPreferences(client: Client) {
-    Text("帮助程度", color=CalmMuted, fontSize=13.sp)
-    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        listOf("auto" to "自动","light" to "轻度", "medium" to "中度", "deep" to "深度").forEach { (id, name) ->
-            FilterChip(selected=client.helpLevel==id, onClick={client.changeHelp(level=id)}, label={ Text(name) })
-        }
-    }
-    Text("思考投入", color=CalmMuted, fontSize=13.sp)
-    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        listOf("auto" to "自动", "high" to "深度思考").forEach { (id, name) ->
-            FilterChip(selected=client.reasoningEffort==id, onClick={client.changeHelp(effort=id)}, label={ Text(name) })
         }
     }
 }

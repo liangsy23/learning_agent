@@ -75,12 +75,18 @@ class Methods13Test {
     }
     @Test fun writingAndWave() {
         openShelf()
+        ui.captureReview("A01-workbook")
+        javascript("document.querySelector('[data-sh=growth]')?.scrollIntoView({block:'end'})")
+        ready("document.querySelector('[data-sh=growth]')?.getBoundingClientRect().bottom<=innerHeight+1")
+        ui.captureReview("A01-footer")
+        javascript("document.querySelector('[data-sh=new]')?.scrollIntoView({block:'start'})")
         tap("[data-sh=new]")
         ready("document.querySelector('#emptyBook')?.offsetWidth || !AlanHub.visible()")
         javascript("document.querySelector('#emptyBook')?.click()")
         ready("!AlanHub.visible() && !AlanHub.switching")
         screen.waitForIdle()
         screen.waitUntil(10000){screen.onAllNodesWithContentDescription("搜索").fetchSemanticsNodes().isEmpty()}
+        ui.captureReview("A05-writing")
         tap("#assignmentTitle")
         ready("document.querySelector('#taskNo')")
         javascript("""
@@ -109,6 +115,7 @@ class Methods13Test {
         tap("#assignmentTitle")
         tap("#taskPlot")
         ui.waitText("反射电压 0.6 V")
+        ui.captureReview("A06-wave")
         val load=screen.onNode(hasText("负载 0–1000 Ω") and hasSetTextAction())
         load.performTextReplacement("1100")
         ui.waitText("请补齐参数并核对范围")
@@ -205,11 +212,17 @@ class Methods13Test {
 
     @Test fun timedExamDraft(){
         openShelf()
-        ready("Array.from(document.querySelectorAll('.sh-link')).some(b=>b.textContent==='模拟考试')")
-        javascript("setTimeout(()=>Array.from(document.querySelectorAll('.sh-link')).find(b=>b.textContent==='模拟考试').click(),0)")
+        ui.click("模拟考试")
         ui.waitText("自测记录")
         ui.click("新建")
         ui.waitText("考查内容")
+        ui.click("题型与题量")
+        screen.onAllNodes(hasText("+") and hasClickAction()).onFirst().performClick()
+        ui.click("应用")
+        ui.waitText("题量计划 · 1 题 · 单选 1 题")
+        ui.click("题型与题量")
+        screen.onAllNodes(hasText("−") and hasClickAction()).onFirst().performClick()
+        ui.click("应用")
         val topic=screen.onNode(hasText("考查内容") and hasSetTextAction())
         topic.performTextReplacement("参考第 8 题，单选 2 题，三道计算")
         ui.waitText("5 题 · 单选 2 题、计算 3 题")

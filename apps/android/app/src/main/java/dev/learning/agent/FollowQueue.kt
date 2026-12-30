@@ -2,12 +2,14 @@ package dev.learning.agent
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -19,6 +21,37 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private const val QUEUE="workspace/continuations"
+
+private data class QueueAction(val label:String,val enabled:Boolean=true,val click:()->Unit)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun QueueActions(kind:String,actions:List<QueueAction>,decisions:List<QueueAction>) {
+    val extra=actions.drop(2)
+    FlowRow(Modifier.fillMaxWidth().padding(top=5.dp),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        actions.firstOrNull()?.let { action ->
+            FilledTonalButton(enabled=action.enabled,onClick=action.click,shape=RoundedCornerShape(12.dp),
+                contentPadding=PaddingValues(horizontal=14.dp,vertical=8.dp),
+                colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color(0xFFEDF2F9),contentColor=Color(0xFF2C476F))) {
+                Text(action.label)
+            }
+        }
+        actions.getOrNull(1)?.let { action ->
+            TextButton(enabled=action.enabled,onClick=action.click,colors=ButtonDefaults.textButtonColors(contentColor=CalmMuted)) {
+                Text(action.label)
+            }
+        }
+        if(extra.isNotEmpty() || decisions.isNotEmpty()) Box(Modifier.testTag("follow-actions-$kind")) {
+            var open by remember { mutableStateOf(false) }
+            CalmIcon("more","更多跟进操作"){open=true}
+            DropdownMenu(expanded=open,onDismissRequest={open=false}) {
+                (extra+decisions).forEachIndexed { index,action ->
+                    if(index>0 && index==extra.size)HorizontalDivider()
+                    DropdownMenuItem(enabled=action.enabled,text={Text(action.label)},onClick={open=false;action.click()})
+                }
+            }
+        }
+    }
+}
 
 @Composable private fun FollowResearchProgress(client:Client,run:String,updated:String) {
     var open by rememberSaveable(run) { mutableStateOf(false) }
@@ -53,9 +86,12 @@ private const val QUEUE="workspace/continuations"
 }
 
 @Composable
-internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->Unit, report:(String,String)->Unit) {
+internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->Unit, report:(String,String)->Unit,
+    recordings:List<LocalRecording> = emptyList(),onQuestions:(Set<String>)->Unit = {}) {
+    val recordingsById=remember(recordings){recordings.associateBy{it.id}}
     val scope=rememberCoroutineScope()
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var loaded by remember(client) { mutableStateOf(false) }
     var busy by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var applied by remember { mutableStateOf("") }
@@ -66,11 +102,15 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
     LaunchedEffect(client,revision,busy) {
         if(busy.isNotEmpty()) return@LaunchedEffect
         while(true) {
-            try {items=(client.apiCall(QUEUE) as JSONArray).objects()}
+            try {items=(client.apiCall(QUEUE) as JSONArray).objects();loaded=true}
             catch (e:CancellationException){throw e}
-            catch(_:Exception){error="跟进记录暂时未能刷新"}
+            catch(_:Exception){error="跟进记录暂时未能刷新";loaded=true}
             delay(20_000)
         }
+    }
+    LaunchedEffect(items,loaded) {
+        if(loaded)onQuestions(items.filter { it.optString("kind")=="question" && it.optString("status")=="active" }
+            .mapNotNull{it.optJSONObject("source")?.optionalText("recording_id")}.toSet())
     }
     fun act(card:JSONObject,op:String,answers:JSONArray?=null){
         if(busy.isNotEmpty())return
@@ -104,7 +144,7 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
     if(items.isEmpty())return
     val previous=items.filter{it.optString("status")!="active"}
     val active=items-previous.toSet()
-    if(active.isNotEmpty())Text("待跟进",fontWeight=FontWeight.SemiBold,fontSize=18.sp)
+    if(active.isNotEmpty())Text("${active.size} 件待办",color=CalmMuted,fontSize=13.sp)
     @Composable fun render(card:JSONObject) {
         val kind=card.getString("kind")
         val id=card.getString("key")
@@ -115,49 +155,68 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
         val result=card.optJSONObject("result")?.optJSONArray("answers")
         key(id) {
             Column(Modifier.fillMaxWidth().padding(vertical=12.dp)){
-                Text(card.getString("title"),fontSize=17.sp,fontWeight=FontWeight.Medium)
-                val reason=card.getString("reason")
+                val reason=card.getString("reason").trim()
+                // Only the server's optional related explanation is secondary. A question can span several lines.
+                val marker="\n可能相关 · "
+                val question=reason.substringBefore(marker).takeIf{kind=="question" && it.isNotBlank()}
+                val explanation=if(question==null)reason else reason.removePrefix(question).trim()
+                Text(question ?: card.getString("title"),fontSize=17.sp,fontWeight=FontWeight.Medium)
+                source?.optionalText("recording_id")?.let { recording ->
+                    val local=recordingsById[recording]
+                    val lesson=client.timetable.firstOrNull { it.optString("id")==local?.lessonId }
+                    val stamp=local?.createdAt?.takeIf{it>0} ?: lesson?.optLong("starts")?.takeIf{it>0}?.times(1000)
+                    val location=listOfNotNull(
+                        source.optionalText("course") ?: local?.course ?: lesson?.optionalText("course"),
+                        stamp?.let { java.text.SimpleDateFormat("M月d日 HH:mm",java.util.Locale.CHINA).format(java.util.Date(it)) },
+                        if(source.has("start_ms"))"录音 "+recordingClock(source.optLong("start_ms")) else null
+                    ).joinToString(" · ")
+                    if(location.isNotEmpty())Text(location,Modifier.padding(vertical=4.dp),fontSize=13.sp,color=CalmMuted)
+                }
                 if(kind=="check"){
-                    TextButton(onClick={expanded=if(expanded==id)"" else id}){Text(if(expanded==id)"收起记录" else "核对记录")}
                     if(expanded==id)LearningText(reason)
-                }else Text(reason,color=CalmMuted,fontSize=14.sp,lineHeight=22.sp)
+                }else if(explanation.isNotBlank())Text(explanation,color=CalmMuted,fontSize=14.sp,lineHeight=22.sp)
                 if(kind=="research")card.optionalText("run")?.let { run ->
                     key(run){FollowResearchProgress(client,run,card.optString("updated"))}
                 }
-                @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(modifier=Modifier.fillMaxWidth()){
-                    card.optionalText("book")?.let { b ->
-                        TextButton(onClick={read(JSONObject().put("book_id",b).put("pageId",card.optionalText("pageId")))}){Text("回到原稿")}
+                val actions=buildList {
+                    if(kind=="check")add(QueueAction(if(expanded==id)"收起记录" else "核对记录") {
+                        expanded=if(expanded==id)"" else id
+                    })
+                    if(kind=="practice"){
+                        val label=when{busy==id -> "正在处理…";expanded==id -> "收起";result!=null -> "查看作答";q==null -> "试两道新题";else->"继续作答"}
+                        add(QueueAction(label,!locked) {
+                            if(q==null)act(card,"start") else expanded=if(expanded==id)"" else id
+                        })
                     }
-                    source?.optionalText("recording_id")?.let {
-                        TextButton(onClick={ read(JSONObject(source,arrayOf("recording_id","course_id","segment","start_ms"))) }) {
-                            Text("回听原声")
-                        }
-                    }
-                    source?.optionalText("asset_id")?.let {
-                        TextButton(onClick={ read(JSONObject(source,arrayOf("asset_id","course_id","name","page"))) }) {
-                            Text("打开课件")
-                        }
-                    }
-                    if(kind=="question")TextButton(enabled=!locked&&applied!=id,onClick={act(card,"note")}){Text(if(applied==id)"已存入笔记" else "存为笔记")}
-                    if(kind=="exam")TextButton(onClick={exam(card.getString("exam"))}){Text("回到考试")}
+                    if(kind=="exam")add(QueueAction("回到考试"){exam(card.getString("exam"))})
                     if(kind=="research"){
                         when(card.optString("state")){
-                            "failed","cancelled","interrupted" -> TextButton(enabled=!locked,onClick={act(card,"retry")}){Text("重试研究")}
-                            "running","recovering","waiting_input","queued" -> TextButton(enabled=!locked,onClick={act(card,"cancel")}){Text("取消研究")}
-                            else -> Unit
+                            "failed","cancelled","interrupted" -> add(QueueAction("重试研究",!locked){act(card,"retry")})
+                            "running","recovering","waiting_input","queued" -> add(QueueAction("取消研究",!locked){act(card,"cancel")})
+                            "completed" -> card.optionalText("report")?.let { msg ->
+                                card.optionalText("conversation")?.let { conversation ->
+                                    add(QueueAction("打开研究报告"){report(conversation,msg)})
+                                }
+                            }
                         }
                     }
-                    if(kind=="practice")TextButton(enabled=!locked,onClick={
-                        if(q==null)act(card,"start") else expanded=if(expanded==id)"" else id
-                    }){Text(when{busy==id -> "正在处理…";expanded==id -> "收起";result!=null -> "查看作答";q==null -> "试两道新题";else->"继续作答"})}
-                }
-                // Failed and stopped runs can also have an assistant message ID.
-                if(kind=="research" && card.optString("state")=="completed")card.optionalText("report")?.let { msg ->
-                    card.optionalText("conversation")?.let { conversation ->
-                        TextButton(onClick={report(conversation,msg)}){Text("打开研究报告")}
+                    card.optionalText("book")?.let { b ->
+                        add(QueueAction("回到原稿") {read(JSONObject().put("book_id",b).put("pageId",card.optionalText("pageId")))})
                     }
+                    source?.optionalText("recording_id")?.let {
+                        add(QueueAction("回听原声"){read(JSONObject(source,arrayOf("recording_id","course_id","segment","start_ms")))})
+                    }
+                    source?.optionalText("asset_id")?.let {
+                        add(QueueAction("打开课件"){read(JSONObject(source,arrayOf("asset_id","course_id","name","page")))})
+                    }
+                    if(kind=="question")add(QueueAction(if(applied==id)"已存入笔记" else "存为笔记",!locked&&applied!=id){act(card,"note")})
+                    if(kind!="exam" && result==null && completed)add(QueueAction("撤销",!locked){act(card,"active")})
                 }
+                val decisions=if(kind!="exam" && result==null && !completed)
+                    listOf("done" to "完成","later" to "明天再看","ignored" to "忽略").map{(op,label)->
+                        QueueAction(label,!locked){act(card,op)}
+                    } else emptyList()
+                QueueActions(kind,actions,decisions)
                 if(expanded==id && q!=null) {
                     var draft by rememberSaveable(id) { mutableStateOf(listOf("-1","","-1","")) }
                     for(n in 0..1){
@@ -184,10 +243,6 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
                         for(n in 0..1)answers.put(JSONObject().put("pick",draft[n*2].toInt()).put("reason",draft[n*2+1]))
                         act(card,"submit",answers)
                     }){Text("核对两题")}
-                }
-                if(kind!="exam"&&result==null) Row {
-                    val options=if(completed)listOf("active" to "撤销") else listOf("later" to "明天再看","done" to "完成","ignored" to "忽略")
-                    options.forEach{(op,label)->TextButton(enabled=!locked,onClick={act(card,op)}){Text(label,color=CalmMuted)}}
                 }
             }
             HorizontalDivider()

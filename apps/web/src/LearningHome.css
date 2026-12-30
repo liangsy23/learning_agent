@@ -36,7 +36,7 @@
 .desktop-app .lh .lh-cover{width:100%;position:relative;overflow:hidden}
 .desktop-app .lh .mode-0 .lh-cover{height:120px;padding:0 0 6px 16px;border-radius:12px}
 .lh-cover strong{overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow-wrap:anywhere}
-.mode-0 .lh-cover strong{width:51%}
+.mode-0 .lh-cover strong{width:55%;text-wrap:balance;z-index:1}
 .lh-cover svg{width:47%;height:auto;position:absolute;right:0;bottom:0;opacity:.87}
 .lh-cover i{position:absolute;left:16px;bottom:11px;font:13px Georgia;letter-spacing:1px}
 .desktop-app .lh .lh-caption{width:100%;font-size:14px;color:#656e79;gap:7px;padding:9px 0}
@@ -51,7 +51,9 @@
  .lh-recent{grid-template-columns:1fr;gap:14px}.lh-recent>div{grid-template-columns:repeat(2,minmax(0,1fr))}
  .lh-courses{gap:12px}.lh strong{font-size:15px}.desktop-app .lh .mode-0 .lh-cover{height:111px;align-items:start;padding:16px 10px}
  .mode-0 .lh-cover strong{width:100%;-webkit-line-clamp:2;font-size:14px}.lh-cover svg{width:46%;max-height:46px}.lh-cover i{left:11px}
- .lh-modes svg{display:none}.lh-heading select{order:3;max-width:100px;font-size:13px}
+ .lh-heading{display:grid;grid-template-columns:1fr auto;gap:10px}
+ .lh-heading select{max-width:165px;font-size:14px;justify-self:end}
+ .lh-heading .lh-modes{grid-column:1/-1;justify-self:start}
  .lh .lh-heading h2{font-size:17px}.desktop-app .lh-modes button{padding:6px}
 }
 @media(max-width:760px){.desktop-app .lh{padding:10px 16px 28px}}
@@ -85,8 +87,6 @@
 @media(min-width:900px){
 .desktop-app .alan-top-chat{border:0}
 }
-.desktop-app .desktop-body .calm-section:has(.alan-sentence)>.calm-head{display:none}
-.desktop-app .desktop-body .calm-section:has(.alan-sentence) .calm-content{max-width:820px;width:100%;margin-inline:auto}
 .desktop-app .lh .lh-paper svg{width:85%;height:80%}
 @media(max-width:899px){
 }

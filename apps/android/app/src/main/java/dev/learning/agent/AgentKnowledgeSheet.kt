@@ -39,7 +39,7 @@ import java.util.UUID
     }catch(e:CancellationException){throw e}catch(e:Exception){error=e.message?:"准备结果待核对，请重试"}finally{busy=false}}}
     ModalBottomSheet(onDismissRequest={if(!busy)client.chatKnowledgeOpen=false},containerColor=MaterialTheme.colorScheme.surface){
         Column(Modifier.fillMaxWidth().imePadding().padding(horizontal=24.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-            Text("学习资料",fontSize=21.sp)
+            Text("资料组",fontSize=21.sp)
             if(creating){
                 OutlinedTextField(title,{if(it.length<=160)title=it},label={Text("资料名称")},placeholder={Text("例如：电路实验讲义")},enabled=!busy&&submitted==null,modifier=Modifier.fillMaxWidth())
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max=330.dp)){items(files,key={it.getString("id")}){file->
@@ -61,6 +61,13 @@ import java.util.UUID
                         })
                         Column(Modifier.weight(1f)){
                             Text(row.getString("title"),fontSize=16.sp)
+                            val assets=row.optJSONArray("assets")?.objects().orEmpty()
+                            if(assets.isNotEmpty()){
+                                val courses=assets.mapNotNull { asset->client.files.firstOrNull { it.id==asset.optString("id") }?.course }.distinct()
+                                val summary=listOfNotNull(courses.takeIf{it.isNotEmpty()}?.joinToString("、"),
+                                    "${assets.size} 份资料",assets.take(3).joinToString("、"){it.optString("name")}).joinToString(" · ")
+                                Text(summary,modifier=Modifier.padding(top=4.dp),fontSize=13.sp,color=CalmMuted,maxLines=3,overflow=TextOverflow.Ellipsis)
+                            }
                             Text(when(state){"ready"->"可以使用";"queued"->"正在排队";"indexing"->"正在准备";else->row.optString("error").ifBlank{"需要重新准备"}},fontSize=12.sp,color=CalmMuted,modifier=Modifier.padding(top=6.dp))
                         }
                     }

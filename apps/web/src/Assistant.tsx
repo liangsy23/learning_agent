@@ -26,6 +26,7 @@ import "./Agent.css";
 import {FeynmanInput} from './FeynmanInput';
 import {SpeechPractice} from './SpeechPractice';
 import {AgentKnowledge} from './AgentKnowledge';
+import {chatClock,searchExcerpt} from './chatFormatting';
 
 function chatNotice(value:string){
   if(value.length>300||!/[\u3400-\u9fff]/.test(value)||
@@ -178,10 +179,14 @@ export function Assistant(props: Props) {
   const quote=quoted?.conversation===client.conversation?.id?quoted:null;
   const [returnTo,setReturnTo]=useState<{top:number;historical:Conversation|null;focus:string}|null>(null);
   const [materialSearch,setMaterialSearch]=useState('');
+  const availableMaterials=props.assets?.filter(a=>a.name.toLowerCase().includes(materialSearch.trim().toLowerCase()))||[];
+  const addTrigger=useRef<HTMLButtonElement>(null), sheetBox=useRef<HTMLElement>(null);
   const [previewContext,setPreviewContext]=useState(false);
   const [anchored,setAnchored]=useState<ActiveContext|null>(null);
   const [localHelp,localChange]=useState('');
   const [method,setMethod]=useState<LearningMethod>();
+  const [showPreferences,setShowPreferences]=useState(false);
+  useEffect(()=>{if(!active||!compact)setShowPreferences(false)},[active,compact]);
   const [replay,setReplay]=useState<{state:MethodState}>();
   const stateRef=useRef<MethodState|undefined>(undefined);
   function chooseMethod(value?:LearningMethod,state?:MethodState){
@@ -197,9 +202,35 @@ export function Assistant(props: Props) {
   const filePicker=useRef<HTMLInputElement>(null),camera=useRef<HTMLInputElement>(null);
   const [localSheet,setLocalSheet]=useState<AssistantSheet>('');
   const sheet=props.sheetControl?.value??localSheet,setSheet=props.sheetControl?.change??setLocalSheet;
+  const sheetTitle=sheet&&({add:'添加',material:'已有资料',dictate:'语音输入',speech:'英语口语',knowledge:'资料组',history:'对话记录',import:'导入原程序对话'})[sheet];
+  useLayoutEffect(()=>{
+    const panel=sheetBox.current;
+    if(!sheet||!panel)return;
+    if(sheet!=='material')setMaterialSearch('');
+    const anchor=()=>{
+      if(sheet!=='add'||!addTrigger.current)return;
+      const bounds=addTrigger.current.getBoundingClientRect();
+      panel.style.setProperty('--chat-add-left',Math.max(10,Math.min(bounds.left,window.innerWidth-340))+'px');
+      panel.style.setProperty('--chat-add-gap',Math.max(12,window.innerHeight-bounds.top+10)+'px');
+    };
+    anchor();
+    panel.focus({preventScroll:true});
+    window.addEventListener('resize',anchor);
+    return ()=>window.removeEventListener('resize',anchor);
+  },[sheet]);
   useEffect(()=>{
     if(!sheet)return;
-    const escape=(event:globalThis.KeyboardEvent)=>{if(event.key==='Escape')setSheet('')};
+    const escape=(event:globalThis.KeyboardEvent)=>{
+      if(event.isComposing||event.defaultPrevented)return;
+      if(event.key==='Escape'){event.preventDefault();setSheet('');}
+      if(event.key==='Tab'){
+        const panel=sheetBox.current;
+        const controls=Array.from(panel?.querySelectorAll<HTMLElement>('button:enabled,summary,input:enabled,textarea:enabled,select:enabled')||[]).filter(el=>el.getClientRects().length);
+        const first=controls[0],last=controls.at(-1);
+        if(event.shiftKey&&(document.activeElement===first||document.activeElement===panel)){event.preventDefault();last?.focus();}
+        else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}
+      }
+    };
     document.addEventListener('keydown',escape);
     return ()=>document.removeEventListener('keydown',escape);
   },[sheet]);
@@ -278,7 +309,7 @@ export function Assistant(props: Props) {
   const readerPrompt=anchored&&!waiting&&!busy&&!disabled&&!assessment;
   const passage=anchored?.reader?.selection;
   const contextLabel=context?.recording_id&&context.segment!=null&&context.start_ms!=null&&!context.note_id
-    ? (context.course||'课堂录音')+' · '+Math.floor(context.start_ms/60000)+':'+String(Math.floor(context.start_ms/1000)%60).padStart(2,'0')+
+    ? (context.course||'课堂录音')+' · '+chatClock(context.start_ms)+
       ' · 第 '+(context.segment+1)+' 段'+(context.asset_id&&context.page?' · 第 '+context.page+' 页':'')
     :context?.asset_id&&!context.note_id ? (context.asset_name||'课件')+(context.page?' · 第 '+context.page+' 页':'') : context?.note_title||(context?.note_id?'笔记':context?.recording_id&&context.segment!=null
     ? (context.course||'课堂录音')+' · 第 '+(context.segment+1)+' 段':context?.course||(context?.course_id?'课程':''));
@@ -293,6 +324,10 @@ export function Assistant(props: Props) {
   const displayed=useRef(''), manualScroll=useRef(false);
   const tail=messages[messages.length-1];
   const tailId=tail?.id;
+  const previousTurn=messages.findLast(m=>m.role==='user');
+  const previousSource=previousTurn?.data.context?.source;
+  const newPage=!!(compact&&readerPrompt&&context?.asset_id&&
+    (previousSource?.asset_id!==context.asset_id||previousSource?.page!==context.page));
   const pendingGuide=tail?.data.activities?.some(a=>a.kind==='quiz'&&!a.answer&&!a.draft?.skipped)
     ? tail.data.study_guide : undefined;
   const studying=tail?.data.page_wait||tail?.data.study_pages?.length||tail?.data.reference_pages?.length||tail?.data.study_guide?.status==='active'||tail?.data.guide_material||tail?.data.guide_retry||
@@ -302,6 +337,61 @@ export function Assistant(props: Props) {
   useLayoutEffect(()=>{
     displayed.current='';stick.current=true;manualScroll.current=false;setAway(false);
   },[client.conversation?.id]);
+  // A width change reflows all previous replies. Keep the last reply in sight,
+  // or the message the reader was looking at if they scrolled up deliberately.
+  useLayoutEffect(()=>{
+    const host=log.current;
+    if(!host||!active)return;
+    let width=host.clientWidth,height=host.clientHeight,positionTop=host.scrollTop;
+    let anchor: {el:HTMLElement;progress:number}|undefined;
+    const remember=()=>{
+      if(!host.clientHeight)return;
+      positionTop=host.scrollTop;
+      if(stick.current&&!historical&&!tail?.data.activities?.length&&!tail?.data.study_pages?.length)return;
+      const top=host.getBoundingClientRect().top;
+      const el=Array.from(articles.current.values()).find(item=>{
+        const rect=item.getBoundingClientRect();
+        return rect.bottom>top&&rect.top<top+host.clientHeight;
+      });
+      if(el)anchor={el,progress:(top-el.getBoundingClientRect().top)/Math.max(1,el.offsetHeight)};
+    };
+    const reflowing=()=>host.clientWidth!==width||host.clientHeight!==height;
+    const position=()=>{
+      // Browser scroll clamping may run before the resize observer. That
+      // temporary bottom position is not a user request to follow new turns.
+      if(reflowing())return;
+      // Focus navigation, browser find and workspace history can also scroll
+      // up without firing a wheel, touch or key event on this element.
+      if(host.scrollTop<positionTop-1&&stick.current&&!tail?.data.activities?.length&&!tail?.data.study_pages?.length)
+        manualScroll.current=true;
+      if(manualScroll.current){
+        stick.current=host.scrollHeight-host.scrollTop-host.clientHeight<80;
+        const article=tailId&&articles.current.get(tailId);
+        const readingLast=article&&tail?.data.activities?.length&&article.getBoundingClientRect().top<=host.getBoundingClientRect().top+65;
+        setAway(!stick.current&&!readingLast);
+      }
+      remember();
+    };
+    const observer=new ResizeObserver(()=>{
+      if(!host.clientHeight||!host.clientWidth)return;
+      const changed=reflowing(),rewrapped=host.clientWidth!==width;
+      width=host.clientWidth;height=host.clientHeight;
+      if(!changed){remember();return;}
+      const last=tailId&&articles.current.get(tailId);
+      const longExercise=last&&(tail?.data.activities?.length||tail?.data.study_pages?.length)&&last.offsetHeight>height*.86;
+      if(stick.current&&!historical&&!longExercise)host.scrollTop=host.scrollHeight;
+      // Adding the return link changes only height. In that case preserve
+      // the explicit quote/search target chosen by scrollIntoView.
+      else if(rewrapped&&anchor?.el.isConnected){
+        host.scrollTop+=anchor.el.getBoundingClientRect().top-host.getBoundingClientRect().top+
+          anchor.progress*anchor.el.offsetHeight;
+      }
+      remember();
+    });
+    observer.observe(host);
+    host.addEventListener('scroll',position);
+    return ()=>{observer.disconnect();host.removeEventListener('scroll',position)};
+  },[active,historical,tailId,tail?.data.activities?.length,tail?.data.study_pages?.length]);
   useLayoutEffect(()=>{
     const host=log.current;
     if(!active||historical||!stick.current||!host||!host.clientHeight)return;
@@ -357,7 +447,12 @@ export function Assistant(props: Props) {
   function backToMessage(){
     if(!returnTo)return;
     setHistorical(returnTo.historical);setFocused(returnTo.focus);setReturnTo(null);
-    requestAnimationFrame(()=>{if(log.current)log.current.scrollTop=returnTo.top;});
+    requestAnimationFrame(()=>{
+      const host=log.current;if(!host)return;
+      host.scrollTop=returnTo.top;
+      stick.current=!returnTo.historical&&host.scrollHeight-host.scrollTop-host.clientHeight<80;
+      setAway(!stick.current&&!returnTo.historical);
+    });
   }
   async function locate(id:string){
     try{
@@ -519,6 +614,8 @@ export function Assistant(props: Props) {
     {props.searchScope&&<StudySearch scope={props.searchScope} conversation={client.conversation?.id} locate={locate}/>}
     {props.historyHost?<>{createPortal(<button type="button" className="alan-icon" aria-label="对话记录" onClick={()=>void showHistory()}><CalmIcon name="chat"/></button>,props.historyHost)}
       </>:<header className="assistant-head">{compact&&props.onClosePanel&&<button className="calm-icon" aria-label="收起对话" onClick={props.onClosePanel}><CalmIcon name="back"/></button>}<h1>{compact?'阿蓝伴读':client.conversation?.title||'与阿蓝的对话'}</h1><div className="assistant-tools">
+      {compact&&props.preferences&&!waiting&&mode==='chat'&&<button type="button" className="calm-icon" aria-label="提问偏好" title="提问偏好"
+        aria-expanded={showPreferences} onClick={()=>setShowPreferences(v=>!v)}><CalmIcon name="settings"/></button>}
       <button type="button" className="calm-icon" aria-label="对话记录" onClick={()=>void showHistory()}><CalmIcon name="chat"/></button>
       <button type="button" className="calm-icon" aria-label="搜索对话" onClick={()=>setSearchOpen(v=>!v)}><CalmIcon name="search"/></button>
     </div></header>}
@@ -542,7 +639,7 @@ export function Assistant(props: Props) {
     </DesktopDialog>}
     {searchOpen&&<div className="chat-search-bar"><input type="search" aria-label="搜索当前对话" placeholder="搜索当前对话…" value={search} onChange={e=>setSearch(e.target.value)}/><button type="button" className="plain" onClick={()=>{setSearch('');setSearchOpen(false);}}>关闭</button></div>}
     {searchOpen&&search.trim()&&<div className="chat-search-results" aria-label="对话搜索结果">
-      {matches.map(item=><button type="button" key={item.id} onClick={()=>void locate(item.id)}>{item.text.slice(0,140)}</button>)}
+      {matches.map(item=><button type="button" key={item.id} onClick={()=>void locate(item.id)}>{searchExcerpt(item.text,search.trim())}</button>)}
       {!matches.length&&<small>暂无匹配消息</small>}
     </div>}
     {research&&<aside className="wm-research" aria-label="后台研究">
@@ -560,19 +657,12 @@ export function Assistant(props: Props) {
     </aside>}
     {returnTo&&<button type="button" className="calm-link" onClick={backToMessage}>返回原位置</button>}
     {historical&&!returnTo&&<button type="button" className="calm-link"  onClick={latest}>回到最新消息</button>}
+    {newPage&&messages.length>0&&<div className="chat-previous">此前对话</div>}
     <div className="calm-conversation"><div className="chat-log" ref={log}
       onWheelCapture={()=>{manualScroll.current=true;}}
       onTouchMoveCapture={()=>{manualScroll.current=true;}}
       onPointerDownCapture={e=>{if(e.target===e.currentTarget)manualScroll.current=true;}}
-      onKeyDownCapture={e=>{if(['PageUp','PageDown','Home','End','ArrowUp','ArrowDown'].includes(e.key))manualScroll.current=true;}}
-      onScroll={e=>{
-        const el=e.currentTarget,gap=el.scrollHeight-el.scrollTop-el.clientHeight;
-        if(!manualScroll.current)return;
-        stick.current=gap<80;
-        const article=tailId&&articles.current.get(tailId);
-        const readingLast=article&&tail?.data.activities?.length&&article.getBoundingClientRect().top<=el.getBoundingClientRect().top+65;
-        setAway(!stick.current&&!readingLast);
-      }}>
+      onKeyDownCapture={e=>{if(['PageUp','PageDown','Home','End','ArrowUp','ArrowDown'].includes(e.key))manualScroll.current=true;}}>
       <div className="chat-reading">
         {!historical&&client.conversation?.before&&<button type="button" className="calm-link" disabled={olderBusy} onClick={()=>void older()}>{olderBusy?'正在读取…':'查看更早消息'}</button>}
         {!loaded&&!client.error&&<p className="calm-muted" role="status">正在载入对话…</p>}
@@ -750,24 +840,33 @@ export function Assistant(props: Props) {
           {!waiting&&!assessment&&<ReadingNow pages={client.readingPages} open={props.openStudy}/>}</>}</article>}
       </div>
     </div>{away&&!search&&<button type="button" className="calm-jump" aria-label="回到最新消息" onClick={()=>{stick.current=true;manualScroll.current=false;setAway(false);log.current?.scrollTo({top:log.current.scrollHeight,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});}}><CalmIcon name="down"/></button>}</div>
-    <footer className="chat-footer">
+    <footer className="chat-footer chat-surface">
+      <div className="chat-options">
       {messages.length>0&&!tail?.data.study_now&&<StudyNow key={client.conversation?.id} placement="strip"
-        active={maySuggest&&!studying} {...nextActions}/>}
+        matchCourse={previousSource?.course_id}
+        active={maySuggest&&!studying&&!method&&!!previousSource?.course_id} {...nextActions}/>}
       {readerPrompt&&<div className="passage-actions" aria-label={passage?'用选段学习':'用当前资料学习'}>
-        {([['讲解这里','请帮我讲解这里的内容。'],['考我一道','请根据这里考我一道单选题，等我选完再讲。'],['画图谱','请把这里整理成知识图谱。'],
-           ['做记忆卡','请根据这里做几张记忆卡。']] as const).map(([label,request])=>
-          <button type="button" key={label} onClick={()=>void sendText(request,undefined,true)}>{label}</button>)}
+        <button type="button" onClick={()=>void sendText('请帮我讲解这里的内容。',undefined,true)}>讲解这里</button>
+        <select aria-label="更多提问" value="" onChange={e=>{if(e.target.value)void sendText(e.target.value,undefined,true)}}>
+          <option value="">更多提问</option>
+          <option value="请根据这里考我一道单选题，等我选完再讲。">考我一道</option>
+          <option value="请把这里整理成知识图谱。">画图谱</option>
+          <option value="请根据这里做几张记忆卡。">做记忆卡</option>
+        </select>
       </div>}
       {method&&method!=='research'&&method!=='exam'&&props.userId&&client.conversation&&
         <WorkspaceMethods courseId={context?.course_id} draft={draft} sourceText={context?.reader?.selection?.text||context?.excerpt} openSource={props.openStudy} key={client.conversation.id+method} user={props.userId} method={method} messages={messages}
           conversationId={client.conversation.id} disabled={busy||disabled||waiting} close={()=>chooseMethod()}
-          replay={replay} stateRef={stateRef} send={(text,state)=>void sendText(text,undefined,false,state)}/>}
-      {method==='feynman'&&<FeynmanInput key={client.conversation?.id} user={props.userId}
-        ownQuote={quote&&messages.find(m=>m.id===quote.id&&m.role==='user')?.text||''}
-        dictate={()=>setSheet('dictate')} insert={text=>setDraft(old=>old?old+'\n'+text:text)}/>}
+          replay={replay} stateRef={stateRef} send={(text,state)=>void sendText(text,undefined,false,state)}
+          inputs={method==='feynman'&&<FeynmanInput key={client.conversation?.id} user={props.userId}
+            ownQuote={quote&&messages.find(m=>m.id===quote.id&&m.role==='user')?.text||''}
+            dictate={()=>setSheet('dictate')} insert={text=>setDraft(old=>old?old+'\n'+text:text)}/>}/>}
       {method==='research'&&<label className="research-mode">先核对提纲 · 检索范围<select value={researchScope} onChange={e=>setResearchScope(e.target.value)}>
         <option value="course">只用本课资料</option><option value="web">扩展联网检索</option></select></label>}
-      {!waiting&&mode==='chat'&&(props.preferences?<div className="workspace-preferences">
+      {!client.error&&client.conversation?.supports_high===false&&(props.preferences?.reasoning==='high'||method==='research')&&
+        <p role="status" className="chat-status-line">{method==='research'?'当前账号不支持深度研究，输入会保留。':'当前账号不支持深度思考，请改选自动思考。'}</p>}
+      </div>
+      {!waiting&&mode==='chat'&&(props.preferences?<div className="workspace-preferences" hidden={!!compact&&!showPreferences} role="group" aria-label="提问偏好">
         <select aria-label="学习方法" value={method||''} onChange={e=>e.target.value==='exam'&&props.onExam?props.onExam(context,draft):chooseMethod(e.target.value as LearningMethod||undefined)}>
           <option value="">方法</option>{Object.entries(learningMethods).map(([key,name])=><option key={key} value={key}>{name}</option>)}
         </select>
@@ -778,8 +877,6 @@ export function Assistant(props: Props) {
           <option value="auto">自动思考</option><option value="high">深度思考</option>
         </select>
       </div>:<HelpSelect auto value={help} change={setHelp} disabled={busy}/>)}
-      {!client.error&&client.conversation?.supports_high===false&&(props.preferences?.reasoning==='high'||method==='research')&&
-        <p role="status" className="chat-status-line">{method==='research'?'深度研究需要支持深度思考的账号。当前输入会保留。':'当前账号不支持深度思考，请改选自动思考。'}</p>}
       {client.error&&<p role="alert" className="chat-status-line">{chatNotice(client.error)} <button type="button" className="plain" disabled={client.submitting} onClick={()=>void client.retry().catch(fail)}>{client.retryable?'核对并重试':'重新加载'}</button></p>}
       {rejectedDraft&&rejectedDraft.conversation===client.conversation?.id&&<div className="chat-status-line">
         上条未发送 · {rejectedDraft.text.slice(0,40)}
@@ -792,9 +889,9 @@ export function Assistant(props: Props) {
       </div>}
       {client.connecting&&<p role="status" className="chat-status-line">正在重新连接，任务记录会保留。</p>}
       <form className="composer-card" onSubmit={(e:FormEvent)=>{e.preventDefault();void sendText(draft);}}>
-        {knowledgeIds.length>0&&<div className="composer-context-bar"><button type="button" className="context-chip" onClick={()=>setSheet('knowledge')}>{knowledgeTitles[0]||'学习资料'}{knowledgeIds.length>1?' 等 '+knowledgeIds.length+' 组':''}</button><button type="button" aria-label="移除学习资料" onClick={()=>{setKnowledgeIds([]);setKnowledgeTitles([]);}}>×</button></div>}
+        {knowledgeIds.length>0&&<div className="composer-context-bar"><button type="button" className="context-chip" onClick={()=>setSheet('knowledge')}>{knowledgeTitles[0]||'资料组'}{knowledgeIds.length>1?' 等 '+knowledgeIds.length+' 组':''}</button><button type="button" aria-label="移除学习资料" onClick={()=>{setKnowledgeIds([]);setKnowledgeTitles([]);}}>×</button></div>}
         {quote&&<div className="composer-context-bar"><button type="button" className="context-chip" onClick={()=>followMessage(quote.id)}>“ {quote.text.slice(0,72)}</button><button type="button" aria-label="移除引用消息" onClick={()=>setQuoted(null)}>×</button></div>}
-        {(contextLabel||mode!=='chat')&&<div className="composer-context-bar">{contextLabel&&<span className="context-chip"><button type="button" className="reader-chip-label" aria-expanded={previewContext} title={passage?.text||contextLabel} onClick={()=>setPreviewContext(v=>!v)}>{contextLabel}{passage?.kind==='region'?' · 原页区域':passage?.text?' · '+passage.text.slice(0,60):context?.excerpt?' · '+context.excerpt.slice(0,60):''}</button><button type="button" className="context-chip__close" aria-label="移除当前关联" onClick={()=>{setAnchored(null);onClearContext?.()}}>×</button></span>}{mode!=='chat'&&<span className="context-chip">{modes[mode]}<button type="button" className="context-chip__close" aria-label="返回普通对话" onClick={()=>setMode('chat')}>×</button></span>}</div>}
+        {(contextLabel||mode!=='chat')&&<div className="composer-context-bar">{contextLabel&&<span className="context-chip"><button type="button" className="reader-chip-label" aria-expanded={previewContext} title={passage?.text||contextLabel} onClick={()=>setPreviewContext(v=>!v)}>{newPage?'提问范围 · ':''}{contextLabel}{passage?.kind==='region'?' · 原页区域':passage?.text?' · '+passage.text.slice(0,60):context?.excerpt?' · '+context.excerpt.slice(0,60):''}</button><button type="button" className="context-chip__close" aria-label="移除当前关联" onClick={()=>{setAnchored(null);onClearContext?.()}}>×</button></span>}{mode!=='chat'&&<span className="context-chip">{modes[mode]}<button type="button" className="context-chip__close" aria-label="返回普通对话" onClick={()=>setMode('chat')}>×</button></span>}</div>}
         {previewContext&&contextLabel&&context&&<div className="desktop-notice" style={{maxHeight:170,overflow:'auto'}}>
           <strong>{contextLabel}</strong>
           {passage?.text&&<p>{passage.text}</p>}
@@ -807,7 +904,7 @@ export function Assistant(props: Props) {
         </div>}
         {anchored&&activeContext?.asset_id&&!activeContext.note_id&&(activeContext.asset_id!==anchored.asset_id||activeContext.page!==anchored.page)&&
           <button type="button" className="calm-link" onClick={()=>setAnchored(activeContext)}>改用当前第 {activeContext.page||1} 页</button>}
-        {(context?.asset_id||context?.segment!=null)&&<small className="desktop-muted">提问会向学习服务提供所选内容及其个人校订。</small>}
+        {(context?.asset_id||context?.segment!=null)&&<small className="desktop-muted">发送时会与学习服务共享所选内容和校订。</small>}
         <input ref={camera} type="file" hidden accept="image/*" capture="environment" onChange={e=>{const files=Array.from(e.currentTarget.files||[]);e.currentTarget.value='';attach(files);}}/>
         <input ref={filePicker} type="file" hidden multiple onChange={e=>{const files=Array.from(e.currentTarget.files||[]);e.currentTarget.value='';attach(files);}}/>
         {attachments.length>0&&<div className="agent-attachment-list" aria-label="本条消息的附件">
@@ -819,43 +916,56 @@ export function Assistant(props: Props) {
           </div>)}
         </div>}
         <div className="composer">
-          <button type="button" className="agent-attach-button" aria-label="添加" aria-expanded={sheet==='add'} onClick={()=>{field.current?.blur();setSheet('add')}}><CalmIcon name="plus"/></button>
-          <textarea ref={field} onPaste={e=>{if(canAttach&&e.clipboardData.files.length){e.preventDefault();attach(Array.from(e.clipboardData.files));}}} rows={1} maxLength={16000} aria-label="向阿蓝提问" placeholder={waiting?'回复阿蓝…':'发消息…'} value={draft} onChange={e=>{setDraft(e.target.value)}} onKeyDown={key}/><div className="composer-actions">
+        <button type="button" ref={addTrigger} className="agent-attach-button" aria-label="添加" aria-expanded={sheet==='add'} onClick={()=>{field.current?.blur();setSheet('add')}}><CalmIcon name="plus"/></button>
+          <textarea ref={field} onPaste={e=>{if(canAttach&&e.clipboardData.files.length){e.preventDefault();attach(Array.from(e.clipboardData.files));}}} rows={1} maxLength={16000} aria-label="向阿蓝提问" placeholder={waiting?'回复阿蓝…':method==='feynman'?'用自己的话讲一个概念…':method==='visual'?'想观察什么变化？':'发消息…'} value={draft} onChange={e=>{setDraft(e.target.value)}} onKeyDown={key}/><div className="composer-actions">
           {busy?<button type="button" className="composer-send-btn composer-stop-btn" aria-label="停止生成" disabled={client.submitting||client.run?.state==='cancelling'} onClick={()=>void client.command('cancel').catch(fail)}><CalmIcon name="stop"/></button>:<button type="submit" className="composer-send-btn" aria-label="发送" disabled={(!draft.trim()&&!attachments.length)||!loaded||disabled||attachmentsPending||(waiting&&!draft.trim())}><CalmIcon name="up"/></button>}
         </div></div>
       </form>
     </footer>
     {preview&&<InteractiveFile file={preview} close={()=>setPreview(undefined)}/>}
-    {sheet&&<div className={'calm-overlay'+(sheet==='history'||sheet==='import'?' alan-history':'')} onClick={()=>setSheet('')}><section className="calm-sheet agent-sheet" role="dialog" aria-modal="true" aria-label={sheet==='add'?'添加':sheet==='material'?'已有资料':sheet==='dictate'?'语音输入':sheet==='speech'?'英语口语':sheet==='knowledge'?'学习资料':sheet==='history'?'对话记录':'导入原程序对话'} onClick={e=>e.stopPropagation()}>
-      <div className="agent-sheet-head"><h2>{sheet==='add'?'添加':sheet==='material'?'已有资料':sheet==='dictate'?'语音输入':sheet==='speech'?'英语口语':sheet==='knowledge'?'学习资料':sheet==='history'?'对话记录':'导入原程序对话'}</h2>
-        {['import','knowledge','speech','dictate','material'].includes(sheet)?<button type="button" className="plain" onClick={()=>setSheet(sheet==='import'?'history':'add')}>返回</button>:<button type="button" className="plain" onClick={()=>setSheet('')}>关闭</button>}</div>
+    {sheet&&<div className={'calm-overlay chat-sheet-overlay'+(sheet==='history'||sheet==='import'?' alan-history':'')} onClick={()=>setSheet('')}>
+      <section className={'calm-sheet agent-sheet chat-sheet chat-sheet-'+sheet} ref={sheetBox} tabIndex={-1} role="dialog" aria-modal="true" aria-label={sheetTitle} onClick={e=>e.stopPropagation()}>
+      <div className="agent-sheet-head"><h2>{sheetTitle}</h2>
+        {['import','knowledge','speech','dictate','material'].includes(sheet)?<button type="button" aria-label="返回" onClick={()=>setSheet(sheet==='import'?'history':'add')}><CalmIcon name="back"/>返回</button>:<button type="button" aria-label="关闭" onClick={()=>setSheet('')}><CalmIcon name="close"/></button>}</div>
       {sheet==='material'&&<>
         <input type="search" placeholder="按文件名查找" value={materialSearch} onChange={e=>setMaterialSearch(e.target.value)}/>
-        <div className="agent-history-list">{props.assets?.filter(a=>a.name.toLowerCase().includes(materialSearch.trim().toLowerCase())).map(a=>
+        {!availableMaterials.length&&<p className="chat-sheet-empty" role="status">没有匹配的资料，试试其他文件名。</p>}
+        <div className="agent-history-list">{availableMaterials.map(a=>
           <button type="button" key={a.id} disabled={!canAttach||atLimit||attachments.some(f=>f.saved?.id===a.id)} onClick={()=>{
             setDraftFiles(old=>[...old,{conversation:client.conversation!.id,id:a.id,file:new File([],a.name),saved:{id:a.id,name:a.name,size:a.size}}]);
             setSheet('');field.current?.focus();
-          }}>{a.name}<small>{a.course||'未归课'} · {formatBytes(a.size)}</small></button>)}</div>
+          }}><span>{a.name}</span><small>{a.course||'未归课'} · <span>{formatBytes(a.size)}</span></small></button>)}</div>
       </>}
       {sheet==='add'&&!!props.assets?.length&&<button type="button" disabled={!canAttach||atLimit} onClick={()=>setSheet('material')}><CalmIcon name="folder"/>已有资料</button>}
       {sheet==='dictate'&&<SpeechPractice dictate available={16000-draft.length-(draft?1:0)} onClose={()=>setSheet('')} onSend={text=>{setSheet('');setDraft(old=>old?old+'\n'+text:text);field.current?.focus()}}/>}
       {sheet==='add'&&<button type="button" onClick={()=>setSheet('dictate')}><CalmIcon name="mic"/>语音输入</button>}
       {sheet==='add'&&atLimit&&<p role="status">本条已附 5 件。可先移除一件或分次发送。</p>}
       {sheet==='speech'&&<SpeechPractice onClose={()=>setSheet('')} onSend={text=>{setSheet('');if(method==='feynman'){setDraft(text);return}void sendText(text,{engine:'qwenpaw',capability:'chat',config:{speaking_practice:true}});}}/>}
-      {sheet==='add'&&<button type="button" disabled={busy||waiting||!loaded} onClick={()=>setSheet('speech')}>英语口语</button>}
-      {sheet==='add'&&<button type="button" onClick={()=>setSheet('knowledge')}>资料组</button>}
-      {sheet==='knowledge'&&<AgentKnowledge selected={knowledgeIds} onChange={(ids,titles)=>{setKnowledgeIds(ids);setKnowledgeTitles(titles);}}/>}
-      {sheet==='add'&&<><button type="button" disabled={!canAttach||atLimit} onClick={()=>{setSheet('');camera.current?.click()}}><CalmIcon name="camera"/>拍照解题</button><button type="button" onClick={()=>{if(!props.sheetControl)setSheet('');onRecord?.();}}><CalmIcon name="mic"/>课堂录音</button><button type="button" disabled={!canAttach||atLimit} onClick={()=>{setSheet('');filePicker.current?.click();}}><CalmIcon name="file"/>添加图片或文件</button>{waiting&&<button type="button" onClick={()=>{setSheet('');void client.command('cancel').catch(fail);}}>结束本次学习</button>}</>}
+      {sheet==='add'&&<button type="button" disabled={busy||waiting||!loaded} onClick={()=>setSheet('speech')}><CalmIcon name="chat"/>英语口语</button>}
+      {sheet==='add'&&<button type="button" onClick={()=>setSheet('knowledge')}><CalmIcon name="layers"/>资料组</button>}
+      {sheet==='knowledge'&&<AgentKnowledge assets={props.assets} selected={knowledgeIds} onChange={(ids,titles)=>{setKnowledgeIds(ids);setKnowledgeTitles(titles);}}/>}
+      {sheet==='add'&&<><button type="button" disabled={!canAttach||atLimit} onClick={()=>{setSheet('');camera.current?.click()}}><CalmIcon name="camera"/>拍照解题</button><button type="button" onClick={()=>{if(!props.sheetControl)setSheet('');onRecord?.();}}><svg viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" fill="none" strokeWidth="1.8" strokeLinecap="round"><path d="M3 9v6m4-9v12m5-15v18m5-15v12m4-9v6"/></svg>课堂录音</button><button type="button" disabled={!canAttach||atLimit} onClick={()=>{setSheet('');filePicker.current?.click();}}><CalmIcon name="file"/>添加图片或文件</button>{waiting&&<button type="button" onClick={()=>{setSheet('');void client.command('cancel').catch(fail);}}><CalmIcon name="stop"/>结束本次学习</button>}</>}
       {sheet==='history'&&<>
+      <div className="agent-list-tabs">
+        <button type="button" aria-pressed={!archived} onClick={()=>void showHistory(false)}>最近</button>
+        <button type="button" aria-pressed={archived} onClick={()=>void showHistory(true)}>已归档</button>
+        <button type="button" disabled={nextActions.disabled} onClick={()=>{setSheet('');setStudyOpen(true)}}>接着学</button>
+      </div>
+      <div className="agent-history-list">{history.map(item=><div className="agent-history-row" key={item.id}>
+        <button type="button" aria-current={item.id===client.conversation?.id?'page':undefined} disabled={archived||disabled} onClick={()=>void client.choose(item.id).then(()=>{setSheet('');setSearch('');})}>
+          {item.title}<small>{new Date(item.updated).toLocaleString('zh-CN')}</small>
+        </button>
+        <button type="button" className="plain" onClick={()=>void archiveConversation(item)}>{archived?'恢复':'归档'}</button>
+      </div>)}{!history.length&&<p className="calm-muted">{archived?'暂时没有已归档的对话。':'这里还没有对话。'}</p>}</div>
       <div className="history-quick">
-       <button type="button" disabled={nextActions.disabled} onClick={()=>{setSheet('');setStudyOpen(true)}}>接着学</button>
+       <button type="button" onClick={()=>void showNative()}>导入原程序对话</button>
        {rename===null?<button type="button" disabled={!client.conversation} onClick={()=>setRename(client.conversation?.title||'')}>重命名当前对话</button>:
        <form onSubmit={async e=>{e.preventDefault();const title=rename.trim();if(!title||!client.conversation)return;
         try{await agentCall('conversations/'+client.conversation.id,{method:'PATCH',body:JSON.stringify({title})});setRename(null);await client.reload();await showHistory()}catch(e){fail(e)}}}>
         <input aria-label="对话名称" autoFocus maxLength={200} value={rename} onChange={e=>setRename(e.target.value)}/>
         <button disabled={!rename.trim()}>保存</button><button type="button" onClick={()=>setRename(null)}>取消</button>
        </form>}
-      </div><div className="agent-list-tabs"><button type="button" aria-pressed={!archived} onClick={()=>void showHistory(false)}>最近</button><button type="button" aria-pressed={archived} onClick={()=>void showHistory(true)}>已归档</button><button type="button" onClick={()=>void showNative()}>导入原程序对话</button></div><div className="agent-history-list">{history.map(item=><div className="agent-history-row" key={item.id}><button type="button" aria-current={item.id===client.conversation?.id?'page':undefined} disabled={archived||disabled} onClick={()=>void client.choose(item.id).then(()=>{setSheet('');setSearch('');})}>{item.title}<small>{new Date(item.updated).toLocaleString('zh-CN')}</small></button><button type="button" className="plain" onClick={()=>void archiveConversation(item)}>{archived?'恢复':'归档'}</button></div>)}{!history.length&&<p className="calm-muted">这里还没有对话。</p>}</div></>}
+      </div></>}
       {sheet==='import'&&<><div className="agent-list-tabs">{[['deeptutor','DeepTutor'],['qwenpaw','QwenPaw']].map(([id,label])=><button type="button" key={id} aria-pressed={nativeEngine===id} disabled={importing} onClick={()=>void showNative(id)}>{label}</button>)}</div>{nativeSources.length>1&&<select aria-label="原程序来源" value={nativeSource} disabled={importing} onChange={e=>void showNative(nativeEngine,0,e.target.value)}>{nativeSources.map(source=><option key={source.id} value={source.id}>{source.title}</option>)}</select>}<p className="calm-muted">读取已授权的原程序记录，保留原会话并继续。</p><div className="agent-history-list">{nativeRows.map(item=><button type="button" key={item.id} disabled={importing} onClick={()=>void importNative(item.id)}>{item.title}</button>)}{!importing&&!nativeRows.length&&<p className="calm-muted">没有可导入的记录。</p>}{nativeEngine==='deeptutor'&&nativeRows.length>=nativeOffset+100&&<button type="button" disabled={importing} onClick={()=>void showNative(nativeEngine,nativeOffset+100,nativeSource)}>更多记录</button>}</div>{importing&&<p role="status">正在读取…</p>}</>}
     </section></div>}
   </section>;

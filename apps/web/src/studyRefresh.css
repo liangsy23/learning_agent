@@ -1,0 +1,253 @@
+/* Learning, courses and library share one page heading in the shell. */
+.desktop-app :is(.study-course,.study-library,.study-schedule,.study-playback){
+  width:100%;max-width:1040px;margin-inline:auto;box-sizing:border-box;min-width:0;container:study / inline-size
+}
+.desktop-app :is(.study-course,.study-library,.study-schedule) .desktop-page-heading{gap:10px;margin-bottom:15px}
+.desktop-app :is(.study-course,.study-library,.study-schedule) .desktop-page-heading p{margin:0;font-size:13px;line-height:1.5}
+.desktop-app :is(.study-course,.study-library,.study-schedule) .desktop-page-heading .desktop-actions{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.desktop-app :is(.study-course,.study-library,.study-schedule) .desktop-page-heading button,
+.desktop-app .study-course .desktop-section-heading button{min-height:36px;display:inline-flex;align-items:center;gap:5px;font-size:13px;white-space:nowrap}
+.desktop-app :is(.study-course,.study-library,.study-schedule,.study-playback,.desktop-reader) svg:not(.katex svg,.chat-markdown svg){width:17px;height:17px;flex:none}
+.desktop-app :is(.study-library,.study-course) .sub-toolbar{min-width:0;margin-bottom:12px;gap:9px}
+.desktop-app :is(.study-library,.study-course) .sub-toolbar input{min-width:0;max-width:100%}
+.desktop-app :is(.study-course,.study-playback,.study-schedule) .desktop-tabs{flex-wrap:nowrap;max-width:100%;overflow-x:auto;gap:19px;margin-bottom:14px;scrollbar-width:thin}
+.desktop-app :is(.study-course,.study-playback,.study-schedule) .desktop-tabs button{flex:none;white-space:nowrap;padding-block:8px 9px}
+.desktop-app :is(.study-course,.study-library) .note-card-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:12px}
+.desktop-app :is(.study-course,.study-library) :is(.note-card-grid,.note-card,.note-card>*,.courseware-row,.courseware-list,.recent-card,.study-hit-body,.course-pill,.attachment-meta,.desktop-row-main){min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+.desktop-app :is(.study-course,.study-library) .note-card{padding:14px 17px}
+.desktop-app :is(.study-course,.study-library) .note-card-more,
+.desktop-app :is(.study-course,.study-library) .note-card-open,
+.desktop-app :is(.study-course,.study-library) .row-hover-action{opacity:1;visibility:visible;color:#455569;font-size:13px;flex:none}
+.desktop-app :is(.study-course,.study-library) .note-card-more{color:#536579;width:32px;font-size:16px}
+.desktop-app :is(.study-course,.study-library) .note-card-open{padding:3px}
+.desktop-app :is(.study-course,.study-library) .note-card-foot{margin-top:8px;padding-top:7px}
+.desktop-app :is(.study-course,.study-library) .note-card-top{margin-bottom:5px}
+.desktop-app :is(.study-course,.study-library) .note-card-time,.desktop-app :is(.study-course,.study-library) .note-card-foot{color:#657184;font-size:12px}
+.desktop-app :is(.study-course,.study-library) .attachment-thumb img{object-fit:contain}
+.desktop-app :is(.study-course,.study-library) .attachment-gallery{grid-template-columns:repeat(auto-fill,minmax(min(100%,155px),1fr))}
+.desktop-app .study-image-id{display:block;color:#687686;margin:3px 0}
+.desktop-app .study-library .library-pills{max-width:100%;flex-flow:row nowrap;overflow:auto;scrollbar-width:thin;box-sizing:border-box}
+.desktop-app .study-library .library-pills button{white-space:nowrap;flex:none;min-height:32px}
+.desktop-app .study-library .library-pills button[aria-selected=true]{color:#1b4682;background:#e7eef9}
+.desktop-app .study-library .library-toolbar{gap:8px;min-width:0}
+.desktop-app .study-library .library-toolbar select{width:min(100%,205px);max-width:100%;min-width:0}
+.desktop-app .study-library .library-toolbar input[type=search]{min-width:min(100%,190px)}
+.desktop-app .study-results-label{font-size:15px}
+.desktop-app .study-library .batch-bar{position:sticky;bottom:6px;inset-inline:auto;transform:none;justify-content:flex-start;width:100%;max-width:100%;box-sizing:border-box;gap:9px;flex-wrap:wrap;margin-top:12px;padding:10px 14px;box-shadow:0 3px 12px #15254012;background:#f3f6fa;border:1px solid #dce4ef;color:#26394d}
+.desktop-app .study-library .batch-description{flex:1 0 150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.desktop-app .study-library .batch-bar select{max-width:200px;min-width:0}
+.desktop-app .study-library .batch-bar>button:last-child{color:#445160}
+.desktop-app .study-library .batch-bar .desktop-delete{background:white;border:1px solid #ebd5d5;color:#a33c3c}
+.desktop-app .study-hit-body{flex:1}
+.desktop-app .study-hit-body .courseware-row-main{width:100%;display:block}
+.desktop-app .study-hit-body details summary{margin-top:7px;color:#495b72;cursor:pointer;font-size:13px}
+.desktop-app .study-hit-body details button{display:block;text-align:left;line-height:1.6;overflow-wrap:anywhere}
+.desktop-app .study-library .desktop-page-heading{justify-content:flex-end}
+.desktop-app .study-menu{position:relative;flex:none}
+.desktop-app .study-menu summary{display:flex;align-items:center;justify-content:center;cursor:pointer;list-style:none;min-width:32px;min-height:34px;border-radius:8px;color:#334359}
+.desktop-app .study-menu summary:hover,.desktop-app .study-menu[open]>summary{background:#edf1f6}
+.desktop-app .study-menu-list{display:grid;position:absolute;top:calc(100% + 4px);right:0;z-index:35;border-radius:12px;min-width:156px;max-height:min(65dvh,370px);overflow:auto;padding:6px;background:white;border:1px solid #dfe5ed;box-shadow:0 5px 25px #1728421f}
+.desktop-app .study-menu-list :is(a,button){display:flex;align-items:center;justify-content:flex-start;gap:8px;padding:9px 12px;font-size:14px;color:#253549;white-space:nowrap;text-align:left;min-height:38px;text-decoration:none}
+.desktop-app .study-menu-list :is(a,button):hover{background:#f0f4f9;border-radius:8px}
+.desktop-app .study-menu-list .alan-icon{width:auto}
+.desktop-app .study-slot-row,.desktop-app .study-record-row{max-width:700px;gap:12px}
+.desktop-app .study-record-row .desktop-row-main{max-width:340px}
+.desktop-app .study-slot-row .desktop-row-main{max-width:360px;text-align:left}
+.desktop-app .study-course .desktop-section-heading{max-width:700px;gap:8px;flex-wrap:wrap}
+.desktop-app .past-lessons,.desktop-app .course-topic-guide{margin-top:16px}
+.desktop-app .past-lessons>summary,.desktop-app .course-topic-guide>summary{color:#26394d;font-weight:550;cursor:pointer;padding:12px 0;font-size:15px}
+.desktop-app .study-course .course-topics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,345px),1fr));gap:6px 16px;margin-bottom:14px}
+.desktop-app .study-course .course-topics details{border-bottom:1px solid #ecf0f5;align-self:start;padding-block:8px;overflow-wrap:anywhere}
+.desktop-app .study-course .course-topics summary{font-size:14px;line-height:1.6;font-weight:450;color:#29394c;cursor:pointer}
+.desktop-app .study-course .course-topics summary small{display:block;color:#69788a;font-size:12px}
+.desktop-app .study-course .course-topics summary::marker{font-size:0}
+.desktop-app .study-course .course-topics details[open] summary,.desktop-app .study-course .course-topics details:hover summary{color:#215794}
+.desktop-app .study-week-sheet{padding-top:0}
+.desktop-app .study-sticky{position:sticky;top:0;background:white;z-index:2;border-bottom:1px solid #edf0f3;padding:10px 0;flex-shrink:0}
+.desktop-app .study-sticky .desktop-actions{justify-content:space-between;flex-wrap:wrap;margin-top:8px}
+.desktop-app .study-sticky .desktop-actions button{padding-inline:8px;font-size:13px;min-height:36px}
+.desktop-app .study-sticky .week-range{color:#586675}
+.desktop-app .study-table-scroll{overflow:auto;max-width:100%;scrollbar-width:thin;overscroll-behavior-x:contain}
+.desktop-app .study-schedule .desktop-week{min-width:765px}
+.desktop-app .study-schedule .desktop-week :is(th,td):first-child{position:sticky;left:0;z-index:1;width:47px;white-space:nowrap;background:#fff;padding-inline:5px}
+.desktop-app .study-manage-footer{width:100%;justify-content:space-between;gap:28px}
+.desktop-app .desktop-dialog .study-slot-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.desktop-app .study-slot-actions button{border:1px solid #e1e6eb;padding:10px;border-radius:9px}
+.calm-app.desktop-app .desktop-overlay>.desktop-dialog:is(:has(.study-slot-actions),:has(.desktop-import-csv)){height:auto;align-self:flex-start;margin-top:0;max-height:100%;border-radius:0 0 0 16px}
+.desktop-app .desktop-dialog :is(.school-import,.desktop-import-csv){padding:0;margin:12px 0;border:1px solid #dde4ed;border-radius:10px;background:white}
+.desktop-app .desktop-dialog :is(.school-import,.desktop-import-csv) summary{font-size:14px;line-height:1.5;cursor:pointer;margin:0;padding:13px}
+.desktop-app .desktop-dialog :is(.school-import,.desktop-import-csv)[open]{padding:0 13px 13px}
+.desktop-app .desktop-dialog :is(.school-import,.desktop-import-csv)[open] summary{padding-inline:0}
+
+@container study (max-width:620px){
+ .desktop-app .study-course .desktop-page-heading{gap:8px;margin:0 0 7px}
+ .desktop-app .study-course .desktop-page-heading p{margin:0}
+ .desktop-app .study-course .desktop-tabs{gap:14px;margin-bottom:8px}
+ .desktop-app .study-course .sub-toolbar{display:flex;flex-wrap:wrap;gap:6px}
+ .desktop-app .study-course .sub-toolbar input{flex:1 0 100%;width:100%}
+ .desktop-app :is(.study-course,.study-library) .courseware-row{padding:11px 7px;gap:7px}
+ .desktop-app :is(.study-course,.study-library) .courseware-row-actions{gap:4px}
+ .desktop-app :is(.study-course,.study-library) .courseware-row-actions .row-hover-action{display:inline-flex;padding-inline:3px}
+ .desktop-app .study-library .desktop-page-heading{justify-content:flex-start;margin-bottom:10px}
+ .desktop-app .study-library .desktop-page-heading .desktop-actions{gap:4px;justify-content:space-between;width:100%}
+ .desktop-app .study-library .desktop-page-heading .desktop-actions button{padding-inline:7px;gap:3px;font-size:12px}
+ .desktop-app .study-library .library-toolbar select,.desktop-app .study-library .library-toolbar input{width:100%}
+ .desktop-app .study-library .batch-bar{padding:8px;gap:5px}
+ .desktop-app .study-library .batch-bar select{max-width:52%}
+ .desktop-app .study-library .batch-description{flex:1 1 40%}
+ .desktop-app .study-library .batch-bar button{font-size:12px;min-height:32px}
+ .desktop-app .study-record-row,.desktop-app .study-slot-row{gap:5px}
+ .desktop-app .study-record-row .desktop-file-icon{display:none}
+ .desktop-app .study-record-row button,.desktop-app .study-slot-row button{padding-inline:5px;font-size:12px}
+ .desktop-app .study-record-row strong,.desktop-app .study-slot-row strong{font-size:13px}
+}
+@container study (max-width:340px){
+ .desktop-app .study-library .desktop-page-heading .desktop-actions button svg{display:none}
+ .desktop-app .study-course .study-slot-row{flex-wrap:wrap}
+}
+/* Playback and recording. The transcript alone scrolls in follow mode. */
+.desktop-app .study-playback.following{height:100%;min-height:0;display:flex;flex-direction:column;padding-bottom:0}
+.desktop-app .study-playback .study-playback-heading{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;color:#536679;font-size:13px}
+.desktop-app .study-playback .study-playback-heading strong{font-size:16px;color:#222d3d}
+.desktop-app .study-playback .workspace-audio{margin:8px 0;gap:6px 10px}
+.desktop-app .study-playback .workspace-audio audio{height:40px;min-width:110px;flex:1 1 260px}
+.desktop-app .study-playback .workspace-audio button,.desktop-app .study-playback .workspace-audio a{color:#35465e;font-size:13px}
+.desktop-app .study-playback .workspace-audio select{font-size:13px;max-width:84px}
+.desktop-app .study-playback .desktop-tabs{margin-bottom:4px;flex-shrink:0}
+.desktop-app .study-bookmarks{font-size:13px;max-height:105px;overflow:auto;flex-shrink:0}
+.desktop-app .study-bookmarks summary{cursor:pointer;padding:8px 0}
+.desktop-app .study-playback .desktop-transcript{flex:1;min-height:110px;overflow:auto;overscroll-behavior:contain}
+.desktop-app .study-playback .desktop-transcript-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:3px 8px;align-items:center;padding:6px 10px;flex-shrink:0;border-left:3px solid transparent}
+.desktop-app .study-playback .desktop-transcript-row[aria-current=true]{background:#eff5fc;border-radius:8px;border-left-color:#5485c5}
+.desktop-app .study-playback .desktop-transcript-row>button:first-child{min-width:0;gap:12px;font-size:15px;line-height:1.7;padding:7px 0;overflow-wrap:anywhere}
+.desktop-app .study-playback .desktop-transcript-row time{color:#5e6e84;min-width:54px}
+.desktop-app .study-playback .desktop-transcript-row button:not(:first-child),.desktop-app .study-playback .segment-tools button,.desktop-app .study-resume{font-size:13px;padding:7px;line-height:1.5;color:#3b5475}
+.desktop-app .study-playback .segment-actions{grid-column:3;grid-row:1;align-self:start}
+.desktop-app .study-playback .segment-question{grid-column:2;grid-row:1;background:#fff;border:1px solid #dce5f2}
+.desktop-app .study-playback .segment-tools{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.desktop-app .study-playback .segment-tools details[open]{width:100%}
+.desktop-app .study-playback .segment-actions svg{width:20px;height:20px}
+.desktop-app .study-playback .segment-tools summary{font-size:13px;color:#52657c}
+.desktop-app .study-resume{align-self:center;background:#f3f7fc;border-radius:10px}
+@container study (max-width:580px){
+ .desktop-app .study-playback .workspace-audio{gap:3px;justify-content:space-between}
+ .desktop-app .study-playback .workspace-audio audio{flex-basis:100%}
+ .desktop-app .study-playback .workspace-audio button{font-size:12px;padding:4px}
+ .desktop-app .study-playback .workspace-audio select{padding:5px 20px 5px 6px!important;width:68px}
+ .desktop-app .study-playback .desktop-transcript-row{gap:2px;padding-inline:5px}
+ .desktop-app .study-playback .desktop-transcript-row>button:first-child{font-size:14px;gap:6px;grid-column:1/3}
+ .desktop-app .study-playback .desktop-transcript-row time{min-width:39px;font-size:11px}
+ .desktop-app .study-playback .desktop-transcript-row>.segment-question{grid-column:1/3;grid-row:2;justify-self:start;margin-left:44px}
+ .desktop-app .study-playback .study-playback-heading{font-size:12px}
+}
+.desktop-app .calm-record-sheet:not(.study-week-sheet)>.calm-head{position:sticky;top:-1px;background:white;z-index:2}
+.desktop-app .calm-record-sheet:not(.study-week-sheet){padding-top:0}
+.desktop-app .calm-record-sheet .calm-record-clock{font-size:30px;margin:14px 0}
+.desktop-app .calm-recordings .study-recording{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.desktop-app .calm-recordings .study-recording :is(strong,small,audio){grid-column:1/-1;min-width:0;overflow-wrap:anywhere}
+.desktop-app .calm-recordings .study-recording small{margin:0 0 4px;line-height:1.65}
+.desktop-app .calm-recordings .study-recording :is(button,a){color:#36485a;min-height:36px;justify-content:center;background:#f1f4f7;border-radius:8px;margin:0;padding:6px;font-size:13px}
+.desktop-app .calm-recordings .study-recording .study-cloud-open{background:#e9f0fa;color:#224e86;font-weight:550}
+.desktop-app .calm-recordings .study-recording .study-archive{color:#636b78;background:white;border:1px solid #e6eaf0}
+.desktop-app .study-cloud-refresh{margin-top:8px;font-size:13px}
+.desktop-app .desktop-main>.calm-recording-live{position:static;order:-1;flex:none;align-self:center;min-height:32px;margin:3px 0;padding:5px 14px!important}
+
+/* The reader follows the width of the remaining pane, including split layouts. */
+.desktop-app .study-reader{container:reading / inline-size;max-width:100%}
+.desktop-app .study-reader .desktop-reader-toolbar{position:relative;z-index:18;gap:8px;padding:7px 15px;min-height:48px;max-height:none;overflow:visible;background:#fff;flex-wrap:nowrap}
+.desktop-app .study-reader .desktop-reader-title{min-width:0;flex:1 1 auto;gap:8px}
+.desktop-app .study-reader .workspace-back{display:inline-flex;align-items:center;gap:3px;max-width:150px;min-width:32px}
+.desktop-app .study-reader .desktop-reader-toolbar .desktop-actions{display:flex;gap:5px;justify-content:flex-end;align-items:center;width:auto;flex:none;overflow:visible;flex-wrap:wrap}
+.desktop-app .study-reader .desktop-reader-toolbar .desktop-actions>button,
+.desktop-app .study-reader .reader-drawer-toggle{display:inline-flex;align-items:center;justify-content:center;min-height:34px;white-space:nowrap;padding:6px 9px;gap:5px;font-size:13px;border-radius:8px}
+.desktop-app .study-reader .reader-doc-name{font-size:15px;flex:1;min-width:0;color:#283545}
+.desktop-app .study-reader .desktop-actions .reader-ask{color:#214f88;background:#eaf2fe}
+.desktop-app .study-reader .reader-companion[aria-pressed=true]{background:#edf1f6;color:#193d60;box-shadow:inset 0 0 0 1px #cddbeb}
+.desktop-app .study-reader .reader-stage{position:relative;min-width:0;isolation:isolate}
+.desktop-app .study-reader .desktop-reader-content{min-width:0}
+.desktop-app .study-reader .reader-drawer{position:static;width:min(33%,312px);max-width:100%;box-sizing:border-box;overflow:auto;background:#f7f9fb;border-right:1px solid #e2e8ee}
+.desktop-app .study-reader .reader-drawer .reader-drawer-section{flex:none;overflow:visible;padding:15px}
+.desktop-app .study-reader .reader-drawer .reader-toc-list{max-height:none;overflow:visible;gap:4px}
+.desktop-app .study-reader .reader-toc-item,
+.desktop-app .study-reader .reader-switcher-list button{display:flex;align-items:flex-start;box-sizing:border-box;flex:none;line-height:1.6;min-height:34px;max-width:100%;white-space:normal;overflow-wrap:anywhere;overflow:visible;font-size:13px;gap:7px}
+.desktop-app .study-reader .reader-switcher-list button>span:last-child{overflow:visible;white-space:normal;word-break:break-word;min-width:0}
+.desktop-app .study-reader .reader-drawer-label,.desktop-app .study-reader .reader-drawer-sublabel{font-size:13px;color:#47596b}
+.desktop-app .study-reader .close-drawer{display:none}
+.desktop-app .study-reader .desktop-paper{box-sizing:border-box;min-width:0;max-width:min(100%,810px);color:#213143;background:#fff}
+.desktop-app .study-reader .desktop-paper .chat-markdown h1{font-size:21px;margin:8px 0 20px;line-height:1.45}
+.desktop-app .study-reader .desktop-paper .chat-markdown h2{font-size:19px}
+.desktop-app .study-reader .desktop-paper .chat-markdown h3{font-size:17px}
+.desktop-app .study-reader .desktop-paper .chat-table{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;margin:14px 0;padding-bottom:5px}
+.desktop-app .study-reader .desktop-paper .chat-table table{width:max-content;max-width:none;min-width:100%;table-layout:auto}
+.desktop-app .study-reader .desktop-paper .chat-table :is(th,td){font-size:15px;overflow-wrap:normal;word-break:normal;white-space:normal;min-width:5em;max-width:24em;padding:9px 12px;text-wrap:pretty}
+.desktop-app .study-reader .desktop-paper .katex,.desktop-app .study-reader .desktop-paper .katex-html{white-space:nowrap;word-break:normal;overflow-wrap:normal}
+.desktop-app .study-reader .desktop-paper .katex-display{max-width:100%;overflow:auto hidden}
+.desktop-app .study-reader .companion-note-pane{position:static;flex:0 0 min(39%,380px);box-sizing:border-box;box-shadow:none;min-width:0}
+.desktop-app .study-reader .companion-note-head{gap:5px}
+.desktop-app .study-reader .companion-note-head .desktop-actions{flex-shrink:0}
+.desktop-app .study-reader .companion-note-body{min-height:96px}
+.desktop-app .study-reader .note-editor-pane,.desktop-app .study-reader .note-preview-pane{box-sizing:border-box;min-height:0}
+.desktop-app .study-reader .note-editor-shell.is-split{flex-direction:row}
+.desktop-app .study-reader .note-body-textarea{min-height:130px}
+.desktop-app .study-reader .note-title-input{font-size:21px!important;width:100%;min-width:0}
+.desktop-app .study-reader .desktop-reader-content:has(.note-editor-shell){padding:0}
+.desktop-app .study-reader .note-format-bar{margin-bottom:10px;gap:6px}
+@container reading (max-width:970px){
+ .desktop-app .study-reader .workspace-back span,.desktop-app .study-reader .reader-drawer-toggle span{display:none}
+ .desktop-app .study-reader .desktop-reader-toolbar{gap:5px;padding:6px 10px}
+ .desktop-app .study-reader .desktop-reader-title{gap:5px}
+ .desktop-app .study-reader .reader-doc-name{font-size:14px}
+}
+@container reading (max-width:759px){
+ .desktop-app .study-reader:not(.is-editing) .desktop-reader-toolbar{flex-wrap:wrap;padding:4px 8px;gap:2px;min-height:40px}
+ .desktop-app .study-reader:not(.is-editing) .desktop-reader-toolbar .desktop-reader-title{flex:1 0 100%}
+ .desktop-app .study-reader:not(.is-editing) .desktop-reader-toolbar .desktop-actions{width:100%;justify-content:flex-end;gap:4px}
+ .desktop-app .study-reader .desktop-reader-toolbar .desktop-actions>button,.desktop-app .study-reader .reader-drawer-toggle{padding:5px 8px;min-height:33px;gap:4px}
+ .desktop-app .study-reader .desktop-reader-toolbar .desktop-actions>.reader-learn{margin-right:auto}
+ .desktop-app .study-reader .reader-drawer{position:absolute;inset:0 auto 0 0;z-index:15;width:min(91%,330px);box-shadow:5px 0 15px #24374e17}
+ .desktop-app .study-reader .close-drawer{display:flex;align-items:center;gap:6px;position:sticky;top:0;background:#f7f9fb;z-index:1;padding:11px 14px;width:100%;text-align:left}
+ .desktop-app .study-reader .reader-stage:has(.companion-note-pane){flex-direction:column}
+ .desktop-app .study-reader .reader-stage .companion-note-pane{flex:0 0 48%;min-height:0;width:100%;border-left:0;border-top:1px solid #d4deea;padding:6px 10px;gap:5px;overflow:auto}
+ .desktop-app .study-reader .companion-note-pane>*{flex-shrink:0}
+ .desktop-app .study-reader .companion-note-title{padding:5px 9px}
+ .desktop-app .study-reader .companion-note-pane .companion-note-foot{position:sticky;bottom:-6px;background:white;min-height:35px}
+ .desktop-app .study-reader .desktop-reader-content:not(.desktop-reader-pdf){padding:0}
+ .desktop-app .study-reader .desktop-paper{padding:15px 17px}
+ .desktop-app .study-reader .note-editor-pane,.desktop-app .study-reader .note-preview-pane{padding:12px}
+ .desktop-app .study-reader .note-format-bar{gap:4px;padding-bottom:8px;flex-shrink:0}
+ .desktop-app .study-reader .note-format-bar button{padding:5px 7px;min-height:30px}
+ .desktop-app .study-reader .note-title-input{font-size:19px!important}
+ .desktop-app .study-reader.is-editing .desktop-reader-toolbar{flex-wrap:nowrap;gap:3px}
+ .desktop-app .study-reader.is-editing .desktop-reader-title{flex:1 1 auto}
+ .desktop-app .study-reader.is-editing .desktop-actions{gap:2px}
+ .desktop-app .study-reader.is-editing .reader-seg{flex:none}
+}
+@container reading (max-width:356px){
+ .desktop-app .study-reader .desktop-reader-toolbar .desktop-actions>button svg{display:none}
+ .desktop-app .study-reader .desktop-reader-toolbar .desktop-actions>button{padding-inline:5px}
+ .desktop-app .study-reader .reader-seg button{padding-inline:6px}
+}
+@media(max-height:500px){
+ .desktop-app .study-reader .desktop-reader-toolbar{padding-block:1px!important}
+ .desktop-app .study-reader .study-menu-list{max-height:58dvh}
+ .desktop-app .study-week-sheet .study-sticky{padding:0}
+}
+
+@container study (max-width:620px){
+ .desktop-app .study-course .desktop-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 4px;overflow:visible;border:0}
+ .desktop-app .study-course .desktop-tabs button{font-size:clamp(11px,3.45cqi,13px);padding:7px 1px;border:0;border-radius:7px}
+ .desktop-app .study-course .desktop-tabs button[aria-selected=true]{background:#eaf1fa;color:#184575}
+ .desktop-app .study-library .library-pills{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));overflow:visible;gap:2px}
+ .desktop-app .study-library .library-pills button{min-height:32px;min-width:0;padding:4px 1px;grid-column:span 3;font-size:clamp(11px,3.55cqi,13px)}
+ .desktop-app .study-library .library-pills button:first-child{grid-column:span 4}
+ .desktop-app .study-library .library-pills button:nth-child(n+4){grid-column:span 5}
+}
+.desktop-app .study-playback .desktop-record-status:empty{display:none}
+.desktop-app .calm-recordings .study-recording .study-archive{grid-column:1/-1}
+.desktop-app .study-reader .desktop-reader-toolbar .workspace-back{max-width:185px;flex-shrink:0}
+.desktop-app .study-reader .reader-switcher-list span{line-height:1.6}
+.desktop-app .study-reader .desktop-reader-toolbar .reader-doc-name{line-height:1.6}
+.desktop-app .study-reader .reader-stage .note-paper-meta:empty{display:none}
+@container reading (max-width:430px) {
+ .desktop-app .study-reader .desktop-paper .chat-table :is(th,td){min-width:3em;max-width:20em;padding:7px 8px;font-size:14px}
+}

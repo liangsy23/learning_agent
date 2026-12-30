@@ -129,7 +129,13 @@ export function TimedExam({request,source,onOpen,onAsk,initialTopic,initialId}:{
     const next=draft.current.slice();next[i]=text;draft.current=next;setAnswers(next);setSaved('草稿待保存');
     sessionStorage.setItem('alan-exam-draft:'+exam!.id,JSON.stringify({revision:current.current!.revision,answers:next}));
   }
-  const planned=plan(topic);
+  const [format,setFormat]=useState(''),[count,setCount]=useState('')
+  const autoPlan=plan(topic)
+  const canPickType=!autoPlan.types.length,canPickCount=!autoPlan.count
+  const extras=[canPickCount&&count?count+' 道':'',canPickType&&format?format+'题':''].join('')
+  const examTopic=topic.trim()+(extras?'，'+extras:'')
+  const planned=plan(examTopic)
+  const validRequest=validDuration&&!!topic.trim()&&examTopic.length<=1600&&planned.count<=12
   function reviewAnswer(paper:Exam,index:number){
     const text=paper.answers[index];
     if(text?.trim())return text;
@@ -146,23 +152,33 @@ export function TimedExam({request,source,onOpen,onAsk,initialTopic,initialId}:{
       source:{course_id:exam.source?.course_id},content:marked+'\n\n下一步\n'+exam.result.next_step}));
     onOpen?.({...value.source,note_id:value.id});
   }
-  return <section className="timed-exam"><h2>限时自测</h2>
+  return <section className="timed-exam"> {!exam&&<h2>组卷设置</h2>}
     {error&&<p role="alert">{error}</p>}
-    {!exam?<><form onSubmit={e=>{e.preventDefault();if(!validDuration||!topic.trim())return;void action(async()=>{
-      const key=JSON.stringify([topic.trim(),duration,source]);
+    {!exam?<><form onSubmit={e=>{e.preventDefault();if(!validRequest)return;void action(async()=>{
+      const key=JSON.stringify([examTopic,duration,source]);
       if(creation.current.key!==key) creation.current={key,id:crypto.randomUUID()};
-      const value=await request('workspace/exams',jsonBody({id:creation.current.id,topic:topic.trim(),minutes:duration,source}));
+      const value=await request('workspace/exams',jsonBody({id:creation.current.id,topic:examTopic,minutes:duration,source}));
       creation.current={key:'',id:''};collision.current=false;display(value);
     });}}>
       <label>考什么<input value={topic} maxLength={1600} required onChange={e=>setTopic(e.target.value)} placeholder="例如，一阶电路的时间常数"/></label>
       {source?.asset_id&&<small>默认按第 {source.page||1} 页组卷。可在考查内容写“第 2、6 页”，最多选六页。</small>}
-      <label>时长（分钟）<input type="number" min="1" max="180" required value={minutes} onChange={e=>setMinutes(e.target.value)}/></label>
+      <div className="exam-options">
+       <label>题型{canPickType?<select value={format} onChange={e=>setFormat(e.target.value)}>
+        <option value="">自动选择</option>{['单选','多选','填空','判断','计算','简答','证明','论述'].map(name=><option key={name} value={name}>{name}题</option>)}
+       </select>:<output>{autoPlan.types.join('、')}</output>}</label>
+       <label>题量{canPickCount?<select value={count} onChange={e=>setCount(e.target.value)}>
+        <option value="">按时长</option>{Array.from({length:12},(_,i)=><option key={i} value={i+1}>{i+1} 题</option>)}
+       </select>:<output>{autoPlan.count} 题</output>}</label>
+       <label>时长（分钟）<input type="number" min="1" max="180" required value={minutes} onChange={e=>setMinutes(e.target.value)}/></label>
+      </div>
+      {examTopic.length>1600&&<p role="alert">请缩短考查内容。</p>}
+      {planned.count>12&&<p role="alert">每次最多出 12 题，请调整题量。</p>}
       <p>题量计划 · {planned.count?planned.count+' 题':'按时长组卷'} · {planned.types.join('、')||'按考查内容选型'} · {minutes} 分钟</p>
-      <button className="desktop-primary" disabled={busy||!topic.trim()||!validDuration}>{busy?'正在准备…':'开始自测'}</button>
-    </form>{recent.length>0&&<section className="exam-recent" aria-label="最近的自测">
-      <h3>最近的自测</h3>
+      <button className="desktop-primary" disabled={busy||!validRequest}>{busy?'正在准备…':'开始考试'}</button>
+    </form>{recent.length>0&&<section className="exam-recent" aria-label="最近的考试">
+      <h3>最近的考试</h3>
       {recent.map(x=><button key={x.id} disabled={busy} onClick={()=>void action(()=>open(x.id))}>
-        <strong>{x.topic}</strong><small>{new Date((x.ends_at-x.minutes*60)*1000).toLocaleString('zh-CN')} · {x.state==='graded'?'查看批改':x.state==='active'?'继续自测':'查看试卷'}</small>
+        <strong>{x.topic}</strong><small>{new Date((x.ends_at-x.minutes*60)*1000).toLocaleString('zh-CN')} · {x.state==='graded'?'查看批改':x.state==='active'?'继续考试':'查看试卷'}</small>
       </button>)}</section>}</>:<>
       <header><h3>{exam.topic}</h3><span>{editing?'剩余 '+Math.floor(remaining/60)+' 分 '+remaining%60+' 秒':exam.result?'已批改':'已封卷'}</span></header>
       <div className="exam-index">{exam.questions.map((_,i)=><button key={i} onClick={()=>document.getElementById('exam-q-'+i)?.scrollIntoView({block:'start'})}>

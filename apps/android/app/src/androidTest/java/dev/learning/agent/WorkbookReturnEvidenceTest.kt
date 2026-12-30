@@ -296,12 +296,12 @@ class WorkbookReturnEvidenceTest {
                 write()
                 audioAndBack()
                 tap("#books")
-                ready("AlanHub.visible()&&!AlanHub.switching&&document.querySelector('.sh-link')?.offsetWidth")
+                ready("AlanHub.visible()&&!AlanHub.switching&&document.querySelector('[data-sh=new]')?.offsetWidth")
                 navigation(true)
             } finally {
                 cleanup()
             }
-            js("setTimeout(()=>Array.from(document.querySelectorAll('.sh-link')).find(b=>b.textContent==='模拟考试').click(),0)")
+            ui.click("模拟考试")
             ui.waitText("自测记录")
             ui.click(topic)
             ui.waitText("剩余 ")

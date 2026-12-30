@@ -43,9 +43,12 @@ internal fun AgentHistorySheet(client: Client) {
     fun action(task: suspend () -> Unit) { scope.launch { busy = true;error = "";try { task() }
         catch (e: CancellationException) { throw e } catch (e: Exception) { error = e.localizedMessage ?: "操作失败" } finally { busy = false } } }
     LaunchedEffect(importing, engine, source, archived) { load() }
-    StudyDrawer(left=true,close={client.chatHistoryOpen=false}) {
-        Column(Modifier.fillMaxWidth().padding(20.dp).heightIn(max = 640.dp)) {
-            Text(if (importing) "导入原程序对话" else "对话记录", style = MaterialTheme.typography.titleLarge)
+    StudyDrawer(left=true,close={client.chatHistoryOpen=false},showClose=false) {
+        Column(Modifier.fillMaxSize().padding(horizontal=20.dp,vertical=8.dp)) {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
+                Text(if (importing) "导入原程序对话" else "对话记录",Modifier.weight(1f),style = MaterialTheme.typography.titleLarge)
+                CalmIcon("close","关闭"){client.chatHistoryOpen=false}
+            }
             if (!importing) {
                 Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     FilterChip(selected=!archived, onClick={archived=false}, enabled=!busy, label={Text("最近")})
@@ -72,7 +75,6 @@ internal fun AgentHistorySheet(client: Client) {
                 if (rows.isEmpty() && !busy) item { Text("这里还没有可用的对话。", color = CalmMuted) }
                 if (importing && engine == "deeptutor" && rows.size >= offset + 100) item { TextButton(onClick = { load(true) }, enabled = !busy) { Text("更多记录") } }
             }
-            TextButton(onClick = { client.chatHistoryOpen = false }) { Text("关闭") }
         }
     }
 }

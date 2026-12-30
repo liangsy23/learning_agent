@@ -1,0 +1,99 @@
+
+/* Layout agreements between the navigation, content and secondary surfaces. */
+.calm-app.desktop-app {
+  --page-width:1024px;
+  --page-inset:clamp(16px,3vw,32px);
+  --action-ink:#304154;
+  --action-bg:#f0f3f7;
+  --action-hover:#e5ebf2;
+}
+.desktop-app .desktop-breadcrumb strong{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.desktop-app .desktop-breadcrumb{min-width:0}
+.desktop-app .desktop-topbar>.desktop-actions{flex:none;align-items:center;flex-wrap:nowrap}
+.desktop-app .desktop-topbar .desktop-actions :is(.surface-assist,.workspace-method){
+ display:flex;align-items:center;min-height:36px;padding:6px 13px;color:var(--action-ink);background:var(--action-bg);font-size:14px;border-radius:10px;font-weight:500
+}
+.desktop-app .desktop-topbar .desktop-actions :is(.surface-assist,.workspace-method):hover{background:var(--action-hover)}
+.desktop-app .desktop-nav button[aria-current=page]:is(:hover,:focus,:active){background:white}
+.desktop-app .desktop-rail .desktop-course-nav button .rail-course-name{
+ display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;min-width:0;line-height:1.45;white-space:normal;overflow:hidden;overflow-wrap:anywhere
+}
+.desktop-app .rail-course-name small{margin-left:6px;color:#5f7086;font-size:12px;white-space:nowrap}
+.desktop-app .desktop-rail .desktop-course-nav button svg{flex:none}
+.desktop-app .desktop-page:not(.desktop-reader){max-width:var(--page-width);margin-inline:auto}
+.desktop-app [data-panel=workbook]>.desktop-surface{overflow:hidden}
+.desktop-app .desktop-surface>.workspace-workbook[hidden]{display:none}
+.desktop-app [data-panel=tasks] .follow-page .calm-content{
+ max-width:var(--page-width);width:100%;margin:0 auto;padding:12px var(--page-inset) 80px
+}
+.desktop-app .follow-page .calm-scroll{scroll-padding:20px;scrollbar-gutter:stable}
+.desktop-app .follow-page .alan-sentence{margin:10px 0 12px;box-shadow:none}
+.desktop-app .follow-page .alan-sentence:focus-within{border-color:#6d90d1;box-shadow:0 0 0 3px #346cd515}
+.desktop-app .follow-page .alan-sentence input:focus{outline:0;box-shadow:none}
+.desktop-app .calm-settings-overlay select{display:block;min-height:42px;width:100%;padding:8px 12px;border:1px solid #dce2ec;border-radius:10px;margin-top:5px;color:inherit;background:white}
+.desktop-app .follow-page>.calm-overlay{align-items:stretch;justify-content:flex-end;padding:0}
+.desktop-app .follow-page>.calm-overlay>.calm-sheet{max-height:100%;border-radius:0;padding-block:24px calc(28px + env(safe-area-inset-bottom))}
+.agent-tasks .schedule-offline{display:flex;gap:12px;align-items:center;justify-content:space-between;color:#5b697a;font-size:14px;padding-block:8px}
+.agent-tasks .schedule-offline button{flex:none;min-height:36px;padding:6px 12px;background:var(--action-bg);color:var(--action-ink);border-radius:10px}
+.desktop-app .follow-page .calm-content:not(:has(.follow-queue,.next-step,.calm-task,.calm-suggestion,.alan-sentence,.schedule-offline,.method-followups,[role=alert],button))::after{display:block;content:"暂无待办。点右上角的 ＋ 添加提醒。";text-align:center;padding:48px 12px;color:#667080;font-size:15px}
+.follow-queue{margin:0 0 12px}
+.follow-queue .fq-item,.desktop-app .follow-page .next-step{padding:20px 0;border:0;border-bottom:1px solid #e5e9ef;border-radius:0;box-shadow:none;background:transparent}
+.follow-queue .fq-item small{display:block;font-size:13px;line-height:1.6;color:#617184}
+.follow-queue .fq-item h3,.desktop-app .follow-page .next-step h3{font-weight:600;font-size:17px;line-height:1.6;margin:6px 0;overflow-wrap:anywhere}
+.follow-queue .fq-item p,.desktop-app .follow-page .next-step p{white-space:pre-line;overflow-wrap:anywhere;line-height:1.7;margin:6px 0;font-size:15px;color:#415264}
+.fq-source{font-size:13px;color:#627389;padding-right:10px}
+.follow-queue .fq-actions,.desktop-app .follow-page .next-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:14px}
+.follow-queue button,.follow-queue summary,.desktop-app .follow-page .next-actions>button{
+ display:inline-flex;gap:6px;justify-content:center;align-items:center;border-radius:10px;cursor:pointer;min-height:38px;padding:7px 13px;color:var(--action-ink);background:var(--action-bg);font-weight:500;font-size:14px
+}
+.follow-queue .fq-actions button svg{width:17px;height:17px}
+.follow-queue .fq-actions>button:first-child,.desktop-app .follow-page .next-actions>.next-start{color:#1a4f9b;background:#ebf2ff}
+.follow-queue .fq-menu{position:relative}
+.follow-queue .fq-menu>button{min-width:40px;padding:7px;background:transparent}
+.follow-queue button:hover,.follow-queue summary:hover,.follow-queue .fq-menu button[aria-expanded=true]{background:var(--action-hover)}
+.fq-options{position:absolute;top:calc(100% + 4px);left:0;z-index:3;padding:5px;width:138px;border-radius:13px;border:1px solid #dfe5ed;background:white;box-shadow:0 8px 24px #1a2b421c}
+.follow-queue .fq-options button{width:100%;justify-content:flex-start;background:none}
+.follow-queue .fq-options button:hover{background:var(--action-bg)}
+.follow-queue details>summary{margin-block:8px}
+.follow-queue details>summary:after{content:'⌄'}
+.follow-queue details[open]>summary:after{transform:rotate(180deg)}
+.desktop-app .follow-page .next-follow{margin:0}
+.desktop-app .follow-page .next-step .next-kicker{font-size:13px;color:#617184}
+.desktop-app .follow-page .next-step .next-options{margin-left:0}
+.desktop-app .follow-page .next-step .next-options summary{min-width:40px;text-align:center}
+.desktop-app .workspace-exam .timed-exam{max-width:none}
+.timed-exam .exam-options{display:flex;gap:12px;flex-wrap:wrap}
+.timed-exam .exam-options label{flex:1 1 90px;min-width:0;margin:0}
+.timed-exam .exam-options :is(input[type=number],select,output){display:block;background:#fff;color:inherit;border:1px solid #d9dfe6;min-height:42px;width:100%;min-width:0;margin-top:6px;border-radius:9px;padding:9px 10px}
+.timed-exam .exam-options output{background:var(--action-bg);border-color:transparent}
+@media(min-width:701px) and (max-width:1100px){
+ .desktop-app .desktop-rail .desktop-brand>.alan-icon{margin:0;align-self:center}
+ .desktop-app .desktop-rail .desktop-brand{align-items:center}
+ .desktop-app .desktop-rail .desktop-nav button{align-items:center;justify-content:center}
+}
+@media(min-width:701px) and (max-width:1100px) and (max-height:520px){
+ .calm-app.desktop-app .desktop-rail{padding:4px 6px;gap:4px}
+ .calm-app.desktop-app .desktop-rail .desktop-brand>.alan-brand{display:none!important}
+ .desktop-app .desktop-rail .desktop-nav{flex:1;min-height:158px;gap:2px;justify-content:space-evenly}
+ .desktop-app .desktop-rail .desktop-nav button{min-height:36px;padding:4px;gap:2px}
+ .desktop-app .desktop-rail .desktop-user{padding:0;margin:0}
+}
+@media(min-width:701px) and (max-width:1020px){
+ .desktop-app [data-panel=work].desktop-with-assistant .desktop-assistant{position:relative;flex:0 0 min(42%,350px);box-shadow:none}
+}
+@media(max-width:700px){
+ .desktop-app .desktop-topbar .desktop-breadcrumb .workspace-back{padding:0;min-width:32px;min-height:38px}
+ .desktop-app .desktop-topbar .desktop-breadcrumb strong{font-size:16px}
+ .desktop-app .desktop-topbar .desktop-actions :is(.surface-assist,.workspace-method){font-size:13px;padding:5px 9px}
+ .desktop-app .follow-page>.calm-overlay{align-items:flex-end}
+ .desktop-app .follow-page>.calm-overlay>.calm-sheet{border-radius:20px 20px 0 0;max-height:88%}
+ .desktop-app [data-panel=tasks] .follow-page .calm-content{padding-top:0}
+ .follow-queue .fq-item{padding-block:17px}
+ .follow-queue .fq-actions button{min-height:40px}
+ .fq-options{left:auto;right:0}
+ .desktop-app [data-panel=work].desktop-with-assistant{flex-direction:column}
+ .desktop-app [data-panel=work].desktop-with-assistant>.desktop-assistant:not(.with-ink){
+   position:relative;inset:auto;flex:0 0 58%;width:100%;border:0;border-top:1px solid #dae2ed;box-shadow:0 -4px 18px #1e34430a
+ }
+ .desktop-app[data-ime] [data-panel=work].desktop-with-assistant>.desktop-assistant:not(.with-ink){flex-basis:100%}
+}

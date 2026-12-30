@@ -66,7 +66,7 @@ test('M48 设置页实等一分钟，开考后切到学习实等 20 秒，回来
   const exam=page.locator('.timed-exam'),clock=exam.locator('header span');
   await expect(exam.getByLabel('考什么')).toHaveValue(topic);
   await exam.getByLabel('时长（分钟）').fill('2');
-  const start=button(exam,'开始自测');
+  const start=button(exam,'开始考试');
   await expect(start).toBeEnabled();
   const seconds=async()=>{
     const match=(await clock.innerText()).match(/剩余 (\d+) 分 (\d+) 秒/);

@@ -55,6 +55,49 @@ async function chat(page, messages=[], stream=false){
   return {turns,acks,uploads,errors,conversation};
 }
 
+test('对话横竖屏切换后仍在最新一轮，横屏使用学习方法时保留输入与发送',async({page})=>{
+  const portrait={width:390,height:844},landscape={width:844,height:390};
+  await page.setViewportSize(portrait);
+  const {errors,turns}=await chat(page,Array.from({length:20},(_,i)=>({
+    id:randomUUID(),role:'assistant',text:'第 '+i+' 轮。'+'先核对波形与参考方向。'.repeat(14),data:{},
+  })));
+  const log=page.locator('.chat-log');
+  for(const size of [portrait,landscape,portrait,landscape]){
+    await page.setViewportSize(size);
+    await expect.poll(()=>log.evaluate(el=>el.scrollHeight-el.scrollTop-el.clientHeight)).toBeLessThan(5);
+  }
+  await log.hover();
+  await page.mouse.wheel(0,-1400);
+  await expect(button(page,'回到最新消息')).toBeVisible();
+  const firstVisible=()=>log.evaluate(el=>[...el.querySelectorAll('article.chat-message')].findIndex(
+    m=>m.getBoundingClientRect().bottom>el.getBoundingClientRect().top));
+  const earlier=await firstVisible();
+  expect(earlier).toBeGreaterThan(0);
+  for(const size of [portrait,landscape]){
+    await page.setViewportSize(size);
+    await expect.poll(firstVisible).toBe(earlier);
+  }
+  await button(page,'回到最新消息').click();
+  await expect.poll(()=>log.evaluate(el=>el.scrollHeight-el.scrollTop-el.clientHeight)).toBeLessThan(5);
+  const method=page.getByLabel('学习方法',{exact:true});
+  for(const value of ['feynman','research','visual']){
+    await method.selectOption(value);
+    await expect(button(page,'发送')).toBeInViewport({ratio:1});
+    await expect(page.getByLabel('向阿蓝提问')).toBeInViewport({ratio:1});
+  }
+  await expect(page.locator('.wm-wave')).toHaveCount(0);
+  await page.getByLabel('选择实验',{exact:true}).selectOption('wave');
+  await expect(page.locator('.wm-wave')).toBeVisible();
+  await expect(button(page,'发送')).toBeInViewport({ratio:1});
+  await button(page,'添加').click();
+  await expect(button(page,'添加图片或文件')).toBeInViewport({ratio:1});
+  await button(page,'已有资料').click();
+  await page.getByPlaceholder('按文件名查找').fill('无匹配名称');
+  await expect(page.getByText(/没有匹配的资料/)).toBeVisible();
+  expect(turns).toHaveLength(0);
+  expect(errors).toEqual([]);
+});
+
 test('偏好、中文口述、已有资料和方法相互独立',async({page})=>{
   const {turns,errors}=await chat(page,[{id:reply,role:'assistant',text:'长回答'.repeat(250),data:{}}]);
   const field=page.getByLabel('向阿蓝提问');
@@ -272,6 +315,7 @@ test('窄屏阅读助手逐项解除引用、附件、方法和选区，回主�
   await expect(field).toHaveValue('保留这一段原稿');
   await page.setViewportSize({width:390,height:820});
   await button(page,'引用').click();
+  await button(page,'提问偏好').click();
   const method=page.getByLabel('学习方法',{exact:true});
   await method.selectOption('socratic');
   await button(page,'添加').click();
@@ -309,6 +353,8 @@ test('对话原文超过六百字，点引文定位并回到问题',async({page}
   await expect.poll(()=>log.evaluate(n=>n.scrollTop)).toBeLessThan(before-100);
   await button(page,'返回原位置').click();
   await expect.poll(()=>log.evaluate(n=>n.scrollTop)).toBeCloseTo(before,0);
+  await page.setViewportSize({width:390,height:844});
+  await expect.poll(()=>log.evaluate(n=>n.scrollHeight-n.scrollTop-n.clientHeight)).toBeLessThan(5);
   expect(errors).toEqual([]);
 });
 

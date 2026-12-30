@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { StudySource } from "./StudyWorkspace";
 import { HistoryPanel } from "./PersonalTeaching";
-import { formatPaddedClock } from "./RichContent";
+import { chatClock } from "./chatFormatting";
+import { CalmIcon } from "./CalmIcon";
 
 type DoubtItem = {
   course: string;
@@ -78,7 +79,44 @@ export function MemoryModal({
     }
   }, [open]);
 
+  const drawer = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement as HTMLElement | null;
+    drawer.current?.querySelector('button')?.focus({preventScroll:true});
+    return () => { if (previous?.isConnected) previous.focus({preventScroll:true}); };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.isComposing || event.defaultPrevented) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (editing) cancelEdit();
+        else close();
+      }
+      if (event.key === 'Tab') {
+        const items = Array.from(drawer.current?.querySelectorAll<HTMLElement>('button:enabled, textarea:enabled, input:enabled, select:enabled, a[href], summary') || []).filter(el=>el.getClientRects().length);
+        const first = items[0], last = items.at(-1);
+        if (event.shiftKey && document.activeElement === first) {event.preventDefault();last?.focus();}
+        if (!event.shiftKey && document.activeElement === last) {event.preventDefault();first?.focus();}
+      }
+    }
+    document.addEventListener('keydown',onKey);
+    return () => document.removeEventListener('keydown',onKey);
+  }, [open, editing, data, saving, style, rhythm, notes, onClose]);
+
   if (!open) return null;
+
+  function cancelEdit() {
+    if (!data || !mayClose()) return;
+    setStyle(data.style);
+    setRhythm(data.rhythm);
+    setNotes(data.notes);
+    setEditing(null);
+    setError('');
+  }
 
   function mayClose() {
     const changed = data && (style !== data.style || rhythm !== data.rhythm || notes !== data.notes);
@@ -114,8 +152,9 @@ export function MemoryModal({
   }
 
   return (
-    <div className="modal-backdrop" role="presentation" onClick={close}>
+    <div className="modal-backdrop chat-profile" role="presentation" onClick={close}>
       <section
+        ref={drawer}
         className="memory-drawer"
         role="dialog"
         aria-modal="true"
@@ -128,7 +167,7 @@ export function MemoryModal({
               <h2 id="memory-drawer-title">关于你</h2>
             </div>
           </div>
-          <button type="button" className="plain" disabled={saving} onClick={close}>收起</button>
+          <button type="button" className="plain" aria-label="收起" disabled={saving} onClick={close}><CalmIcon name="close"/></button>
         </div>
 
         {loading && <p role="status" className="muted">正在读取你的学习记忆档案…</p>}
@@ -153,7 +192,7 @@ export function MemoryModal({
               </div>
               {editing === "style" ? (
                 <div className="memory-card__edit">
-                  <textarea
+                  <textarea autoFocus aria-label="讲解偏好"
                     rows={3}
                     maxLength={500}
                     placeholder="告诉助手你喜欢的讲解方式，例如先举例还是先推公式…"
@@ -168,10 +207,11 @@ export function MemoryModal({
                         className="micro-chip"
                         onClick={() => setStyle(preset)}
                       >
-                        + {preset.slice(0, 14)}…
+                        {preset}
                       </button>
                     ))}
                   </div>
+                  <button type="button" className="chat-cancel" disabled={saving} onClick={cancelEdit}>取消编辑</button>
                 </div>
               ) : (
                 <p className="memory-card__body">
@@ -209,7 +249,8 @@ export function MemoryModal({
                         });
                       }}
                     >
-                      {d.course} · {d.quote.slice(0, 16)}{d.quote.length > 16 ? "…" : ""} ({formatPaddedClock(d.start_ms)})
+                      <span>{d.course} · {chatClock(d.start_ms)} · 回听</span>
+                      {d.quote}
                     </button>
                   ))}
                   {data.weak_topics.map((topic, idx) => (
@@ -234,7 +275,7 @@ export function MemoryModal({
               </div>
               {editing === "rhythm" ? (
                 <div className="memory-card__edit">
-                  <textarea
+                  <textarea autoFocus aria-label="学习节奏与在修课程"
                     rows={2}
                     maxLength={400}
                     placeholder="例如：习惯晚上 20:00–22:00 集中复习…"
@@ -249,10 +290,11 @@ export function MemoryModal({
                         className="micro-chip"
                         onClick={() => setRhythm(preset)}
                       >
-                        + {preset.slice(0, 15)}…
+                        {preset}
                       </button>
                     ))}
                   </div>
+                  <button type="button" className="chat-cancel" disabled={saving} onClick={cancelEdit}>取消编辑</button>
                 </div>
               ) : (
                 <p className="memory-card__body">
@@ -281,13 +323,14 @@ export function MemoryModal({
                   </button>
                 </div>
                 {editing === "notes" ? (
-                  <textarea
+                  <><textarea autoFocus aria-label="补充习惯与阶段目标"
                     rows={3}
                     maxLength={500}
                     placeholder="补充任何希望助手长期记住的习惯、备考目标或背景…"
                     disabled={saving} value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                   />
+                  <button type="button" className="chat-cancel" disabled={saving} onClick={cancelEdit}>取消编辑</button></>
                 ) : (
                   <p className="memory-card__body">{notes}</p>
                 )}

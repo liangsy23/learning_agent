@@ -16,6 +16,9 @@ import { MemoryModal } from "./MemoryModal";
 import { useState, useEffect, useMemo, useRef, type FormEvent, type MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
+import './workspaceSurface.css';
+import './studyRefresh.css';
+import './chatSurface.css';
 
 type User = { id: string; name: string; local_model?: string };
 export type Asset = { id: string; name: string; size: number };

@@ -344,7 +344,7 @@ internal fun CalmReader(
 
     Column(Modifier.fillMaxSize().background(if (noteKey.isNotBlank() && !editing) Color(0xFFFFFEFA) else Color.White)) {
         val headerTitle = if (noteKey.isNotBlank()) {
-            if (editing) (title.ifBlank { "新建笔记" })
+            if (editing) (if(noteKey=="new") "新建笔记" else "编辑笔记")
             else (note?.optJSONObject("source")?.optString("course")?.takeIf { it.isNotBlank() } ?: initial.optString("course").ifBlank { "笔记" })
         } else {
             material?.optString("name") ?: initialName.ifBlank { "阅读资料" }
@@ -456,7 +456,7 @@ internal fun CalmReader(
         if (noteKey.isNotBlank()) {
             if (editing) {
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 12.dp)) {
-                    OutlinedTextField(
+                    if(!previewDraft)OutlinedTextField(
                         title, { if (it.length <= 200) title = it },
                         label = { Text("标题") }, modifier = Modifier.fillMaxWidth(),
                     )
@@ -603,11 +603,11 @@ internal fun CalmReader(
                 }
                 if (resume != null) TextButton(onClick = resume) { Text("回到补读") }
                 Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment = Alignment.CenterVertically) {
                         if (noteKey.isNotBlank()) {
                             if (outline.isNotEmpty()) {
                                 TextButton(onClick = { outlineOpen = true }) { Text("目录 (${outline.size})", fontSize = 13.sp) }
@@ -617,7 +617,7 @@ internal fun CalmReader(
                             }
                         } else if (!isImageAsset) {
                             if (isPdfAsset || ext in setOf("txt","md")) {
-                                TextButton(enabled=!busy&&canRemember,onClick={
+                                TextButton(colors=ButtonDefaults.textButtonColors(contentColor=CalmMuted),enabled=!busy&&canRemember,onClick={
                                     val at=page
                                     update{
                                         val raw=(client.workspace("materials/$asset",page=at) as JSONObject).optString("text")
@@ -626,7 +626,7 @@ internal fun CalmReader(
                                     }
                                 }) { Text("选文字") }
                                 // A draft belongs to its author even if the source has been withdrawn.
-                                TextButton(enabled=!busy && (canRemember || drafts.notes.containsKey(sideKey)),onClick={
+                                TextButton(colors=ButtonDefaults.textButtonColors(contentColor=CalmMuted),enabled=!busy && (canRemember || drafts.notes.containsKey(sideKey)),onClick={
                                     if (canRemember) savePosition()
                                     drafts.notes.getOrPut(sideKey) {
                                         val target=JSONObject().put("asset_id",asset).put("page",page)
@@ -643,10 +643,10 @@ internal fun CalmReader(
                             }
                             val capture by Recorder.captureState.collectAsState()
                             if (capture.phase == CapturePhase.IDLE) {
-                                TextButton(enabled = !busy && canRemember && !scrubbing,
+                                TextButton(colors=ButtonDefaults.textButtonColors(contentColor=CalmMuted),enabled = !busy && canRemember && !scrubbing,
                                     onClick = { markPage(asset, page) }) { Text("这步没跟上", fontSize = 13.sp) }
                             } else ClassroomPageStep(client, asset, page, canRemember && !scrubbing)
-                            TextButton(enabled = !busy && canRemember && !scrubbing, onClick = {
+                            TextButton(colors=ButtonDefaults.textButtonColors(contentColor=CalmMuted),enabled = !busy && canRemember && !scrubbing, onClick = {
                                 val selectedPage = page
                                 update {
                                     val m = client.workspace("materials/$asset", page = selectedPage, annotationOnly = true) as JSONObject
@@ -659,7 +659,7 @@ internal fun CalmReader(
                             }) { Text("本页批注", fontSize = 13.sp) }
                         }
                     }
-                    TextButton(onClick = {
+                    FilledTonalButton(onClick = {
                         savePosition()
                         val s = JSONObject()
                         val a = association()
@@ -785,7 +785,7 @@ internal fun CalmReader(
                             item.title,
                             fontSize = if (item.level <= 2) 15.sp else 14.sp,
                             fontWeight = if (item.level <= 2) FontWeight.Medium else FontWeight.Normal,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            lineHeight = 22.sp,
                         )
                     }
                     HorizontalDivider(color = Color(0xFFF1F3F6))
@@ -895,9 +895,10 @@ internal fun CalmReader(
 
     if (tools) {
         ModalBottomSheet(onDismissRequest = { tools = false }, containerColor = Color.White) {
-            Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
                 TextButton(enabled = !busy, onClick = { update { versions = (client.workspace("notes/$noteKey/history") as JSONArray).objects(); tools = false } }) { Text("历史版本") }
                 TextButton(enabled = !busy, onClick = { update { assignments = (client.apiCall("classroom/courses") as JSONArray).objects(); tools = false } }) { Text("更改课程归属") }
+                HorizontalDivider(color=Color(0xFFE9EDF2),modifier=Modifier.padding(vertical=6.dp))
                 TextButton(onClick = { tools = false; deleting = true }) { Text("删除笔记", color = MaterialTheme.colorScheme.error) }
                 Spacer(Modifier.height(16.dp))
             }

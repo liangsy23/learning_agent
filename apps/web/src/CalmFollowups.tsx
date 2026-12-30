@@ -10,11 +10,12 @@ import {ScheduleSentence,type Intent} from './ScheduleSentence';
 import {AgentTasks} from './AgentTasks';
 import {FollowPractice, Recommendations, type Practice} from './FollowPractice';
 import './FollowPractice.css';
-import {FollowQueue} from './FollowQueue';
+import {FollowQueue,type OriginFor} from './FollowQueue';
 import {ReminderStatus} from './ReminderReceipt';
 import {StudyNow} from './StudyNow';
 
-export function CalmFollowups({requestedGoal,onGoalOpened,request,onMenu,onAsk,openStudy,settingsOnly=false,adding=false,added,goBook,goExam,showReport}:{showReport?:(id:string,conversation:string)=>void;requestedGoal?:string;onGoalOpened?:()=>void;goBook?:(id:string,pageId?:string)=>void;goExam?:(id:string)=>void;adding?:boolean;added?:()=>void;request:Api;onMenu:()=>void;onAsk:(s:string,conversation?:string,state?:MethodState)=>void;openStudy?:(source:StudySource)=>void;settingsOnly?:boolean}){
+export function CalmFollowups({originFor,requestedGoal,onGoalOpened,request,onMenu,onAsk,openStudy,settingsOnly=false,adding=false,added,goBook,goExam,showReport}:{originFor?:OriginFor;showReport?:(id:string,conversation:string)=>void;requestedGoal?:string;onGoalOpened?:()=>void;goBook?:(id:string,pageId?:string)=>void;goExam?:(id:string)=>void;adding?:boolean;added?:()=>void;request:Api;onMenu:()=>void;onAsk:(s:string,conversation?:string,state?:MethodState)=>void;openStudy?:(source:StudySource)=>void;settingsOnly?:boolean}){
+ const [questionRecordings,updateRecordings]=useState<string[]>([])
  const [confirmDelete,setConfirmDelete]=useState(false)
  const [loaded,setLoaded]=useState(false)
  const [receiptError,setReceiptError]=useState('')
@@ -57,20 +58,34 @@ export function CalmFollowups({requestedGoal,onGoalOpened,request,onMenu,onAsk,o
    } catch(e) { setError((e as Error).message); }
    finally { setBusy(false); }
  }
+ useEffect(()=>{
+   if(!settingsOnly&&!adding)return;
+   const dismiss=(e:KeyboardEvent)=>{
+     if(e.key!=='Escape'||e.defaultPrevented||sentence)return;
+     e.preventDefault();
+     if(settingsOnly)onMenu();else added?.()
+   };
+   document.addEventListener('keydown',dismiss);
+   return()=>document.removeEventListener('keydown',dismiss)
+ },[settingsOnly,adding,added,sentence,onMenu]);
  if (practice && !settingsOnly) return <FollowPractice key={practice.conversationId} practice={practice} request={request}
    openStudy={openStudy} onAsk={text=>{setPractice(null);onAsk(text);}} close={() => {setPractice(null); void load();}}/>;
- const body=<><header className="calm-head"><h1>{settingsOnly?'提醒设置':'跟进'}</h1>{settingsOnly&&<button className="calm-icon" aria-label="关闭提醒设置" onClick={onMenu}><CalmIcon name="back"/></button>}{!settingsOnly&&<button className="calm-icon" aria-label="更多" onClick={onMenu}><CalmIcon name="more"/></button>}</header><div className="calm-scroll"><div className="calm-content">
+ const body=<>{settingsOnly&&<header className="calm-head"><h1>提醒设置</h1><button className="calm-icon" aria-label="关闭提醒设置" onClick={onMenu}><CalmIcon name="close"/></button></header>}<div className="calm-scroll"><div className="calm-content">
  {receiptError&&<p role="status">{receiptError}<button onClick={()=>setReceiptError('')}>知道了</button></p>}
  {error&&<p role="alert">{error}<button onClick={load}>重试</button></p>}
- {settingsOnly?prefs&&<form onSubmit={e=>{e.preventDefault();void action('advice/settings',prefs,'PUT')}}><label><input type="checkbox" checked={prefs.android} onChange={e=>setPrefs({...prefs,android:e.target.checked})}/> 手机通知</label><label>免打扰开始<input type="number" min="0" max="23" value={prefs.quiet_from} onChange={e=>setPrefs({...prefs,quiet_from:Number(e.target.value)})}/></label><label>免打扰结束<input type="number" min="0" max="23" value={prefs.quiet_to} onChange={e=>setPrefs({...prefs,quiet_to:Number(e.target.value)})}/></label><label>每日建议上限<input type="number" min="1" max="10" value={prefs.daily_limit} onChange={e=>setPrefs({...prefs,daily_limit:Number(e.target.value)})}/></label><button className="calm-primary" disabled={busy}>保存设置</button><StudyNow placement="settings" open={()=>{}} compose={()=>{}}/></form>:<>
+ {settingsOnly?prefs&&<form onSubmit={e=>{e.preventDefault();void action('advice/settings',prefs,'PUT')}}><label><input type="checkbox" checked={prefs.android} onChange={e=>setPrefs({...prefs,android:e.target.checked})}/> 手机通知</label>{(['quiet_from','quiet_to'] as const).map(field=><label key={field}>{field==='quiet_from'?'免打扰开始':'免打扰结束'}
+   <select value={prefs[field]} onChange={e=>setPrefs({...prefs,[field]:Number(e.target.value)})}>
+     {Array.from({length:24},(_,i)=><option key={i} value={i}>{String(i).padStart(2,'0')}:00</option>)}
+   </select>
+ </label>)}<label>每日建议上限（条）<input type="number" min="1" max="10" value={prefs.daily_limit} onChange={e=>setPrefs({...prefs,daily_limit:Number(e.target.value)})}/></label><button className="calm-primary" disabled={busy}>保存设置</button><StudyNow placement="settings" open={()=>{}} compose={()=>{}}/></form>:<>
  {adding&&<form className="alan-sentence" onSubmit={async e=>{
    e.preventDefault();if(!line.trim()||checking)return
    setChecking(true);setError('')
    try{setPreview(await request('advice/schedule-intent/preview',jsonBody({text:line.trim()})));setSentence(true)}
    catch(e){setError((e as Error).message)}finally{setChecking(false)}
  }}><input autoFocus aria-label="一句话创建任务" placeholder="例如，明晚八点提醒我复习信道容量" maxLength={1000} value={line} disabled={checking} onChange={e=>setLine(e.target.value)}/><button aria-label="查看安排" disabled={!line.trim()||checking}><CalmIcon name={checking?'more':'up'}/></button></form>}
- {openStudy&&goBook&&goExam&&<FollowQueue showReport={showReport} request={request} open={openStudy} goBook={goBook} goExam={goExam}/>}
- {openStudy&&<StudyNow placement="follow" open={openStudy} compose={onAsk} active={!sentence&&!form&&!selected}/>}
+ {openStudy&&goBook&&goExam&&<FollowQueue onQuestionRecordings={updateRecordings} originFor={originFor} showReport={showReport} request={request} open={openStudy} goBook={goBook} goExam={goExam}/>}
+ {openStudy&&<StudyNow placement="follow" questionRecordings={questionRecordings} open={openStudy} compose={onAsk} active={!sentence&&!form&&!selected}/>}
  <MethodFollowups onAsk={onAsk}/>
  <Recommendations openStudy={openStudy} request={request} open={setPractice} onScheduled={() => void load()}/>
  <AgentTasks hasGoals={!!goals.length} onOpen={(id,schedule)=>setResult({id,schedule})} revision={scheduleRevision}>
@@ -81,7 +96,7 @@ export function CalmFollowups({requestedGoal,onGoalOpened,request,onMenu,onAsk,o
 
  </>}
  </div></div></>;
- return <section className={settingsOnly?'calm-settings-overlay calm-section':'calm-section'}>{body}
+ return <section className={settingsOnly?'calm-settings-overlay calm-section':'calm-section follow-page'}>{body}
  {result&&<DelegatedResult {...result} close={()=>setResult(null)}/>}
  {sentence&&preview&&<ScheduleSentence initial={{text:line,intent:preview}} request={request} close={()=>setSentence(false)} saved={()=>{added?.();setLine("");setPreview(null);void load();setScheduleRevision(value=>value+1);}}/>}
  {(selected||form)&&!settingsOnly&&<div className="calm-overlay" onClick={()=>{setSelected(null);setForm(false)}}><section className="calm-sheet" role="dialog" aria-modal="true" aria-label={form?'交代一件事':selected.title} onClick={e=>e.stopPropagation()}><h2>{form?'交代一件事':selected.title}</h2>{form?<form onSubmit={e=>{e.preventDefault();void save()}}><label>要做什么<input autoFocus required value={title} maxLength={160} onChange={e=>setTitle(e.target.value)}/></label><label>什么时候提醒<input type="datetime-local" required value={at} onChange={e=>setAt(e.target.value)}/></label>{error&&<p role="alert">{error}</p>}<button className="calm-primary" disabled={busy||!title.trim()||!at}>保存提醒</button></form>:<><p className="follow-receipt" aria-live="polite">{receipt(selected)}</p>{selected.recommendation_id && !selected.completed && <button type="button" disabled={busy} onClick={openScheduledPractice}>打开练习</button>}{error && <p role="alert">{error}</p>}<button disabled={busy} onClick={()=>action('advice/goals/'+selected.id,{paused:!selected.paused})}>{selected.paused?'继续提醒':'暂停提醒'}</button><button onClick={()=>{setTitle(selected.title);setAt(selected.remind_at?new Date(selected.remind_at*1000-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16):'');setForm(true)}}>修改事项</button><button disabled={busy} onClick={()=>action('advice/goals/'+selected.id,{completed:!selected.completed})}>{selected.completed?'撤销完成':'完成事项'}</button><button disabled={busy} onClick={()=>setConfirmDelete(true)}>结束跟进</button>

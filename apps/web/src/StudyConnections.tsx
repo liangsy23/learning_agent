@@ -1,3 +1,4 @@
+import {useState} from 'react';
 import {type Activity,type Course,type Recording,type Lesson,when} from './desktopData';
 import type {StudySource} from './StudyWorkspace';
 
@@ -33,22 +34,35 @@ export function Connections({current,activities,courses,open}:{
 export function CourseGuide({records,lessons,open}:{
   records:Recording[];lessons:Lesson[];open:(s:StudySource)=>void
 }){
+  const [query,setQuery]=useState(''),[date,setDate]=useState(''),[limit,setLimit]=useState(12);
   const rows=records.flatMap(record=>{
     const lesson=lessons.find(l=>l.id===record.lesson_id);
     if(!lesson)return [];
     return (record.evidence||[]).map(item=>({record,lesson,item}));
-  }).sort((a,b)=>a.lesson.starts-b.lesson.starts||a.item.segment-b.item.segment);
+  }).sort((a,b)=>b.lesson.starts-a.lesson.starts||a.item.segment-b.item.segment);
   if(!rows.length)return null;
   const topics=new Map<string,typeof rows>();
   for(const row of rows){
     const title=row.item.topic.trim()||'未命名片段';
     topics.set(title,[...(topics.get(title)||[]),row]);
   }
-  return <details className="study-links">
+  const filtered=[...topics].flatMap(([title,all])=>{
+    const items=all.filter(({lesson,record,item})=>(!date||lesson.id===date)&&
+      [title,item.chapter,record.segments?.[item.segment]?.text].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+    return items.length?[{title,items}]:[]
+  });
+  return <details className="study-links course-topic-guide">
     <summary>本学期学习指南 · {topics.size} 个课堂主题</summary>
-    <p>按本课的课堂整理汇总。展开主题对照原话和课件，重复出现次数仅供回顾。</p>
-    {[...topics].map(([title,items])=><details key={title}>
-      <summary>{title} · {items.length} 个片段{items.some(({record,item})=>record.question_segments?.includes(item.segment))?' · 有疑问':''}</summary>
+    <div className="sub-toolbar">
+      <input type="search" aria-label="搜索课堂主题" placeholder="搜索主题、章节或原话" value={query} onChange={e=>{setQuery(e.target.value);setLimit(12)}}/>
+      <select aria-label="按课次筛选" value={date} onChange={e=>{setDate(e.target.value);setLimit(12)}}>
+        <option value="">所有课次</option>
+        {[...new Map(rows.map(({lesson})=>[lesson.id,lesson])).values()].map(l=><option key={l.id} value={l.id}>{when(l.starts)} {new Date(l.starts*1000).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})}</option>)}
+      </select>
+    </div>
+    {!filtered.length&&<p>没有匹配的课堂主题。</p>}
+    <div className="course-topics">{filtered.slice(0,limit).map(({title,items})=><details key={title}>
+      <summary><small>{when(items[0].lesson.starts)}{items.length>1?' · '+items.length+' 个片段':''}{items.some(({record,item})=>record.question_segments?.includes(item.segment))?' · 有疑问':''}</small>{title}</summary>
       {items.map(({record,item,lesson},i)=>{
         const part=record.segments?.[item.segment];
         const source={recording_id:record.id,course_id:lesson.course_id,segment:item.segment,start_ms:part?.start_ms};
@@ -59,7 +73,8 @@ export function CourseGuide({records,lessons,open}:{
           {item.material_id&&item.page?<button className="desktop-link" onClick={()=>open({...source,asset_id:item.material_id,page:item.page})}>对照第 {item.page} 页</button>:<small>课件页码待核对</small>}
         </section>
       })}
-    </details>)}
+    </details>)}</div>
+    {filtered.length>limit&&<button className="desktop-outline" onClick={()=>setLimit(n=>n+12)}>更多主题 · 还有 {filtered.length-limit} 条</button>}
   </details>
 }
 

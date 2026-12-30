@@ -35,7 +35,7 @@ private val claimStates = mapOf("active" to "本次", "confirmed" to "你已确�
     "unconfirmed" to "发言人待核对", "historic" to "往年", "superseded" to "已修订",
     "conditional" to "附有条件", "application" to "后续应用")
 
-private fun stamp(ms: Long) = String.format(Locale.ROOT, "%d:%02d", ms / 60000, ms / 1000 % 60)
+private fun stamp(ms: Long) = recordingClock(ms)
 
 private fun JSONObject.pageTitle(): String {
     val page = getInt("page")

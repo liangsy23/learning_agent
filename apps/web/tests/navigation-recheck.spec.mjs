@@ -113,8 +113,8 @@ test('N05 最近打开保留笔记滚动和录音位置，不重复当前稿',as
   const recent=page.getByRole('navigation',{name:'最近打开'});
   await expect(recent.getByRole('button',{name:/课后笔记/})).toHaveCount(0);
   await button(page,'账号设置').click();
-  await button(page,'本机录音').click();
-  await button(dialog(page,'课堂录音'),'转写与回听').click();
+  await button(dialog(page,'同学'),'课堂录音').click();
+  await button(dialog(page,'课堂录音'),'录音与转写').click();
   const player=page.locator('.workspace-audio audio');
   await expect.poll(()=>player.evaluate(el=>el.readyState)).toBeGreaterThan(0);
   await player.evaluate(el=>{el.currentTime=4.25});
@@ -143,13 +143,13 @@ test('N18 N21 从长对话经账号进入录音和笔记，逐层返回列表、
   const message=log.getByText(messages[22].text,{exact:true});
   const pos=await middle(log,message);
   const menu=dialog(page,'同学'),list=dialog(page,'课堂录音');
-  for(const name of ['本机录音','我的笔记']){
+  for(const name of ['课堂录音','我的笔记']){
     await button(page,'账号设置').click();
     await button(menu,name).click();
-    if(name==='本机录音'){
+    if(name==='课堂录音'){
       await rightEdge(page,list);
       await list.getByPlaceholder('按课程或日期筛选录音').fill('微波');
-      const recordingButton=button(list,'转写与回听').nth(7);
+      const recordingButton=button(list,'录音与转写').nth(7);
       const offset=await middle(list,recordingButton);
       await recordingButton.click();
       await expect(page.getByText('原声中的驻波实验第 8 次')).toBeVisible();
@@ -173,7 +173,7 @@ test('N18 N21 从长对话经账号进入录音和笔记，逐层返回列表、
 test('N19 N21 跟进提醒与学期编辑贴边，课表点入后原路返回',async({page})=>{
   const {errors,writes}=await prepare(page);
   await page.goto('/advice');
-  await button(page,'更多').click();
+  await button(page,'提醒设置').click();
   const settings=page.locator('.calm-settings-overlay');
   await rightEdge(page,settings);
   await settings.getByLabel('每日建议上限').fill('5');
@@ -322,7 +322,7 @@ test('N31 实际画线并关联原声及课件，两次浏览器后退恢复暂�
   const lastStroke=()=>canvas.evaluate(()=>book.pages[book.at].strokes.at(-1));
   await expect.poll(lastStroke).toBeTruthy();
   const stroke=await lastStroke();
-  await button(page,'作业依据').click();
+  await button(page.frameLocator('iframe.workspace-workbook'),'作业依据').click();
   await page.getByLabel('关联原件').selectOption(recording);
   await button(page,'关联到本作业').click();
   await page.getByLabel('关联原件').selectOption(asset);

@@ -196,7 +196,7 @@ test('当前课、下一节、排列和周次返回，课程封面与成果入�
  await page.locator('.lh-state').click();await button(page,'下一周').click();
  const week=page.getByRole('dialog',{name:'周课表'});
  await week.getByText('艺术史',{exact:true}).first().click();
- await expect(page.locator('.course-hero-title')).toHaveText('艺术史');
+ await expect(page.locator('.desktop-breadcrumb strong')).toHaveText('艺术史');
  await page.locator('.workspace-back').click();
  await expect(week).toContainText('丙303');
  await button(week,'收起').click();
@@ -435,7 +435,8 @@ test('AI 建议预览与撤销，费曼讲述和笔记草稿都保留自己的�
  await expect(body).toHaveValue('这是我的原话');
  await button(page,'应用到选区').click();await expect(body).toHaveValue('替换后的建议');
  await button(page,'撤销 AI 编辑').click();await expect(body).toHaveValue('这是我的原话');
- await button(page,'让阿蓝听我讲').click();
+ await page.getByLabel('更多笔记操作',{exact:true}).click();
+  await button(page,'让阿蓝听我讲').click();
  await expect(page.getByLabel('向阿蓝提问')).toHaveValue('这是我的原话');
  await expect(page.getByLabel('学习方法',{exact:true})).toHaveValue('feynman');
  await expect(body).toHaveValue('这是我的原话');expect(state.lastWrite).toBeUndefined();
@@ -668,10 +669,12 @@ test('S39 S42 录音时在第 18 和 19 页标记，上传保留毫秒和原页�
  await button(dialog,'开始').click();await expect(button(dialog,'暂停')).toBeVisible();
  await button(dialog,'收起').click();await button(page,'打开课件').click();
  const jump=pdf(page).getByLabel('跳到页码');
+ await expect(jump).toHaveAttribute('max','19');
  for(const number of [18,19]){
   await jump.fill(String(number));await jump.press('Enter');
   await expect(pdf(page).locator('.page[data-page-number="'+number+'"] .textLayer')).toContainText('LOAD_'+number);
   await expect.poll(()=>state.current?.source?.page,{timeout:14000}).toBe(number);
+  await page.getByLabel('更多阅读操作',{exact:true}).click();
   await button(page,'这步没跟上').click();
   await expect(page.locator('.desktop-notice').filter({hasText:'疑点已保存在本机'})).toBeVisible();
  }
@@ -887,7 +890,7 @@ test('S18 S20 第18页框选，转到19页放大，发送后回看并恢复当�
  await button(page,'收起对话').click();await button(frame,'收起').click();
  await frame.getByLabel('跳到页码').fill('19');await frame.getByLabel('跳到页码').press('Enter');
  await expect(page).toHaveURL(/page=19/);
- await button(page,'问这一页 ↗').click();
+ await button(page,'问这一页').click();
  await page.getByLabel('向阿蓝提问').fill('刚才的框选内容是什么？');await button(page,'发送').click();
  await expect.poll(()=>turns.length).toBe(1);
  expect(snapshots[0].target).toMatchObject({page:18,id:asset,revision});
@@ -968,7 +971,7 @@ test('S12 从课程按题号重开作业，恢复指定作业末笔',async({page
  await page.mouse.move(box.x+130,box.y+180);await page.mouse.down();
  await page.mouse.move(box.x+200,box.y+250,{steps:15});await page.mouse.up();
  await expect(f.locator('#save span')).toHaveText(/已保存|待同步/);
- const read=()=>canvas.evaluate(()=>({id:book.id,course:book.courseId,stroke:book.pages[book.at].strokes.at(-1)?.id}));
+ const read=()=>canvas.evaluate(()=>typeof book!=='undefined'&&book&&({id:book.id,course:book.courseId,stroke:book.pages[book.at].strokes.at(-1)?.id}));
  const original=await read();expect(original.stroke).toBeTruthy();expect(original.course).toBe(id);
  await page.route('**/api/classroom/courses/'+id+'/products',r=>r.fulfill({json:[
    {kind:'book',id:randomUUID(),title:'第 7 题 传输线'},
@@ -1001,9 +1004,12 @@ for(const kind of ['text','region'])test('M05 · 课件第 18 页带入选文或
    await frame.locator('#ink-ask').click();
    await expect(button(page,'引用原页区域到对话（不含手写）')).toBeVisible();
  }
+ await page.getByLabel('更多阅读操作',{exact:true}).click();
  await button(page,'放进作业').click();
  const b=page.frameLocator('iframe[title="阿蓝作业本"]').locator('#right');
  await expect(b).toBeVisible();
+ // The workbook canvas is mounted before it has consumed the selected page.
+ await expect.poll(()=>b.evaluate(()=>typeof book!=='undefined'&&book?.sources?.[0]?.asset_id)).toBe(state.asset);
  const data=await b.evaluate(()=>({sources:book.sources,question:book.assignment.question,
    image:!!book.assignment.image,course:book.courseId}));
  expect(data.course).toBe(state.course);
@@ -1012,9 +1018,48 @@ for(const kind of ['text','region'])test('M05 · 课件第 18 页带入选文或
  expect(data.sources[0].selection.rects[0]).toHaveLength(4);
  if(kind==='text')expect(data.question).toBe('LOAD_18');
  else expect(data.image).toBe(true);
- await button(page,'作业依据').click();
+ await button(page.frameLocator('iframe.workspace-workbook'),'作业依据').click();
  await page.locator('.book-source button').first().click();
  await expect(label).toBeVisible();
  await expect(frame.locator('.page[data-page-number="18"] .reference-focus span').first()).toBeVisible();
  expect(state.turns).toHaveLength(0);expect(state.errors).toEqual([]);
+});
+
+test('资料库窄屏切换分类时清空批量选择，成果不提供批量操作',async({page})=>{
+ const state=await prepare(page);
+ state.notes.push({id:randomUUID(),title:'期中总结',revision:1,excerpt:'主要结论',content:'主要结论',source:{course_id:state.course}});
+ await page.setViewportSize({width:390,height:844});
+ await page.goto('/library');
+ await button(page,'批量整理').click();
+ await page.getByRole('checkbox',{name:'选择 期中总结'}).check();
+ await expect(button(page,'批量删除')).toBeEnabled();
+ await page.getByRole('tab',{name:/^学习成果/}).click();
+ await expect(page.locator('.batch-bar')).toHaveCount(0);
+ await expect(button(page,'批量整理')).toHaveCount(0);
+ await page.getByRole('tab',{name:/^笔记/}).click();
+ await button(page,'批量整理').click();
+ await expect(button(page,'批量删除')).toBeDisabled();
+ await expect(page.getByRole('checkbox',{name:'选择 期中总结'})).not.toBeChecked();
+ expect(state.errors).toEqual([]);
+});
+
+test('长转写直接定位到指定句，切换窄屏仍可见原句和追问按钮',async({page})=>{
+ const state=await prepare(page);
+ Object.assign(state.recordings[0],{status:'ready',error:null,marks_ms:[],segments:
+   Array.from({length:90},(_,i)=>({start_ms:i*10,end_ms:i*10+10,text:'段落'+i+' 观察实验条件改变后电场的分布与边界条件'}))});
+ await page.goto('/workspace?recording='+state.rec+'&start=815');
+ const row=page.locator('.desktop-transcript-row[aria-current="true"]');
+ await expect(row).toContainText('段落81');
+ await expect(row).toBeInViewport();
+ await page.setViewportSize({width:390,height:844});
+ await expect(row).toBeInViewport();
+ await expect(button(row,'问这一段')).toBeInViewport();
+ await row.locator('.segment-actions').click();
+ await page.setViewportSize({width:1366,height:880});
+ await expect(button(row,'标为疑问')).toBeInViewport();
+ await page.locator('.workspace-audio audio').evaluate(a=>{a.currentTime=.055});
+ await expect(row).toContainText('段落5 ');
+ await expect(row).toBeInViewport();
+ await expect(button(page,'标为疑问')).toHaveCount(0);
+ expect(state.errors).toEqual([]);
 });

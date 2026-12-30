@@ -165,10 +165,12 @@ test('N33 N34 N39–43 N45 N48–50 · 隔离服务器复练与重开',async({pa
     await button(check,'撤销').click()
  }
  for(const action of ['明天再看','完成','忽略']){
+   if(action!=='完成')await button(check,'更多操作').click()
    await button(check,action).click()
    await expect(button(check,'忽略')).not.toBeVisible()
    await page.locator('.follow-queue [role=status] button').click()
-   await expect(button(check,action)).toBeVisible()
+   await expect(button(check,'完成')).toBeVisible()
+   await expect(button(check,'更多操作')).toBeVisible()
  }
  const review=page.locator('.fq-item').filter({hasText:'微波实验 · 试两道变式'})
  await expect(review).toHaveCount(1)

@@ -17,6 +17,8 @@ type Result={activity?:Activity;source?:StudySource;prompt?:string;restored?:Ste
 type Props=StudyActions&{
   placement:'welcome'|'strip'|'follow'|'manual'|'link'|'settings';
   active?:boolean;
+  matchCourse?:string;
+  questionRecordings?:string[];
   link?:{id:string;action:string;anchor?:string};
   compose:(text:string)=>void;
   close?:()=>void;
@@ -73,7 +75,7 @@ function ReadAhead({pack}:{pack:Pack}){
   </div>;
 }
 
-export function StudyNow({placement,active=true,link,compose,close,open,ask,save,disabled,changed}:Props) {
+export function StudyNow({placement,active=true,link,compose,close,open,ask,save,disabled,changed,matchCourse,questionRecordings}:Props) {
   const manual=placement==='manual'||placement==='settings';
   const [plan,setPlan]=useState<Plan|null>(null), [card,setCard]=useState<Activity|null>(null);
   const [loading,setLoading]=useState(false),[busy,setBusy]=useState(false);
@@ -86,7 +88,9 @@ export function StudyNow({placement,active=true,link,compose,close,open,ask,save
   const [requested,setRequested]=useState(false);
   const epoch=useRef(0), alive=useRef(true);
   const strip=placement==='strip';
-  const item=plan?.item;
+  const suggestion=plan?.item;
+  const item=suggestion?.kind==='doubt'&&suggestion.source?.recording_id&&
+    questionRecordings?.includes(suggestion.source.recording_id)?null:suggestion;
   const reload=useCallback(async()=>{
     const token=++epoch.current;
     setLoading(true);setError('');
@@ -191,22 +195,22 @@ export function StudyNow({placement,active=true,link,compose,close,open,ask,save
       <div className="next-question"><p>{question.replace(/^我想复习这个问题，请先给我一个思路。/,'')}</p>
         <button type="button" onClick={()=>{exit();compose(question);}}>放进输入框</button></div>}
   </DesktopDialog></div>;
-  if(!active)return null;
+  if(!active||(strip&&matchCourse&&item&&item.course_id!==matchCourse))return null;
   if(link)return <div className="next-link">
     <button type="button" disabled={busy||disabled} onClick={()=>void act('open')}>{busy?'正在核对…':link.action} →</button>
     {status}</div>;
   if(placement==='settings')return <>{muted}{status}</>;
   const body=item&&!hidden?<section className="next-step" ref={ref} aria-label="接着学">
     <div className="next-kicker">{icon}
-      <span>{item.course||'接着学'}</span><small>约 {item.minutes} 分钟</small>
+      <span>{item.course||'接着学'}</span><small>预计用时 {item.minutes} 分钟</small>
     </div>
     <h3>{item.title}</h3>
     {item.location&&<div className="next-origin">{item.location}</div>}
-    <p>{item.reason}</p>
+    <p>{item.reason.replace(/(?<![\d:])(\d{2,}):(\d{2})(?!:)/g,(t,m,s)=>Number(m)>=60?Math.floor(Number(m)/60)+':'+String(Number(m)%60).padStart(2,'0')+':'+s:t)}</p>
     {item.pack&&<ReadAhead key={item.id} pack={item.pack}/>}
     <div className="next-actions">
       <button type="button" className="next-start" disabled={busy||disabled} onClick={()=>void act('open')}>
-        {busy?'正在核对…':item.action}<span aria-hidden="true">→</span>
+        {busy?'正在核对…':placement==='follow'&&item.action==='回到录音'?'回听原声':item.action}<span aria-hidden="true">→</span>
       </button>
       <button type="button" disabled={busy} onClick={()=>void act('later')}>晚点再说</button>
       <details className="next-options" key={item.id}><summary aria-label="管理这条建议">•••</summary>

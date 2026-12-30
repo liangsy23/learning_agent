@@ -1,3 +1,4 @@
+import {StudyMenu} from './StudyReading';
 import {CompanionNote} from './CompanionNote';
 import {freezeReader,readRevision} from './workspaceReferences';
 import {SelectionEdit} from './SelectionEdit';
@@ -88,7 +89,16 @@ export function DesktopReader({
   const [title,setTitle]=useState(draft?.title||''),[content,setContent]=useState(draft?.content||'');
   const [editing,setEditing]=useState(!!draft||source.note_id==='new');
   const [comparison,setComparison]=useState<Note>();
-  const [editView,setEditView]=useState<'write'|'split'|'preview'>('split');
+  const [wide,setWide]=useState(()=>window.innerWidth>=900)
+  const panel=useRef<HTMLElement>(null)
+  useEffect(()=>{
+    if(!panel.current)return
+    const observer=new ResizeObserver(([entry])=>setWide(entry.contentRect.width>=760))
+    observer.observe(panel.current)
+    return()=>observer.disconnect()
+  },[])
+  const [preferredView,setEditView]=useState<'write'|'split'|'preview'>('split');
+  const editView=preferredView==='split'&&!wide?'write':preferredView;
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[remoteChanged,setRemoteChanged]=useState(false);
   const [history,setHistory]=useState<any[]|null>(null),[old,setOld]=useState<any>(null);
   const [drawerOpen,setDrawerOpen]=useState(false);
@@ -238,59 +248,67 @@ export function DesktopReader({
   function scrollToHeading(idx:number){
     const nodes=scroll.current?.querySelectorAll<HTMLElement>('.desktop-paper .chat-markdown h1,.desktop-paper .chat-markdown h2,.desktop-paper .chat-markdown h3,.desktop-paper .chat-markdown h4');
     nodes?.[idx]?.scrollIntoView({behavior:'smooth',block:'start'});
+    if(!wide)setDrawerOpen(false)
   }
 
   const docTitle=source.note_id?(title||note?.title||'笔记'):(material?.name||source.name||'学习资料');
 
-  return <section className="desktop-reader">
-    {/* Unified Clean Single-Row 48px Reader Bar (Eliminates 79-option <select>!) */}
+  const noteOptions=<>
+          {!editing&&note&&<button disabled={busy} onClick={()=>onManage(note.id)}>管理笔记</button>}
+          {!editing&&<button onClick={()=>void run(async()=>setHistory(await request('workspace/notes/'+source.note_id+'/history')))} disabled={busy||source.note_id==='new'}>历史版本</button>}
+  </>
+
+  return <section ref={panel} className={'desktop-reader study-reader'+(editing?' is-editing':'')}>
     <div className="desktop-reader-toolbar">
       <div className="desktop-reader-title">
-        <button className="workspace-back" onClick={onLibrary}><CalmIcon name="back"/>{returnLabel}</button>
-        <button
-          type="button"
-          className={'reader-drawer-toggle'+(drawerOpen?' is-active':'')}
-          onClick={()=>setDrawerOpen(v=>!v)}
-          aria-pressed={drawerOpen}
-        >
-          {source.note_id?'目录与同课':'同课切换'}
+        <button className="workspace-back" title={returnLabel} aria-label={returnLabel} onClick={onLibrary}>
+          <CalmIcon name="back"/><span>{returnLabel}</span>
         </button>
-        {courseName&&<span className="reader-course-crumb">{courseName}</span>}
-        <span className="reader-doc-name" title={docTitle}>{docTitle}</span>
+        {!editing&&<button type="button" className={'reader-drawer-toggle'+(drawerOpen?' is-active':'')}
+          onClick={()=>setDrawerOpen(v=>!v)} aria-pressed={drawerOpen} aria-label={source.note_id?'目录与同课':'同课切换'}>
+          <CalmIcon name="list"/><span>{source.note_id?'目录与同课':'同课切换'}</span>
+        </button>}
+        {(!editing||editView==='preview')&&<span className="reader-doc-name" title={docTitle}>{docTitle}</span>}
+        {editing&&<div className="reader-seg" role="group" aria-label="编辑视图">
+          <button type="button" aria-pressed={editView==='write'} onClick={()=>setEditView('write')}>写作</button>
+          {wide&&<button type="button" aria-pressed={editView==='split'} onClick={()=>setEditView('split')}>分栏预览</button>}
+          <button type="button" aria-pressed={editView==='preview'} onClick={()=>setEditView('preview')}>预览</button>
+        </div>}
       </div>
       <div className="desktop-actions">
-        {source.note_id?<>
+        {source.note_id?<>{wide&&noteOptions}
+          {editing&&<button disabled={busy} onClick={()=>{if(dirty&&!confirm('放弃当前草稿？'))return;removeDraft();setRemoteChanged(false);setTitle(note?.title||'');setContent(note?.content||'');setEditing(false);if(source.note_id==='new')onLibrary()}}>取消</button>}
+          <button className={editing?'desktop-primary':'desktop-outline'} disabled={busy||remoteChanged||(!note&&source.note_id!=='new')||(editing&&!title.trim())} onClick={()=>editing?void save():(setDrawerOpen(false),setEditing(true))}>{busy?'处理中…':editing?'保存':'编辑'}</button>
+
+        </>:<>
+          {!pdf&&!image&&<><button disabled={page<=1} onClick={()=>onChange({...source,page:page-1})}>上一页</button><span className="desktop-muted">{page}{material?.pages?' / '+material.pages:''}</span><button disabled={!material||page>=material.pages} onClick={()=>onChange({...source,page:page+1})}>下一页</button></>}
+
+          {onReturnCrop&&<button className="desktop-outline" type="button" onClick={()=>{setCompanionOpen(false);onReturnCrop()}}>回到圈选</button>}
+          {!image&&<button className="reader-learn" disabled={!ready} onClick={()=>{remember();onLearn({...source,page})}}><CalmIcon name="book"/>学这一页</button>}
+          {wide&&mark.button}
+          {(pdf||textMode)&&<button type="button" className="reader-companion" aria-pressed={companionOpen} onClick={()=>{const next=!companionOpen;setCompanionOpen(next);if(next){setDrawerOpen(false);if(assistant)onCloseAssistant()}}}><CalmIcon name="edit"/>对照笔记</button>}
+        </>}
+        {!editing&&<button className="reader-ask" onMouseDown={e=>e.preventDefault()} onClick={()=>{assistant?onCloseAssistant():ask()}}><CalmIcon name="chat"/>{assistant?'收起助手':source.note_id?'问这篇笔记':'问这一页'}</button>}
+        {(!source.note_id||editing&&explain||!wide&&!editing)&&<StudyMenu label={source.note_id?'更多笔记操作':'更多阅读操作'}>
+          {source.note_id?<>{!wide&&noteOptions}
           {editing&&explain&&<button disabled={!content.trim()||storageFailed} onClick={()=>{
             const el=editor.current;
             const body=el&&el.selectionEnd>el.selectionStart?content.slice(el.selectionStart,el.selectionEnd):content;
             if(body.length>16000){setError('请选中不超过 16000 字的一段再讲述。');return}
             explain(body)
           }}>让阿蓝听我讲</button>}
-          {editing&&<div className="reader-seg" role="group" aria-label="编辑视图">
-            <button type="button" aria-pressed={editView==='write'} onClick={()=>setEditView('write')}>写作</button>
-            <button type="button" aria-pressed={editView==='split'} onClick={()=>setEditView('split')}>分栏预览</button>
-            <button type="button" aria-pressed={editView==='preview'} onClick={()=>setEditView('preview')}>预览</button>
-          </div>}
-          {!editing&&note&&<button disabled={busy} onClick={()=>onManage(note.id)}>管理笔记</button>}
-          {!editing&&<button onClick={()=>void run(async()=>setHistory(await request('workspace/notes/'+source.note_id+'/history')))} disabled={busy||source.note_id==='new'}>历史版本</button>}
-          {editing&&<button disabled={busy} onClick={()=>{if(dirty&&!confirm('放弃当前草稿？'))return;removeDraft();setRemoteChanged(false);setTitle(note?.title||'');setContent(note?.content||'');setEditing(false);if(source.note_id==='new')onLibrary()}}>取消</button>}
-          <button className={editing?'desktop-primary':'desktop-outline'} disabled={busy||remoteChanged||(!note&&source.note_id!=='new')||(editing&&!title.trim())} onClick={()=>editing?void save():setEditing(true)}>{busy?'处理中…':editing?'保存':'编辑'}</button>
-        </>:<>
-          {!pdf&&!image&&<><button disabled={page<=1} onClick={()=>onChange({...source,page:page-1})}>上一页</button><span className="desktop-muted">{page}{material?.pages?' / '+material.pages:''}</span><button disabled={!material||page>=material.pages} onClick={()=>onChange({...source,page:page+1})}>下一页</button></>}
+
+          </>:<>
           {onResume && <button className="lesson-resume" onClick={onResume}>回到补读</button>}
-          {onRecord && source.asset_id && !image && <button type="button" className="alan-icon"
-            title="课堂录音" aria-label="课堂录音" onClick={onRecord}><CalmIcon name="mic"/></button>}
+          {onRecord && source.asset_id && !image && <button type="button" className="reader-record"
+            title="课堂录音" aria-label="课堂录音" onClick={onRecord}><CalmIcon name="mic"/>课堂录音</button>}
           {onDoubt && source.asset_id && !image && <button className="lesson-tap" disabled={!ready}
             onClick={()=>onDoubt(source.asset_id!,page)}>这步没跟上</button>}
           {source.recording_id&&<button onClick={()=>onReplay(source)}>回听讲解</button>}
-          {onReturnCrop&&<button className="desktop-outline" type="button" onClick={()=>{
-            setCompanionOpen(false);onReturnCrop();
-          }}>回到圈选</button>}
+
           {!pdf&&!image&&<button onMouseDown={e=>e.preventDefault()} onClick={savePassage}>摘录到笔记</button>}
-          {mark.button}
-          {!image&&<button className="desktop-primary" disabled={!ready} onClick={()=>{remember();onLearn({...source,page})}}>学这一页</button>}
-          {(pdf||textMode)&&<button type="button" className={companionOpen?'desktop-primary':'desktop-outline'} onClick={()=>{const next=!companionOpen;setCompanionOpen(next);if(next&&assistant)onCloseAssistant();}}>对照笔记</button>}
-        </>}
+          {!wide&&mark.button}
+
         {!editing&&book&&source.asset_id&&!source.note_id&&<button className="desktop-link" onMouseDown={e=>e.preventDefault()} onClick={()=>{
           const selected=selectedPassage(scroll.current);
           if(selected.error){setError(selected.error);return}
@@ -298,7 +316,9 @@ export function DesktopReader({
           book({asset_id:source.asset_id,course_id:source.course_id,page:selected.page||page,name:material?.name||source.name,
             selection:selected.text?{kind:'text',text:selected.text,rects:selected.rects}:undefined});
         }}>放进作业</button>}
-        {!editing&&<button className="desktop-link" onMouseDown={e=>e.preventDefault()} onClick={()=>{assistant?onCloseAssistant():ask();}}>{assistant?'收起助手':source.note_id?'问这篇笔记':'问这一页'}{!assistant&&' ↗'}</button>}
+
+          </>}
+        </StudyMenu>}
       </div>
     </div>
 
@@ -323,6 +343,7 @@ export function DesktopReader({
     <div className="reader-stage">
       {/* Collapsible Left Drawer: TOC + Grouped Same-Course Switcher */}
       {drawerOpen&&<aside className="reader-drawer" aria-label="目录与同课资料">
+        <button className="close-drawer" onClick={()=>setDrawerOpen(false)}><CalmIcon name="back"/>收起目录</button>
         {source.note_id&&headings.length>0&&<div className="reader-drawer-section">
           <div className="reader-drawer-label">本文目录 ({headings.length})</div>
           <div className="reader-toc-list">
@@ -366,14 +387,14 @@ export function DesktopReader({
                   <button type="button" onClick={()=>insertSnippet('\n$$\n','\n$$\n')}>公式块</button>
                   <button type="button" onClick={()=>insertSnippet('\n---\n')}>分隔线</button>
                   <SelectionEdit editor={editor} request={request} text={content} disabled={busy||remoteChanged} change={setContent}/>
-                  <small className="desktop-muted">支持粘贴图片</small>
+
                 </div>
                 <input id="desktop-note-title" className="note-title-input" disabled={busy} aria-label="笔记标题" maxLength={200} placeholder="输入笔记标题…" value={title} onChange={e=>setTitle(e.target.value)}/>
                 <textarea ref={editor} id="desktop-note-content" className="note-body-textarea" aria-label="笔记正文" value={content} onChange={e=>setContent(e.target.value)} onPaste={pasteImage} placeholder="开始记录，支持 Markdown 与 LaTeX 公式，也可直接粘贴图片…" disabled={busy} maxLength={64000}/>
               </div>}
               {editView!=='write'&&<div className="note-preview-pane">
                 <article className="desktop-paper">
-                  <h1>{title||'未命名笔记'}</h1>
+
                   <ChatMarkdown text={stripDuplicateH1(content||'还没有正文',title)} note/>
                 </article>
               </div>}
@@ -384,7 +405,7 @@ export function DesktopReader({
                 {courseName&&<span>{courseName}</span>}
                 {note.updated_at&&<span>更新于 {relativeTime(note.updated_at)}</span>}
               </div>
-              <h1>{note.title}</h1>
+
               {noteLabels(note)&&<p className="note-labels">{noteLabels(note)}</p>}
               {linkedNotes.length>0&&<nav aria-label="关联笔记" className="note-links">关联笔记
                 {linkedNotes.map(n=><button key={n.id} onClick={()=>onOpenNote(n)}>{n.title}</button>)}
@@ -409,7 +430,7 @@ export function DesktopReader({
         request={request} onSaved={onSaved} close={()=>setCompanionOpen(false)}/>}
     </div>
 
-    {history&&<DesktopDialog title="笔记历史版本" close={()=>{setHistory(null);setOld(null)}}>{!history.length?<p className="desktop-muted">本次升级后的修改会在这里留下可恢复版本。</p>:history.map(h=><div className="desktop-row" key={h.revision}><div className="desktop-row-main"><strong>{h.title}</strong><small>{new Date(h.created).toLocaleString('zh-CN')}</small></div><button onClick={()=>void run(async()=>setOld(await request(`workspace/notes/${source.note_id}/history/${h.revision}`)))}>预览</button></div>)}{old&&<><div className="desktop-history-preview"><ChatMarkdown text={old.content}/></div><button className="desktop-primary" disabled={busy} onClick={()=>void run(async()=>{const n=await request('workspace/notes/'+source.note_id+'/restore',jsonBody({revision:old.revision,expected_revision:note?.revision}));setNote(n);setTitle(n.title);setContent(n.content);setEditing(false);removeDraft();setHistory(null);setOld(null);onSaved()})}>恢复此版本</button></>}</DesktopDialog>}
+    {history&&<DesktopDialog title="笔记历史版本" close={()=>{setHistory(null);setOld(null)}}>{!history.length?<p className="desktop-muted">暂无历史版本。下次保存修改后，可以在这里预览并恢复上一版。</p>:history.map(h=><div className="desktop-row" key={h.revision}><div className="desktop-row-main"><strong>{h.title}</strong><small>{new Date(h.created).toLocaleString('zh-CN')}</small></div><button onClick={()=>void run(async()=>setOld(await request(`workspace/notes/${source.note_id}/history/${h.revision}`)))}>预览</button></div>)}{old&&<><div className="desktop-history-preview"><ChatMarkdown text={old.content}/></div><button className="desktop-primary" disabled={busy} onClick={()=>void run(async()=>{const n=await request('workspace/notes/'+source.note_id+'/restore',jsonBody({revision:old.revision,expected_revision:note?.revision}));setNote(n);setTitle(n.title);setContent(n.content);setEditing(false);removeDraft();setHistory(null);setOld(null);onSaved()})}>恢复此版本</button></>}</DesktopDialog>}
     {mark.editor}
   </section>;
 }

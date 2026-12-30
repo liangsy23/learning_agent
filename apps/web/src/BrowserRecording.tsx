@@ -1,7 +1,13 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,type RefObject} from 'react';
+import {createPortal} from 'react-dom';
 import {type Api,type CalmLesson,jsonBody} from './CalmApp';
 import {CalmIcon} from './CalmIcon';
 import {captureTap,withCapture,type Tap,type Capture} from './lessonPath';
+function CloudAudio({path}:{path:string}){
+ const [loaded,setLoaded]=useState(false)
+ return loaded?<audio controls autoPlay preload="metadata" aria-label="回听云端原声" src={'/api/'+path+'/audio'}/>:
+   <button className="cloud-audio-play" aria-label="回听云端原声" onClick={()=>setLoaded(true)}>▶ 回听云端原声</button>
+}
 type Cloud={id:string;lesson_id:string|null;size:number;received:number;sha256:string;marks_ms?:number[];
  status:string;error?:string;segments?:unknown[];archived?:boolean;archived_course?:string;archived_starts?:number;audio_available?:boolean};
 type Saved={times?:number[];synced?:number;frames?:number;failure?:string;id:string;owner:string;lesson:string;created:number;state:string;blob?:Blob;marks?:Tap[];pagesPending?:boolean};
@@ -161,7 +167,7 @@ function RecordingDownload({row,remote,mark}:{row:Saved;remote?:Cloud;mark:(ms:n
  {notice&&<small>{notice}</small>}
  <a href={url} download={'课堂录音-'+row.id+'.wav'}>导出原声</a></>
 }
-export function BrowserRecording({request,lessons,visible=true,owner='',close,marker,openCloud}:{openCloud?:(id:string)=>void;marker?:{current:Capture|null};request:Api;lessons:CalmLesson[];visible?:boolean;owner?:string;close:()=>void}){
+export function BrowserRecording({request,lessons,visible=true,owner='',close,marker,openCloud,liveHost}:{liveHost?:RefObject<HTMLElement|null>;openCloud?:(id:string)=>void;marker?:{current:Capture|null};request:Api;lessons:CalmLesson[];visible?:boolean;owner?:string;close:()=>void}){
  const [phase,setPhase]=useState('idle'),[seconds,setSeconds]=useState(0),[error,setError]=useState(''),[saved,setSaved]=useState<Saved[]>([]),[uploading,setUploading]=useState(''),[lesson,setLesson]=useState('');
  const [cloud,setCloud]=useState<Cloud[]>([]),[online,setOnline]=useState(false),[cap,setCap]=useState<number>(),[filter,setFilter]=useState('');
  const [working,setWorking]=useState(''),[paused,setPaused]=useState(false),[progress,setProgress]=useState(0);
@@ -299,7 +305,11 @@ export function BrowserRecording({request,lessons,visible=true,owner='',close,ma
   const l=lessons.find(l=>l.id===rec.lesson_id);
   rows.set(rec.id,{id:rec.id,owner,lesson:rec.lesson_id||'',state:'uploaded',created:(rec.archived_starts||l?.starts||0)*1000});
  }
- if(!visible)return phase==='recording'?<button className="calm-recording-live" onClick={close}>{paused?'已暂停':'● 正在录音'} · {clock(seconds*1000)} · 查看</button>:null;
+ if(!visible){
+  if(phase!=='recording')return null;
+  const live=<button className="calm-recording-live" onClick={close}>{paused?'已暂停':'● 正在录音'} · {clock(seconds*1000)} · 查看</button>;
+  return liveHost?.current?createPortal(live,liveHost.current):live;
+ }
  const busy=!!working||!!uploading;
  return <div className="calm-overlay"><section className="calm-sheet calm-record-sheet" role="dialog" aria-modal="true" aria-label="课堂录音">
  <header className="calm-head"><h1>课堂录音</h1><button onClick={close}>收起</button></header>
@@ -313,22 +323,22 @@ export function BrowserRecording({request,lessons,visible=true,owner='',close,ma
   const e=engine.current;if(!e)return;e.paused=!e.paused;e.stream.getAudioTracks().forEach(t=>t.enabled=!e.paused);setPaused(e.paused)
  }}>{paused?'继续':'暂停'}</button><button onClick={addTap}>标记此刻疑点</button></>}
  {error&&<p role="alert">{error}</p>}
- <p>本机原声 {(saved.reduce((sum,r)=>sum+(r.blob?.size||0),0)/1048576).toFixed(1)} MB
+ <p>本机与云端录音 · 本机占用 {(saved.reduce((sum,r)=>sum+(r.blob?.size||0),0)/1048576).toFixed(1)} MB
  {cap!==undefined&&' · 站点剩余 '+Math.floor(cap/1048576)+' MB'}</p>
  {cap!==undefined&&cap<160*1024*1024&&<p role="alert">空间较少，预留保存空间后约可录 {Math.max(0,Math.floor((cap-4*1024*1024)/3840000))} 分钟。</p>}
  <input placeholder="按课程或日期筛选录音" value={filter} onChange={e=>setFilter(e.target.value)}/>
- <button onClick={()=>void refreshCloud()}>刷新云端</button>{!online&&<small>云端状态待核对</small>}
+ <button className="study-cloud-refresh" onClick={()=>void refreshCloud()}>刷新云端</button>{!online&&<small>云端状态待核对</small>}
  <div className="calm-recordings">{[...rows.values()].sort((a,b)=>b.created-a.created).map(r=>{
   const rec=cloud.find(c=>c.id===r.id),l=lessons.find(l=>l.id===(rec?rec.lesson_id:r.lesson));
   const label=(rec?.archived_course||l?.course||(r.lesson?'原课次已变动':'临时录音'))+' · '+new Date(r.created).toLocaleString('zh-CN');
   const localDate=new Date(r.created).toLocaleDateString('sv-SE');
   if(!(label+' '+localDate).includes(filter.trim())||r.id===engine.current?.id)return null;
   const path='classroom/recordings/'+r.id,ready=rec&&rec.received===rec.size&&rec.audio_available!==false;
-  return <div key={r.id} id={'recording-'+r.id}><strong>{label}</strong>
-   <small>{r.blob?'本机 '+(r.blob.size/1048576).toFixed(1)+' MB':r.state==='recording'?'录音中断，可恢复已录部分':'本机无副本'}
+  return <div className="study-recording" key={r.id} id={'recording-'+r.id}><strong>{label}</strong>
+   <small>{r.blob?'本机 '+(r.blob.size/1048576).toFixed(1)+' MB':r.state==='recording'?'录音中断，可恢复已录部分':ready?'仅云端':'本机无副本'}
     {r.state==='uploaded'?' · 已上传':r.failure?' · 上传失败 · '+r.failure:r.blob?' · 待上传':''}
     {r.synced?' · 上次同步 '+new Date(r.synced).toLocaleString('zh-CN'):''}
-    {rec&&' · '+stage(rec)}{rec?.error?' · '+rec.error:''}</small>
+    {rec&&' · '+(rec.error?.startsWith(stage(rec))?rec.error:stage(rec)+(rec.error?' · '+rec.error:''))}</small>
    {online&&!ready&&r.state==='uploaded'&&<small>{r.blob?'云端原声缺失，请保留本机副本。':'本机和云端均无可用原声，请查找原设备或导出副本。'}</small>}
    {r.blob?<><RecordingDownload row={r} remote={rec} mark={(ms,remove)=>{if(!busy)void perform(r.id,async()=>{
     if(r.state==='uploaded')await request(path+'/marks'+(remove?'/'+ms:''),remove?{method:'DELETE'}:jsonBody({offset_ms:ms}));
@@ -346,15 +356,15 @@ export function BrowserRecording({request,lessons,visible=true,owner='',close,ma
      await write('recordings',{...r,blob:undefined});
     })
    }}>释放本机副本</button>}
-   </>:r.state==='recording'?<button disabled={phase!=='idle'} onClick={()=>void finish(r)}>恢复录音</button>:ready&&<><audio controls preload="none" aria-label="回听云端原声" src={'/api/'+path+'/audio'}/>
+   </>:r.state==='recording'?<button disabled={phase!=='idle'} onClick={()=>void finish(r)}>恢复录音</button>:ready&&<><CloudAudio path={path}/>
    <button disabled={busy} onClick={()=>void perform(r.id,async()=>{
     const rep=await fetch('/api/'+path+'/audio');if(!rep.ok)throw Error('云端原声下载失败，请检查原设备。');
     const blob=await rep.blob();if(blob.size!==rec.size||await hashAudio(blob)!==rec.sha256)throw Error('原声校验失败，未保存。');
     await write('recordings',{...r,blob,synced:Date.now(),times:rec.marks_ms})
    })}>下载原声到本机</button>{rec.marks_ms?.map(ms=><small key={ms}>标记 {clock(ms)}</small>)}</>}
-   {ready&&openCloud&&<button onClick={()=>openCloud(r.id)}>转写与回听</button>}
+   {ready&&openCloud&&<button className="study-cloud-open" onClick={()=>openCloud(r.id)}>录音与转写</button>}
    {ready&&!rec.archived&&['failed','saved'].includes(rec.status)&&<button disabled={busy} onClick={()=>void perform(r.id,async()=>{await request(path+'/process',{method:'POST'})})}>{rec.segments?'重试整理':'重试转写'}</button>}
-   {ready&&!rec.archived&&<button disabled={busy} onClick={()=>{if(confirm('解除课程关联并保留原声和转写？关联的课堂整理将停止。'))void perform(r.id,async()=>{await request(path+'/archive',{method:'POST'})})}}>归档原声</button>}
+   {ready&&!rec.archived&&<button className="study-archive" disabled={busy} onClick={()=>{if(confirm('解除课程关联并保留原声和转写？关联的课堂整理将停止。'))void perform(r.id,async()=>{await request(path+'/archive',{method:'POST'})})}}>归档原声</button>}
    {rec?.archived&&<button disabled={busy} onClick={()=>{if(confirm('永久删除这条云端原声和转写？此操作无法撤销，请先导出备份。本机副本保留。'))void perform(r.id,async()=>{await request(path+'?confirm='+r.id,{method:'DELETE'});await forgetReleased(r.id,owner)})}}>永久删除云端原声</button>}
   </div>
  })}</div></section></div>

@@ -67,6 +67,7 @@ test('翻页后快捷讲解保持选段、旧消息、草稿、附件和方法�
   const field=page.getByLabel('向阿蓝提问');
   await field.fill('换个角度，解释这句话');
   await button(page,'引用').click();
+  await button(page,'提问偏好').click();
   await page.getByLabel('学习方法',{exact:true}).selectOption('socratic');
   await page.getByLabel('思考投入').selectOption('high');
   await page.getByLabel('AI 帮助程度').selectOption('只给提示');
@@ -77,7 +78,7 @@ test('翻页后快捷讲解保持选段、旧消息、草稿、附件和方法�
   await pdf.getByLabel('跳到页码').fill('1');
   await pdf.getByLabel('跳到页码').press('Enter');
   await expect(page).toHaveURL(/page=1/);
-  await button(page,'问这一页 ↗').click();
+  await button(page,'问这一页').click();
   await expect(page.locator('.reader-chip-label')).toContainText('Instantaneous');
   await button(page,'讲解这里').click();
   await expect.poll(()=>turns.length).toBe(1);
@@ -146,7 +147,7 @@ test('作业本新建手写、切换、重新载入及 PDF 导出',async({page})
   await expect(notebook.locator('[data-book]')).toHaveCount(1);
   await page.goForward();
   await expect(canvas).toBeVisible();
-  await button(page,'作业依据').click();
+  await button(page.frameLocator('iframe.workspace-workbook'),'作业依据').click();
   await expect(page.getByRole('dialog',{name:'作业依据'})).toBeVisible();
   await page.goBack();
   await expect(page.getByRole('dialog',{name:'作业依据'})).toBeHidden();
@@ -171,7 +172,7 @@ test('定位动作按运行和动作去重，实际落位后回执原版本',asy
   const {acks,errors}=await prepare(page,{stream:true});
   await page.goto(host);
   await expect(reader(page).getByLabel('跳到页码')).toHaveValue('2');
-  await button(page,'问这一页 ↗').click();
+  await button(page,'问这一页').click();
   await button(page,'讲解这里').click();
   await expect.poll(()=>acks.length).toBe(1);
   expect(acks[0]).toMatchObject({status:'applied',revision});
@@ -205,7 +206,7 @@ test('作业的关联原声可跳转到课件并逐层原路返回，恢复音�
   await page.mouse.move(box.x+200,box.y+250,{steps:15});await page.mouse.up();
   const ink=()=>canvas.evaluate(()=>JSON.stringify(book.pages[book.at].strokes.at(-1)));
   await expect.poll(()=>ink()).toBeTruthy();const stroke=await ink();
-  await button(page,'作业依据').click();
+  await button(page.frameLocator('iframe.workspace-workbook'),'作业依据').click();
   await page.getByLabel('关联原件').selectOption(recording);
   await button(page,'关联到本作业').click();
   await page.getByLabel('关联原件').selectOption(asset);
@@ -292,7 +293,13 @@ test('模拟考试缺答可补，交卷后的反射波沿用本题值',async({pa
   await page.goto('/');
   await page.getByLabel('向阿蓝提问').fill('传输线');
   await page.getByLabel('学习方法',{exact:true}).selectOption('exam');
-  await button(page,'开始自测').click();
+  const params=page.locator('.exam-options');
+  await params.getByLabel('题型').selectOption('计算');
+  await params.getByLabel('题量').selectOption('1');
+  await expect(page.locator('.timed-exam')).toContainText('1 题 · 计算');
+  const post=page.waitForRequest(req=>req.url().endsWith('/workspace/exams')&&req.method()==='POST');
+  await button(page,'开始考试').click();
+  expect((await post).postDataJSON().topic).toBe('传输线，1 道计算题');
   await button(page,'学习').click();
   await page.goBack();
   await expect(page.getByLabel('第 1 题答案')).toBeVisible();
@@ -438,7 +445,7 @@ test('核对记录中的旧来源可追溯，失效原件显示不可用，查�
   await page.goto('/workbook');
   const notebook=page.frameLocator('iframe[title="阿蓝作业本"]');
   await notebook.getByRole('button',{name:/新建作业/}).first().click();
-  await button(page,'作业依据').click();
+  await button(page.frameLocator('iframe.workspace-workbook'),'作业依据').click();
   await page.getByText('历次核对',{exact:true}).click();
   await page.getByRole('button',{name:/2 条依据/}).click();
   await expect(page.getByRole('button',{name:/撤回的作业.*已不可用/})).toBeDisabled();
@@ -699,7 +706,7 @@ test('M47 M49 M50 M51 M52 M53 M55 M57 · 题型、手写、单题求助和末题
   await expect(page.getByLabel('考什么',{exact:true})).toHaveValue(topic);
   await expect(page.getByLabel('时长（分钟）')).toHaveValue('15');
   await expect(page.getByText('题量计划 · 2 题 · 计算 · 15 分钟')).toBeVisible();
-  await button(page,'开始自测').click();
+  await button(page,'开始考试').click();
   await page.getByRole('checkbox',{name:'A · 1'}).check();
   await page.getByRole('checkbox',{name:'B · 2'}).check();
   await expect(button(page,'1 已答')).toBeVisible();
@@ -798,7 +805,7 @@ test('M14 M16 M17 M19 M29 · 轻度提示后改写和分层，不将旧批注覆
   await frame.locator('#assignmentTitle').click();await frame.locator('#taskGuide').click();
   await expect(frame.getByText('纵轴表示什么？')).toBeVisible();
   const before=await paper.evaluate(()=>[book.id,page().id,page().strokes[0].id]);
-  await frame.locator('#actions').getByRole('button',{name:'波形试算'}).click();
+  await frame.getByLabel('更多作业操作').selectOption('波形试算');
   const preview=page.getByAltText('本次作答选区');
   await expect(preview).toBeVisible();
   expect(await preview.evaluate(image=>{
@@ -933,7 +940,8 @@ test('M03 · 空课表的两门课程跨浏览器存取，目录迟到和离线�
   for(const [index,course] of courses.entries()){
     await shelf.locator('#taskCourse').selectOption(course.id);
     await shelf.locator('[data-sh=new]').click();
-    if(index)await shelf.locator('#emptyBook').click();
+    await expect(shelf.locator('#right')).toBeVisible();
+    await expect(shelf.locator('#emptyBook')).toHaveCount(0);
     await expect(shelf.locator('#save span')).toHaveText('已同步');
     expect(saved[index].courseId).toBe(course.id);
     await shelf.locator('#books').click();
@@ -1011,7 +1019,8 @@ test('M01 M03 M08 M12 · 两本两页离线落笔，重开恢复圈选和断网�
   const ids=[];
   for(const course of ['a','b']){
     await f.getByRole('button',{name:/新建作业/}).first().click();
-    if(course==='b')await f.locator('#emptyBook').click();
+    await expect(f.locator('#right')).toBeVisible();
+    await expect(f.locator('#emptyBook')).toHaveCount(0);
     await f.locator('#assignmentTitle').click();
     await f.locator('#assignCourse').selectOption(course);
     await f.locator('#submit').click();
@@ -1134,7 +1143,7 @@ test('M46 M47 M54 · 作业本进入模拟考试，混合题量及到时自动�
   await expect(page.getByLabel('第 1 题答案')).toHaveCount(0);
   await page.getByLabel('考什么').fill('简答一道，反射系数');
   await page.getByLabel('时长（分钟）').fill('1');
-  await button(page,'开始自测').click();
+  await button(page,'开始考试').click();
   await expect(page.getByLabel('第 1 题答案')).toBeVisible();
   await expect(page.getByText('本题到时未答')).toBeVisible({timeout:8000});
   await expect(page.getByLabel('第 1 题答案')).toHaveCount(0);

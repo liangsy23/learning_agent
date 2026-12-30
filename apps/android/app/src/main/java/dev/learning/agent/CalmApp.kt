@@ -55,7 +55,7 @@ import java.util.Date
 import java.util.Locale
 
 internal fun JSONArray.objects() = List(length()) { getJSONObject(it) }
-internal val CalmMuted = Color(0xFF858B95)
+internal val CalmMuted = Color(0xFF626D7E)
 internal val CalmBlue = Color(0xFF2864D7)
 
 @Composable
@@ -88,6 +88,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
             "copy" -> {for(i in listOf(3,8))drawRoundRect(color,Offset(i*u,i*u),Size(12f*u,12f*u),androidx.compose.ui.geometry.CornerRadius(2f*u),style=stroke)}
             "edit" -> {line(3f,5f,11f,5f);line(3f,5f,3f,21f);line(3f,21f,19f,21f);line(19f,21f,19f,13f);line(9f,15f,20f,4f);line(9f,15f,13f,14f)}
             "mic" -> {drawRoundRect(color,Offset(8f*u,2f*u),Size(8f*u,13f*u),androidx.compose.ui.geometry.CornerRadius(4f*u),style=stroke);line(5f,12f,5f,16f);line(5f,16f,12f,19f);line(12f,19f,19f,16f);line(19f,16f,19f,12f);line(12f,19f,12f,22f)}
+            "audio" -> listOf(3f,7f,10f,5f,2f).forEachIndexed { i,h -> val x=4f+4f*i;line(x,12f-h,x,12f+h) }
             else -> {drawRoundRect(color,Offset(4f*u,3f*u),Size(15f*u,19f*u),androidx.compose.ui.geometry.CornerRadius(3f*u),style=stroke);line(8f,8f,15f,8f);line(4f,17f,19f,17f)}
         }
     }
@@ -252,23 +253,27 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
  val showNavigation=(!writing||screen!="workbook"||wide)&&(!reader||wide)&&destinations.any { it.first==screen } && (wide||screen!="learn"||!learningSubpage)
  Scaffold(containerColor=Color.White,contentWindowInsets=WindowInsets(0,0,0,0),
   topBar={if(!reader&&!(screen=="learn"&&learningSubpage)&&(screen in listOf("chat","learn","follow")||screen=="workbook"&&!writing))Column{
-   if(screen=="chat") Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal=12.dp)) {
+   if(screen=="chat"&&!fromSearch) Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal=12.dp)) {
     Row(Modifier.align(Alignment.CenterStart)){CalmIcon("chat","对话记录"){client.chatHistoryOpen=true}}
     Row(Modifier.align(Alignment.Center),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
      Image(painterResource(R.drawable.alan_portrait),contentDescription=null,contentScale=ContentScale.Crop,modifier=Modifier.size(28.dp).clip(CircleShape))
      Text("阿蓝",fontSize=18.sp,fontWeight=FontWeight.Medium)
     }
     Row(Modifier.align(Alignment.CenterEnd)){CalmIcon("search","搜索",::searchAll);if(!wide)CalmIcon("more","更多"){menu=true}}
-   } else CalmHeader(when(screen){"learn"->"学习";"workbook"->"作业本";else->"跟进"}) {
+   } else CalmHeader(when(screen){"learn"->"学习";"workbook"->"作业本";"chat"->"阿蓝";else->"跟进"},
+      back=if(fromSearch) ::returnSearch else null,returnLabel=if(fromSearch)"搜索" else null) {
+    if(screen=="workbook") TextButton(onClick={examId=null;examTopic=null;navigate("exams")},
+        colors=ButtonDefaults.textButtonColors(contentColor=CalmMuted),contentPadding=PaddingValues(horizontal=6.dp)) {
+        Text("模拟考试",fontSize=14.sp)
+    }
     if(screen=="follow") CalmIcon(if(addingTask)"close" else "plus",if(addingTask)"收起添加" else "添加跟进"){addingTask=!addingTask}
     if(screen=="learn") {
      CalmIcon("mic","课堂录音"){record=true}
      CalmIcon("calendar","课表"){quickWeek=true}
     }
-    CalmIcon("search","搜索",::searchAll)
+    if(!fromSearch) CalmIcon("search","搜索",::searchAll)
     if(!wide)CalmIcon("more","更多"){menu=true}
    }
-   if(fromSearch) TextButton(onClick=::returnSearch){Text("‹ 返回搜索")}
    recordingStatus()
   } else if(!reader&&screen=="workbook")recordingStatus()},
   bottomBar={if(showNavigation&&!wide&&!ime) NavigationBar(containerColor=Color.White,tonalElevation=0.dp,windowInsets=WindowInsets(0,0,0,0),modifier=Modifier.height(68.dp)) {
@@ -330,11 +335,11 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
     showGoal={requestedGoal=it;home("follow")}, quiet=record||menu||showStudy||reader||memory||reminderSettings||ime||capture.phase!=CapturePhase.IDLE)}
    "learn"->{
     @Composable fun contents() { pages.SaveableStateProvider("learn"){CalmLearning(client,notes,recent,error,searching=learningSearch,query=learningQuery,onQuery={learningQuery=it},onSearch={learningSearch=it;if(!it)learningQuery=""},cancelSearch={home(searchOrigin)},onMessage={pendingMessage=it;fromSearch=true;screen="chat"},onSubpageChange={learningSubpage=it},refresh=::refresh,read=::read,calendar={navigate("calendar")},showWeek=quickWeek,toggleWeek={quickWeek=it},recordings={recordCourse=it;recordDetails=true},manage=::files)} }
-    if(learningSearch)StudyDrawer(false,{home(searchOrigin)}){contents()} else contents()
+    if(learningSearch)StudyDrawer(false,{home(searchOrigin)},showClose=false){contents()} else contents()
    }
    "calendar"->pages.SaveableStateProvider("calendar"){WeekSchedule(client,recordings,{navigate("settings")},{recordDetails=true},openFiles=::files,back=::back,status=recordingStatus)}
    "files"->pages.SaveableStateProvider("files:${assignment.courseId}:${assignment.lessonId}"){CourseFiles(client,assignment,::read,download={client.selected=it;download.launch(it.name)},back=::back,status=recordingStatus)}
-   "follow"->pages.SaveableStateProvider("follow"){CalmFollowups(client,requestedGoal,{requestedGoal=null},openStudy=::read,ask={text->client.chatDraft=text;home("chat")},openExam={id->examId=id;examTopic=null;navigate("exams")},
+   "follow"->pages.SaveableStateProvider("follow"){CalmFollowups(client,requestedGoal,{requestedGoal=null},recordings=recordings,openStudy=::read,ask={text->client.chatDraft=text;home("chat")},openExam={id->examId=id;examTopic=null;navigate("exams")},
     openReport={conversation,message->followReport=conversation to message},adding=addingTask,added={addingTask=false},openPractice={recommendation,conversation,run->
     practiceRecommendation=recommendation;practiceConversation=conversation;practiceRun=run;navigate("practice")
    },quiet=followReport!=null||record||menu||showStudy||memory||reminderSettings||capture.phase!=CapturePhase.IDLE,askStudy={text,hint->home("chat");client.askStudy(text,hint)})}
@@ -383,10 +388,8 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
         CalmGlyph(icon,Modifier.size(20.dp));Text(label,fontSize=16.sp)
     }
   }
-  ChatPreferences(client)
-  HorizontalDivider(color=Color(0xffe6e8ec),modifier=Modifier.padding(vertical=10.dp))
   entry("book","接着学"){showStudy=true}
-  entry("file","本机录音"){menuPage="audio";recordDetails=true}
+  entry("audio","本机录音与云端原声"){menuPage="audio";recordDetails=true}
   entry("edit","我的笔记"){menuPage="notes";refresh()}
   entry("check","自测记录"){examId=null;examTopic=null;navigate("exams")}
   if(screen!="learn")entry("mic","课堂录音"){record=true}
@@ -400,14 +403,14 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
  }}}
  if(menuPage=="notes"&&!reader) {
    val done={menuPage="";menu=true}
-   StudyDrawer(false,done) {
+   StudyDrawer(false,done,showClose=false) {
      Column(Modifier.fillMaxSize()){
        CalmHeader("我的笔记",done)
        LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(18.dp)){
          item { DeletedNotes(client) { refresh();read(it) } }
          if(noteFailure)item{Text("笔记暂时无法刷新。");TextButton(onClick=::refresh){Text("重试")}}
           else if(notes.isEmpty())item{Text("暂无笔记")}
-         items(notes){n->CalmRow(n.optString("title"),n.optString("content").take(58),"edit"){
+         items(notes){n->CalmRow(n.optString("title"),noteSummary(n.optString("content").take(240)).take(72),"edit"){
              read(JSONObject().put("note_id",n.getString("id")))
          }}
        }

@@ -17,16 +17,17 @@ export function QuickWeek({week,change,lessons,courses,choose,manage,close}:{
  const items=lessons.filter(l=>!l.cancelled&&l.starts>=+week/1000&&l.starts<+shift(7)/1000).sort((a,b)=>a.starts-b.starts);
  useEffect(()=>{const key=(e:KeyboardEvent)=>{if(e.key==='Escape')close()};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)},[close]);
  return <div className="calm-overlay" onClick={close}>
-  <section className="calm-sheet calm-record-sheet" role="dialog" aria-label="周课表" onClick={e=>e.stopPropagation()}>
-   <header className="calm-head"><h1>周课表</h1><button onClick={close}>收起</button></header>
-   <p>{localDate(week)} — {localDate(shift(6))}</p>
+  <section className="calm-sheet calm-record-sheet study-week-sheet" role="dialog" aria-label="周课表" onClick={e=>e.stopPropagation()}>
+   <div className="study-sticky"><header className="calm-head"><h1>周课表</h1><button onClick={close}>收起</button></header>
+   <div className="week-range">{localDate(week)} — {localDate(shift(6))}</div>
    <div className="desktop-actions"><button onClick={()=>change(shift(-7))}>上一周</button>
-    <button onClick={()=>change(monday(new Date()))}>本周</button><button onClick={()=>change(shift(7))}>下一周</button></div>
+    <button onClick={()=>change(monday(new Date()))}>本周</button><button onClick={()=>change(shift(7))}>下一周</button>
+    <button className="desktop-outline" onClick={manage}>管理课程与课表</button>
+   </div></div>
    {!items.length&&<p>本周没有课次</p>}
    {items.map(l=><button className="desktop-row" key={l.id} style={{width:'100%',textAlign:'left'}} onClick={()=>{
      const c=courses.find(c=>c.id===l.course_id);if(c)choose(c);else manage()
    }}><span className="desktop-row-main"><strong>{l.course}</strong><small>{when(l.starts)} · {clock(l.starts)}–{clock(l.ends)} · {l.location||'地点待定'}</small></span></button>)}
-   <button className="desktop-link" onClick={manage}>管理课程与课表</button>
   </section>
  </div>
 }

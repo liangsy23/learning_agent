@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,7 +24,12 @@ import java.util.*
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
-private fun clock(ms: Long): String = String.format(Locale.ROOT, "%02d:%02d", ms / 60000, (ms / 1000) % 60)
+internal fun recordingClock(ms: Long): String {
+    val seconds=ms.coerceAtLeast(0)/1000
+    return if(seconds>=3600) String.format(Locale.ROOT,"%d:%02d:%02d",seconds/3600,seconds/60%60,seconds%60)
+        else String.format(Locale.ROOT,"%02d:%02d",seconds/60,seconds%60)
+}
+private fun clock(ms:Long)=recordingClock(ms)
 
 /** A single player per sheet. Scrolling between rows can never start a second recording. */
 internal class RecordingPlayback {
@@ -255,12 +261,14 @@ internal fun RecordingActions(
         "本机下载于 " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))
     })
     if (syncTimes.isNotEmpty()) Text(syncTimes.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = CalmMuted)
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.horizontalScroll(rememberScrollState())) {
+    val secondary=ButtonDefaults.textButtonColors(contentColor=CalmMuted)
+    @OptIn(ExperimentalLayoutApi::class)
+    FlowRow(modifier=Modifier.fillMaxWidth()) {
         if (file != null) {
             TextButton(onClick = { player.play(row) }, enabled = !current || !player.preparing) {
                 Text(if (!current) "回听原声" else if (player.preparing) "准备播放…" else if (player.playing) "暂停" else "播放")
             }
-            TextButton(enabled = !busy, onClick = {
+            TextButton(enabled = !busy, colors=secondary, onClick = {
                 val time = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date(row.createdAt))
                 try { export.launch("课堂原声-$time.wav") }
                 catch (_: Exception) { player.notice = "无法打开系统文件选择器。" }
@@ -271,9 +279,10 @@ internal fun RecordingActions(
                 "已下载到本机，内容校验通过。"
             } }) { Text(if (busy) "下载中…" else "下载原声") }
         }
-        if (verified && file != null) TextButton(enabled = !busy, onClick = { confirm = "release" }) { Text("释放本机副本") }
-        if (verified && !archived) TextButton(enabled = !busy, onClick = { confirm = "archive" }) { Text("归档原声") }
-        if (archived) TextButton(enabled = !busy, onClick = { confirm = "delete" }) { Text("永久删除云端原声") }
+        if (verified && file != null) TextButton(enabled = !busy, colors=secondary,onClick = { confirm = "release" }) { Text("释放本机副本") }
+        if (verified && !archived) TextButton(enabled = !busy, colors=secondary,onClick = { confirm = "archive" }) { Text("归档原声") }
+        if (archived) TextButton(enabled = !busy,colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error),
+            onClick = { confirm = "delete" }) { Text("永久删除云端原声") }
         if (verified && !archived && remote?.optString("status") in listOf("saved", "failed")) {
             TextButton(enabled = !busy, onClick = { perform {
                 client.apiCall("classroom/recordings/${row.id}/process", "POST", JSONObject())
@@ -291,7 +300,7 @@ internal fun RecordingActions(
             val active=if(!current) -1 else segments.indexOfFirst{
                 player.position>=it.optLong("start_ms") && player.position<it.optLong("end_ms")
             }
-            LaunchedEffect(active){if(active>=0&&player.playing)list.animateScrollToItem(active)}
+            LaunchedEffect(active){if(active>=0)list.scrollToItem(active)}
             androidx.compose.foundation.lazy.LazyColumn(state=list,modifier=Modifier.fillMaxWidth().heightIn(max=184.dp)){
                 items(segments.size){index->
                     val segment=segments[index]
@@ -312,10 +321,11 @@ internal fun RecordingActions(
                 dragging?.let { player.seek(it.toLong(), player.playing) }
                 dragging = null
             })
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            TextButton(onClick = { player.seek(ms - 5000, player.playing) }) { Text("后退 5 秒") }
-            TextButton(onClick = { player.seek(ms + 5000, player.playing) }) { Text("前进 5 秒") }
-            TextButton(onClick = player::cycleSpeed) { Text(player.speed.toString() + "×") }
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(Modifier.fillMaxWidth()) {
+            TextButton(colors=secondary,onClick = { player.seek(ms - 5000, player.playing) }) { Text("后退 5 秒") }
+            TextButton(colors=secondary,onClick = { player.seek(ms + 5000, player.playing) }) { Text("前进 5 秒") }
+            TextButton(colors=secondary,onClick = player::cycleSpeed) { Text(player.speed.toString() + "×") }
             TextButton(enabled = !busy && row.state != RecordingUploadState.UPLOADING, onClick = { perform {
                 client.updateTimeMark(row, ms, false)
                 refreshCloud()
@@ -382,8 +392,17 @@ internal class PlaybackPages(recording: JSONObject, lesson: JSONObject?) {
     private val material = lesson?.optionalText("material_id")
     private val id = recording.getString("id")
 
+    private fun indexAt(ms:Long)=segments.indexOfFirst { ms>=it.optLong("start_ms") && ms<it.optLong("end_ms") }
+    fun sentence(ms:Long):String? {
+        // Older transcripts give the beginning of each sentence only. The next
+        // sentence limits the excerpt, but never infer evidence links this way.
+        val segment=segments.lastOrNull { it.has("start_ms") && it.optLong("start_ms")<=ms } ?:return null
+        if(segment.has("end_ms") && ms>=segment.optLong("end_ms"))return null
+        return segment.optionalText("text")
+    }
+
     fun at(ms: Long): List<JSONObject> {
-        val index = segments.indexOfFirst { ms >= it.optLong("start_ms") && ms < it.optLong("end_ms") }
+        val index = indexAt(ms)
         val matches = if (index >= 0) links[index].orEmpty() else emptyList()
         if (matches.isEmpty()) {
             val asset = material ?: return emptyList()
@@ -445,9 +464,23 @@ internal fun WorkbookAudio(client: Client, source: JSONObject, returnLabel: Stri
             playing = running
         }
     }
-    ModalBottomSheet(onDismissRequest=close,containerColor=MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+    ModalBottomSheet(onDismissRequest=close,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),
+        containerColor=MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
+            .padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text("课堂原声 · " + clock(at), style=MaterialTheme.typography.titleLarge)
+            if (failed) Text("原声暂时不可用，请检查网络或文件是否还在。")
+            else Text(clock(position) + if (duration > 0) " / " + clock(duration) else "",color=CalmMuted)
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(Modifier.fillMaxWidth()){
+                FilledTonalButton(onClick={
+                    if (playing) stop()
+                    else { if (duration > 0 && position >= duration) position=at; start() }
+                }) { Text(if (playing) "暂停" else "播放") }
+                TextButton(onClick={ position=at; start() }) { Text("重听这句") }
+                TextButton(onClick=close,colors=ButtonDefaults.textButtonColors(contentColor=CalmMuted)){ Text("返回$returnLabel") }
+            }
+            pages?.sentence(position)?.let { text->Text(text,style=MaterialTheme.typography.bodyLarge) }
             pages?.at(position)?.forEach { target ->
                 TextButton(onClick = {
                     if (playing) position = runCatching { player?.currentPosition?.toLong() }.getOrNull() ?: position
@@ -458,16 +491,6 @@ internal fun WorkbookAudio(client: Client, source: JSONObject, returnLabel: Stri
                     Text(if (target.has("segment")) "打开" + (file?.name ?: "对应课件") + " · 第 " + target.getInt("page") + " 页"
                          else "打开本节课件首页")
                 }
-            }
-            if (failed) Text("原声暂时不可用，请检查网络或文件是否还在。")
-            else Text(clock(position) + if (duration > 0) " / " + clock(duration) else "")
-            Row {
-                TextButton(onClick={
-                    if (playing) stop()
-                    else { if (duration > 0 && position >= duration) position=at; start() }
-                }) { Text(if (playing) "暂停" else "播放") }
-                TextButton(onClick={ position=at; start() }) { Text("重听这句") }
-                TextButton(onClick=close){ Text("返回$returnLabel") }
             }
         }
     }

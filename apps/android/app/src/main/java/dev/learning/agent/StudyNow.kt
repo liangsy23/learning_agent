@@ -63,6 +63,10 @@ internal fun ReflectionOptions(attempt: StudyAttempt) {
 
 internal enum class NextPlace { Welcome, Strip, Follow, Link, Manual }
 
+// Wait for the queue before displaying a possible duplicate. No server decision is made.
+internal fun suppressedDoubt(place:NextPlace,kind:String,recording:String?,questions:Set<String>?):Boolean =
+    place==NextPlace.Follow && kind=="doubt" && !recording.isNullOrBlank() && (questions==null || recording in questions)
+
 @Composable
 private fun ReadAhead(pack: JSONObject) {
     var show by remember(pack) { mutableStateOf(false) }
@@ -105,7 +109,7 @@ private fun NextCard(item: JSONObject, client: Client, disabled: Boolean, count:
                 CalmGlyph("book", Modifier.size(19.dp))
                 Text(item.optionalText("course") ?: "接着学", color = CalmBlue, fontSize = 14.sp,
                     fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f).padding(start = 7.dp))
-                Text("约 " + item.getInt("minutes") + " 分钟", fontSize = 13.sp, color = NextMuted)
+                Text("预计 " + item.getInt("minutes") + " 分钟", fontSize = 13.sp, color = NextMuted)
             }
             Text(item.getString("title"), fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = NextInk)
             item.optionalText("location")?.let { Text(it, fontSize = 14.sp, color = CalmBlue) }
@@ -138,7 +142,7 @@ private fun NextCard(item: JSONObject, client: Client, disabled: Boolean, count:
 internal fun StudyNow(
     client: Client, place: NextPlace, open: (JSONObject) -> Unit,
     active: Boolean = true, link: JSONObject? = null, compose: (String) -> Unit = { client.chatDraft = it },
-    ask: StudyQuestion = client::askStudy, close: () -> Unit = {},
+    ask: StudyQuestion = client::askStudy, questionRecordings:Set<String>?=emptySet(),close: () -> Unit = {},
 ) {
     val manual = place == NextPlace.Manual
     val inline = place == NextPlace.Welcome || place == NextPlace.Follow
@@ -273,7 +277,10 @@ internal fun StudyNow(
             }
         }
     }
-    val show = item?.takeIf { !hidden && active }
+    val show = item?.takeIf { suggestion ->
+        !hidden && active && !suppressedDoubt(place,suggestion.optString("kind"),
+            suggestion.optJSONObject("source")?.optionalText("recording_id"),questionRecordings)
+    }
     if (active && !manual && !expanded && activity == null && prompt == null) {
         Column(Modifier.fillMaxWidth()) {
             if (link != null) {

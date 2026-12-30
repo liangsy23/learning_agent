@@ -71,7 +71,7 @@ private class StudyUI(val json:JSONObject) {
     }
 }
 
-@Composable internal fun StudyDrawer(left:Boolean,close:()->Unit,content:@Composable ()->Unit){
+@Composable internal fun StudyDrawer(left:Boolean,close:()->Unit,showClose:Boolean=true,content:@Composable ()->Unit){
     Dialog(onDismissRequest=close,properties=DialogProperties(usePlatformDefaultWidth=false)){
         val progress=remember{Animatable(1f)}
         val side=if(left)-1 else 1
@@ -85,7 +85,7 @@ private class StudyUI(val json:JSONObject) {
                     detectHorizontalDragGestures(onDragStart={distance=0f},onDragEnd={if(distance*side>size.width*.18f)close()}){_,d->distance+=d}
                 },color=Color.White){
                 Column(Modifier.systemBarsPadding()){
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=if(left)Arrangement.End else Arrangement.Start){
+                    if(showClose) Row(Modifier.fillMaxWidth(),horizontalArrangement=if(left)Arrangement.End else Arrangement.Start){
                         CalmIcon("close","关闭",close)
                     }
                     Box(Modifier.weight(1f)){content()}

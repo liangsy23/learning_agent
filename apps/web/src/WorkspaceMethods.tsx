@@ -212,15 +212,15 @@ export function WaveBench({initialWave,courseId,topic,conversationId,storageKey,
 }
 
 export function MethodMessage({state,open}:{state:MethodState;open:(method:LearningMethod,state:MethodState)=>void}){
-  const label=state.kind==='wave'?summary(state):(state.kind==='feynman'?'费曼讲解':'苏格拉底引导')+' · 第 '+state.step+' 轮';
+  const label=state.kind==='wave'?summary(state):(state.kind==='feynman'?'费曼学习':'苏格拉底式引导')+' · 第 '+state.step+' 轮';
   return <button type="button" className="message-source wm-reopen" onClick={()=>open(state.kind==='wave'?'visual':state.kind,state)}>
     {state.kind==='wave'&&<span className="wm-mini"><Pulse state={state}/></span>}{label} · {state.kind==='wave'?'放大交互图':'继续'}</button>;
 }
 
 type Props={courseId?:string;draft?:string;sourceText?:string;openSource?:(s:any)=>void;method?:LearningMethod;user:string;conversationId:string;messages:AgentMessage[];disabled:boolean;
-   stateRef:Ref;close:()=>void;send:Send;replay?:{state:MethodState}};
+   stateRef:Ref;close:()=>void;send:Send;replay?:{state:MethodState};inputs?:React.ReactNode};
 
-function Teaching({method,messages,stateRef,conversationId,replay,close,openSource}:Props&{method:TeachingState['kind']}){
+function Teaching({method,messages,stateRef,conversationId,replay,close,openSource,inputs}:Props&{method:TeachingState['kind']}){
   const previous=replay?.state?.kind===method?replay.state:undefined;
   const [key,select]=useState<string>(()=>previous?.session_id??crypto.randomUUID());
   const [history,setHistory]=useState<Saved[]>([]);
@@ -268,11 +268,10 @@ function Teaching({method,messages,stateRef,conversationId,replay,close,openSour
     }}>回看本轮依据</button>
   };
   return <section className="wm-card wm-teach" aria-label={explain?'费曼学习':'苏格拉底式引导'}>
-    <header><strong>{explain?'用自己的话讲':'一步一步推理'}</strong>
-      <span>{count?'已记录 '+count+' 轮':'新话题'}</span>
-      <button type="button" onClick={close}>切回直答</button></header>
-    <p>{explain?(count?'根据反馈，在下方把刚才的概念再讲一遍。':'在下方用自己的话讲一个概念，想象听众第一次接触它。')
-      :(count?'在下方回答刚才的问题，阿蓝会接着你的思路问。':'在下方说说你卡在哪一步，阿蓝每次只问一个问题。')}</p>
+    <header>
+      {explain?inputs:<span>{count?'第 '+(count+1)+' 轮 · 接着回答刚才的问题。':'说说卡在哪一步，阿蓝一次只问一个问题。'}</span>}
+      <button type="button" onClick={close}>切回直答</button>
+    </header>
     {initialText&&<details><summary>{explain?(count>1?'比较我的两次讲解':'查看我的第一遍讲解'):'回看我的推理'}</summary>
       <div className="wm-compare"><article><b>第一轮</b><p>{initialText}</p>{reference(1)}</article>
         {count>1&&<article><b>第 {count} 轮</b><p>{currentText}</p>{reference(count)}</article>}</div>
@@ -287,16 +286,29 @@ function Teaching({method,messages,stateRef,conversationId,replay,close,openSour
   </section>;
 }
 
+function VisualMethod(props:Props){
+  const topic=props.sourceText||props.draft||'';
+  const [showWave,setShowWave]=useState(()=>props.replay?.state.kind==='wave'||
+    /反射系数|电压反射|传输线|特性阻抗|负载阻抗/.test(topic)||Object.keys(waveTerms(topic)).length>=2);
+  if(!showWave)return <div className="chat-visual-choice">
+    <span>输入想观察的变化，或选择实验。</span>
+    <select aria-label="选择实验" value="" onChange={event=>{if(event.target.value==='wave')setShowWave(true)}}>
+      <option value="">选择实验</option><option value="wave">电压反射试算</option>
+    </select>
+  </div>;
+  return <WaveEntry courseId={props.courseId} topic={topic} title="电压反射试算"
+    text={topic} initialWave={props.replay?.state.kind==='wave'?props.replay.state:undefined}
+    storageKey={'alan.wave.v1:'+props.user+':'+props.conversationId} stateRef={props.stateRef} send={props.send}
+    disabled={props.disabled} conversationId={props.conversationId} close={props.close}/>;
+}
+
 export function WorkspaceMethods(props:Props){
   const {method,user,conversationId,stateRef,replay}=props;
   const [generation,reset]=useState(0);
   useLayoutEffect(()=>{reset(n=>n+1)},[replay]);
   useLayoutEffect(()=>()=>{stateRef.current=undefined},[method,stateRef,user,conversationId]);
   const key=[user,conversationId,method,generation].join(':');
-  if(method==='visual')return <WaveEntry key={key} courseId={props.courseId} topic={props.sourceText||props.draft} title="电压反射试算"
-    text={props.sourceText||props.draft||props.messages.filter(m=>m.role==='user').at(-1)?.text||''} initialWave={replay?.state.kind==='wave'?replay.state:undefined}
-    storageKey={'alan.wave.v1:'+user+':'+conversationId} stateRef={stateRef} send={props.send}
-    disabled={props.disabled} conversationId={conversationId} close={props.close}/>;
+  if(method==='visual')return <VisualMethod key={key} {...props}/>;
   if(method==='feynman'||method==='socratic')return <Teaching key={key} {...props} method={method}/>;
   return null;
 }

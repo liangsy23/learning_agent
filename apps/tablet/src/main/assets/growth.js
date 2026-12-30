@@ -109,7 +109,7 @@ const AlanGrowth=(()=>{
     '<div class="growthHero"></div><div class="growthList"></div></div>';
   if(embedded){
    const back=document.createElement('button');
-   back.innerHTML=glyph('ChevronLeft')+'作业本';
+   back.innerHTML=glyph('ChevronLeft')+'订正记录';back.setAttribute('aria-label','返回作业列表');
    back.onclick=()=>AlanHub.go('tasks');
    host.querySelector('.growthTop h1').replaceWith(back)
   }
@@ -124,8 +124,8 @@ const AlanGrowth=(()=>{
    const best=shown.find(e=>e.success&&e.before&&e.after)||shown.find(e=>e.mark&&e.before&&e.after);
    box.replaceChildren();hero.replaceChildren();
    if(!shown.length){
-    hero.innerHTML='<div><small>学习回顾</small><h2>'+(subject||period?'这段时间还没有相应记录':'从第一份手写作业开始')+'</h2><p>这里会保留提问、作答和订正的过程。</p></div><button class="tint">我的作业 '+glyph('ChevronRight')+'</button>';
-    hero.querySelector('button').onclick=()=>AlanHub.go('tasks');return
+    hero.innerHTML='<div><h2>'+(subject||period?'这段时间没有符合条件的订正记录':'还没有订正记录')+'</h2><p>作业中的提问、批改和订正会显示在这里。</p></div>';
+    return
    }
    const count=shown.filter(e=>e.success).length;
    hero.innerHTML='<div class="grIntro"><small>'+(best?.success?'复查通过记录':best?'错题回顾':'学习回顾')+'</small><h2></h2><p></p></div>';

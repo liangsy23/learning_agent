@@ -71,21 +71,65 @@ nav button:hover,nav button:focus-visible{background:#edf3ff;color:#204fb7;borde
 #ask-passage{background:#e9f1ff;color:#1b539f;border-radius:7px}
 .reference-focus{position:absolute;inset:0;pointer-events:none;z-index:5}
 .reference-focus span{position:absolute;background:#8bc0ff47;outline:1px solid #326bd888;border-radius:3px}
+#highlights{inset:0 0 auto auto;margin:0;max-height:calc(100% - 40px);border-radius:0 0 0 14px}
+#reading-toolbar{position:relative;gap:8px;padding:6px 10px;justify-content:flex-start;z-index:9;color:#334255}
+#reading-toolbar label{white-space:nowrap;font-size:13px}
+#reading-toolbar button,#reading-toolbar a{font-size:13px;white-space:nowrap;border-radius:6px;text-decoration:none}
+#reading-toolbar #page{width:5ch;min-height:25px}
+#reading-toolbar #smaller,#reading-toolbar #larger{font-size:16px;line-height:1;width:30px;height:30px;background:#f2f5f8}
+#reading-toolbar #ink{background:#f1f4f7}
+#pdf-extras{display:flex;align-items:center;gap:6px;flex:1;min-width:0}
+#pdf-more,#fit-small{display:none}
+#reading-toolbar:has(#ask-passage:not([hidden])){flex-wrap:wrap}
+#reading-toolbar #phrase{min-width:60px;width:100%;max-width:145px}
+#reading-toolbar #find{min-width:140px;flex:1}
+@media(max-width:945px){
+ #reading-toolbar{padding:4px 6px;gap:4px;flex-wrap:nowrap}
+ #reading-toolbar button,#reading-toolbar a{font-size:12px;padding:7px 5px}
+ #reading-toolbar #ink{margin-left:auto}
+ #pdf-more{display:block}
+ #pdf-extras{display:none;position:absolute;z-index:6;right:7px;top:calc(100% + 3px);width:min(330px,calc(100% - 36px));max-height:65vh;overflow:auto;background:white;border:1px solid #dde5ec;border-radius:12px;padding:10px;box-shadow:0 5px 22px #22324d1a}
+ #pdf-more[aria-expanded=true]+#pdf-extras{display:flex;gap:6px;flex-wrap:wrap}
+ #pdf-extras #find{flex-basis:100%}
+ #pdf-extras #phrase{max-width:100%}
+ #reading-toolbar #pdf-more[aria-expanded=true]{background:#e7eff9}
+}
+@media(max-width:440px){
+ #reading-toolbar #fit{padding:4px;font-size:11px} #reading-toolbar #fit-small{display:none}
+ #reading-toolbar #page{width:3.5ch;appearance:textfield}
+ #page::-webkit-inner-spin-button{appearance:none}
+ #reading-toolbar #pdf-more,#reading-toolbar #ink{padding-inline:3px}
+ #reading-toolbar:has(#outline-button:not([hidden])) #fit{display:none}
+ #reading-toolbar:has(#outline-button:not([hidden])) #fit-small{display:inline-flex}
+ #reading-toolbar:has(#outline-button:not([hidden])){gap:2px}
+ #reading-toolbar #smaller,#reading-toolbar #larger{width:25px}
+ #reading-toolbar label{font-size:12px}
+}
+@media(max-width:357px){
+ #reading-toolbar #fit{display:none}
+ #reading-toolbar #fit-small{display:inline-flex}
+ #reading-toolbar #pdf-more,#reading-toolbar #ink{font-size:11px}
+}
 </style>
-<nav aria-label="阅读选项">
+<nav id="reading-toolbar" aria-label="阅读选项">
   <button id="outline-button" aria-controls="outline" aria-expanded="false" hidden>目录</button>
-  <form id="find">
+  <label>第 <input id="page" disabled type="number" min="1" aria-label="跳到页码"> / <span id="total">…</span> 页</label>
+  <button id="smaller" aria-label="缩小">−</button><button id="larger" aria-label="放大">＋</button>
+  <button id="fit">适合宽度</button>
+  <button id="ink" hidden aria-expanded="false">手写与圈选</button>
+  <button id="pdf-more" aria-expanded="false" aria-controls="pdf-extras">搜索与工具</button>
+  <div id="pdf-extras">
+      <form id="find">
     <input id="phrase" type="search" aria-label="在课件中搜索" placeholder="搜索课件">
     <button type="button" id="find-prev" aria-label="上一个匹配">↑</button>
     <button aria-label="下一个匹配">↓</button>
     <output id="find-status" aria-live="polite"></output>
   </form>
-  <button id="ink" hidden aria-expanded="false">手写与圈选</button>
-  <button id="ask-passage" hidden>问选段</button><button id="save-passage" hidden>摘录到笔记</button><button id="add-highlight">高亮选区</button><button id="list-highlights">高亮记录</button>
-  <label>第 <input id="page" type="number" min="1" aria-label="跳到页码"> / <span id="total">…</span> 页</label>
-  <button id="smaller" aria-label="缩小">−</button><button id="larger" aria-label="放大">＋</button>
-  <button id="fit">适合宽度</button>
-  <a id="original" download hidden>下载原件</a>
+    <button type="button" id="fit-small">适合宽度</button>
+    <button id="add-highlight">高亮选区</button><button id="list-highlights">高亮记录</button>
+      <a id="original" download hidden>下载原件</a>
+  </div>
+  <button id="ask-passage" hidden>问选段</button><button id="save-passage" hidden>摘录到笔记</button>
 </nav>
 <nav id="ink-tools" hidden aria-label="推导工具">
   <span role="group" aria-label="书写方式">

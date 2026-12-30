@@ -32,7 +32,7 @@ class WorkspaceNavigation19Test {
         ui.chat()
         tabs()
         ui.icon("更多")
-        ui.click("本机录音")
+        ui.click("本机录音与云端原声")
         visible("本机占用")
         ui.icon("关闭")
         visible("我的笔记")

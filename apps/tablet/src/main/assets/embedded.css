@@ -5,14 +5,14 @@
 .embedded #top #books svg.ico{display:block}
 .embedded #hub #hubSide,.embedded #setApi,.embedded #aiInfo{display:none}
 .embedded #hub .sh-hint{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;color:#657188;font-size:13px}
-.embedded #hub .sh-head h1{font-size:22px;line-height:1.4}
+
 .embedded #modal{background:#0c234815;align-items:flex-start;justify-content:flex-end;padding:8px}
 .embedded #modal article{border:1px solid #e5eaf1;box-shadow:0 10px 32px #19365f18;border-radius:16px}
 .embedded #split:not(.focusRight) .open-question{display:none}
 @media(max-width:600px){
  .embedded #modal{align-items:flex-end}
  .embedded #modal article{max-width:100%;max-height:96%}
- .embedded #hub .sh-head h1{font-size:20px}
+
 }
 
 #bookSources{position:absolute;bottom:68px;right:14px;z-index:2;display:flex;gap:6px;align-items:center}
@@ -37,12 +37,57 @@
 #requirementResult:not(:empty){margin:12px 0}
 
 #assignmentBar{position:absolute;bottom:60px;left:10px;right:12px;z-index:2;display:flex;max-width:440px;gap:4px;pointer-events:none}
-#assignmentBar button,#taskCourse{background:#fffffff2;font-size:13px;min-height:34px;border:1px solid #dee6f1;border-radius:12px;color:#2e508e;padding:6px 10px;pointer-events:auto}
+#assignmentBar button{background:#fffffff2;font-size:13px;min-height:34px;border:1px solid #dee6f1;border-radius:12px;color:#2e508e;padding:6px 10px;pointer-events:auto}
 #assignmentTitle{min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;display:block;text-align:left}
 #range{flex-shrink:0}
 #paperPane:has(#bookSources) #assignmentBar{right:130px;bottom:68px}
 .assignmentForm{display:grid;gap:10px}
 .assignmentForm label{display:grid;gap:4px}
 .assignmentForm textarea,.assignmentForm select,.assignmentForm input{width:100%;box-sizing:border-box}
-#taskCourse{margin:0 0 10px}
+
 @media(max-width:740px){#paperPane:has(#bookSources) #assignmentBar{bottom:53px;right:110px}}
+
+.embedded #assignmentBar button{color:#35465a;font-weight:500}
+.embedded #top{height:56px;gap:4px}
+.embedded #top #books .logo{display:none}
+.embedded #top #title{font-size:17px}
+.embedded #top #history{color:#fff;background:#245cc9;border-radius:10px}
+.embedded #top #select:not(.active){color:#445364}
+.embedded #top #select .ico{display:none}
+.embedded #top #select span{display:inline}
+.embedded #tutor:not(.small){border-color:#e0e5ed;box-shadow:0 6px 28px #12253c21}
+.embedded #tutor #handle{background:#fff}
+.embedded #actions{gap:7px;align-items:center}
+.embedded #actions button,.embedded #actions select{min-height:36px;margin:0;flex:none;display:flex;align-items:center;font-size:13px;border-radius:9px;color:#334457;background:#f1f4f8;padding:0 9px}
+.embedded #actions select{width:auto;max-width:120px;border:0}
+.embedded #previews:not(:has(img)){height:auto;margin-top:6px}
+.embedded #previews:not(:has(img)) .append{border:0;flex-direction:row;gap:5px;background:#eff4ff;min-height:36px}
+@media(max-width:740px){
+ .embedded #top{height:49px;gap:0;padding-inline:4px}
+ .embedded #top #title{font-size:15px}
+ .embedded #top #books{min-width:29px}
+ .embedded #top #history svg{display:none}
+ .embedded #top #history span{display:inline}
+ .embedded #top #history .ico{display:none}
+ .embedded #top #history{min-height:34px;padding:0 7px}
+ .embedded #top #select{margin:0;padding:0 5px}
+ .embedded #top #title{max-width:30vw}
+ .embedded #tutor:not(.small){border-radius:15px 15px 0 0}
+ .embedded #tutor:not(.small) #resize{display:none}
+ .embedded #tutor #handle{padding:4px 10px}
+ .embedded #tutor #previews{height:58px;margin:5px 10px 0}
+ .embedded #tutor #previews:not(:has(img)){height:36px;min-height:36px}
+ .embedded #tutor #actions{padding:5px 10px}
+ .embedded #compose{margin:4px 10px 10px}
+ .embedded #compose textarea{height:40px}
+ .embedded #assignmentBar button{font-size:12px;padding:5px 8px}
+}
+@media(max-width:420px){
+ .embedded #top #select span{display:none}
+ .embedded #top #select .ico{display:block}
+ .embedded #top #history{font-size:12px;padding:0 5px}
+ .embedded #top #undoPair{margin-left:0}
+ .embedded #top button:not(#title):not(#history){min-width:30px;padding:0 4px}
+ .embedded #top #title{min-width:0}
+}
+@media(max-height:500px){.embedded #top{height:45px}}

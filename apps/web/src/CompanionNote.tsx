@@ -135,7 +135,7 @@ function Editor({id,choose,source,notes,request,close,onSaved,draftKey}:Props & 
     {preview&&<article className="companion-preview" aria-label="伴读笔记预览"><ChatMarkdown note text={value?.content||'还没有正文'}/></article>}
     <textarea hidden={preview} ref={editor} className="companion-note-body" aria-label="伴读笔记正文" disabled={disabled}
       maxLength={64000} value={value?.content||''} onChange={e=>update({...value!,content:e.target.value})}
-      placeholder="一边看课件，一边记笔记…"/>
+      placeholder="记下本页要点，或引用当前页…"/>
     <div hidden={preview}>{value&&<SelectionEdit editor={editor} request={request} text={value.content} disabled={disabled||conflict||preview}
       change={content=>update({...value,content})}/>}</div>
     <div className="companion-note-foot">

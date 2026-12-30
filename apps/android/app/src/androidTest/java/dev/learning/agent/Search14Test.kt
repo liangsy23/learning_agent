@@ -64,6 +64,8 @@ class Search14Test {
     }
     @Test fun choiceAndKeyboard() {
         begin()
+        expectIcon("添加附件")
+        ui.captureReview("A04-chat")
         ui.icon("AI 帮助程度")
         ui.waitText("中度 · 补一步")
         screen.onNodeWithText("中度 · 补一步",substring=true).performClick()
@@ -78,6 +80,7 @@ class Search14Test {
         fun keyboardOpen():Boolean = screen.activity.window.decorView.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime())==true
         screen.waitUntil(8000){keyboardOpen() && screen.onAllNodes(hasText("跟进") and hasClickAction()).fetchSemanticsNodes().isEmpty()}
         val send=screen.onNodeWithContentDescription("发送").assertIsDisplayed()
+        ui.captureReview("A04-keyboard")
         input.assertIsDisplayed().assertTextContains("为什么这里要取负号",substring=true)
         val decor=screen.activity.window.decorView
         val limit=decor.height-decor.rootWindowInsets.getInsets(android.view.WindowInsets.Type.ime()).bottom
@@ -124,6 +127,7 @@ class Search14Test {
         screen.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("分子")
         ui.click("录音")
         ui.waitText("反射系数的分子")
+        ui.captureReview("A03-search")
         screen.onAllNodes(hasText("反射系数的分子",substring=true) and hasClickAction()).onFirst().performClick()
         ui.waitText("课堂原声 · 01:01")
         ui.click("播放")
@@ -131,6 +135,7 @@ class Search14Test {
             screen.onAllNodes(hasText("01:02 / 01:",substring=true) or hasText("01:03 / 01:",substring=true)).fetchSemanticsNodes().isNotEmpty()
         }
         ui.click("暂停")
+        ui.captureReview("audio")
         ui.click("返回搜索结果")
         ui.waitText("反射系数的分子")
         screen.onAllNodes(hasSetTextAction()).onFirst().assertTextContains("分子")
@@ -144,11 +149,14 @@ class Search14Test {
         screen.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("微波")
         ui.click("作业本")
         ui.waitText("继续书写")
-        screen.onAllNodes(hasText("继续书写",substring=true) and hasClickAction()).onFirst().performClick()
+        ui.captureReview("A03-books")
+        // A sync conflict can add a newer "微波实验 · 本机稿" alongside the original.
+        screen.onAllNodes(hasText("微波实验") and hasText("继续书写",substring=true) and hasClickAction()).onFirst().performClick()
         screen.waitUntil(12000){screen.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty()}
         screen.waitUntil(25000) {
             javascript("Boolean(window.AlanHub && !AlanHub.visible() && book?.name==='微波实验' && !openBusy)")=="true"
         }
+        ui.captureReview("A05-from-search")
         if (InstrumentationRegistry.getArguments().getString("crossInk")=="1") {
             check(javascript("book.pages[0].strokes.some(s=>s.id==='probeweb')")=="true")
             javascript("""(()=>{const p=book.pages[0];
