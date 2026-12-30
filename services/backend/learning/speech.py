@@ -70,7 +70,7 @@ async def receive(ws, sender):
         await asyncio.gather(reader, return_exceptions=True)
 
 
-async def exchange(ws, pcm):
+async def exchange(ws, pcm, *, include_words=False):
     body = {
         "user": {"uid": "learning-agent"},
         "audio": {"format": "pcm", "rate": RATE, "bits": 16, "channel": 1},
@@ -105,6 +105,10 @@ async def exchange(ws, pcm):
                             "end_ms": end,
                             "text": u["text"].strip(),
                         }
+                        if include_words:
+                            settled[start]["words"] = [
+                                {k:w.get(k) for k in ("text","start_time","end_time")}
+                                for w in u.get("words") or [] if isinstance(w,dict)]
             if last:
                 return [settled[k] for k in sorted(settled)]
     finally:
@@ -112,7 +116,7 @@ async def exchange(ws, pcm):
         await asyncio.gather(sender, return_exceptions=True)
 
 
-async def recognize(pcm):
+async def recognize(pcm, *, include_words=False):
     headers = {
         "X-Api-Key": os.environ["SPEECH_API_KEY"],
         "X-Api-Resource-Id": os.environ["SPEECH_RESOURCE_ID"],
@@ -130,6 +134,8 @@ async def recognize(pcm):
             ) as ws:
                 stage = "stream"
                 provider_log_id = ws.response.headers.get("X-Tt-Logid", "-")
+                if include_words:
+                    return await exchange(ws, pcm,include_words=True)
                 return await exchange(ws, pcm)
     except Exception as exc:
         if isinstance(exc, FinalResponseTimeout):

@@ -125,6 +125,9 @@
   const headers={'Content-Type':'application/json','X-Learning-Client':'1','X-Alan-Account-Scope':scope};
   const jobs=new Map();
   async function handle(method,params){
+    if(method==='bookOpened'){
+      await fetch('/api/workspace/continuations/book/opened',{method:'POST',headers,body:JSON.stringify({id:params.id})});return {}
+    }
     if(method==='cancelAsk'){jobs.get(params.job)?.abort();return {}}
     if(method==='config'||method==='settings')return {enabled:true,embedded:true};
     if(['listBooks','readBook','saveBook'].includes(method)){

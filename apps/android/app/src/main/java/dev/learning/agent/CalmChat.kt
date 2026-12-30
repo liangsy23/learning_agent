@@ -1,5 +1,6 @@
 package dev.learning.agent
 
+import org.json.JSONObject
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -91,17 +92,22 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
         !client.chatSearchOpen && !client.chatHistoryOpen && draftEmpty && !quiet &&
         client.mode == LearningMode.Auto && client.chatContext == null && client.chatAttachmentIds.isEmpty() && !speech && !add && selected == null
     val showLoading = !client.chatLoaded && client.chatNotice.isBlank()
-    val showEmpty = client.chatLoaded && client.messages.isEmpty() && contextPage == null && readingId.isBlank()
-    var allSubjects by rememberSaveable(client.conversationId,readingId){mutableStateOf(false)}
-    val firstForPaper=remember(client.conversationId,readingId,client.chatLoaded){
-        if(readingId.isBlank() || !client.chatLoaded)0 else {
+    val clip=client.chatContext?.takeIf{it.has("recording_id")&&it.has("segment")}
+    val focusKey=if(clip==null)readingId else clip.optString("recording_id")+":"+clip.optInt("segment")
+    val showEmpty = client.chatLoaded && client.messages.isEmpty() && contextPage == null && focusKey.isBlank()
+    var allSubjects by rememberSaveable(client.conversationId,focusKey){mutableStateOf(false)}
+    val firstForPaper=remember(client.conversationId,focusKey,client.chatLoaded){
+        if(focusKey.isBlank() || !client.chatLoaded)0 else {
             val rows=client.messages
-            val index=rows.indexOfLast{it.role=="user"&&it.data.optJSONObject("context")?.
-                optJSONObject("source")?.optString("asset_id")==readingId}
+            val index=rows.indexOfLast{row ->
+                val src=row.data.optJSONObject("context")?.optJSONObject("source")
+                row.role=="user" && src!=null && if(clip==null)src.optString("asset_id")==readingId
+                else src.optString("recording_id")==clip.optString("recording_id") && src.optInt("segment",-1)==clip.optInt("segment")
+            }
             if(index>=rows.size-2 && index>=0)index else rows.size
         }
     }
-    val filtered=readingId.isNotBlank()&&!allSubjects&&contextPage==null&&!client.chatSearchOpen
+    val filtered=focusKey.isNotBlank()&&!allSubjects&&contextPage==null&&!client.chatSearchOpen
     val previewRun = client.chatPreviewRunId.takeIf { showLive && client.chatLoaded && client.chatBusy }
     val showQuestion = showLive && client.chatWaiting
     val visibleMessages = remember(contextPage,client.messages,showQuestion,client.chatPreviewRunId,filtered,firstForPaper) {
@@ -420,6 +426,7 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
                             else->message.text
                         }
                         CalmBubble(mainText, message.role == "user", highlighted = focused==message.id, extra = {
+                            message.data.optJSONObject("classroom_clip")?.let { clip -> ClassroomReplay(clip,openFile) }
                             message.data.optJSONObject("comparison")?.let { pair ->
                                 ComparisonSources(client,message,pair,openFile)
                             }
@@ -594,11 +601,11 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
                 }
                 if(filtered && visibleMessages.isEmpty() && !showLoading && previewRun==null)item(key="paper-empty"){
                     Column(Modifier.fillParentMaxHeight(.95f).padding(vertical=18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-                        Text(if(client.chatContext?.optJSONObject("workspace")?.has("selection")==true)"想问框里的哪一步？" else "一起看看？",
+                        val selectedBox=client.chatContext?.optJSONObject("workspace")?.has("selection")==true
+                        val suggestion=when {clip!=null->"老师在这里强调了什么？";selectedBox->"这里是怎么推出来的？";else->"这一页在讲什么？"}
+                        Text(when{clip!=null->"关于这段课堂原声";selectedBox->"想问框里的哪一步？";else->"一起看看？"},
                             fontSize=18.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold)
-                        if(client.chatDraft.isBlank())OutlinedButton(onClick={
-                            client.extendDraft(if(client.chatContext?.optJSONObject("workspace")?.has("selection")==true)"这里是怎么推出来的？" else "这一页在讲什么？")
-                        }){Text(if(client.chatContext?.optJSONObject("workspace")?.has("selection")==true)"这里是怎么推出来的？" else "这一页在讲什么？")}
+                        if(client.chatDraft.isBlank())OutlinedButton(onClick={client.extendDraft(suggestion)}){Text(suggestion)}
                         if(firstForPaper>0)TextButton(onClick={allSubjects=true}){Text("此前对话",color=CalmMuted)}
                     }
                 }else if(filtered && firstForPaper>0)item(key="paper-older"){
@@ -658,7 +665,7 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
                 modifier=Modifier.padding(horizontal=18.dp),fontSize=13.sp,color=CalmMuted)
         }
         if(client.mode!=LearningMode.Exam && client.mode!=LearningMode.Research && !client.chatWaiting &&
-            client.chatContext?.optJSONObject("workspace")?.optJSONObject("selection")==null)client.lineTrial?.let { trial ->
+            client.chatContext?.has("recording_id")!=true && client.chatContext?.optJSONObject("workspace")?.optJSONObject("selection")==null)client.lineTrial?.let { trial ->
             Row(Modifier.padding(start=14.dp).background(Color(0xffedf4ff),RoundedCornerShape(14.dp)),
                 verticalAlignment=Alignment.CenterVertically) {
                 TextButton(onClick={followQuote(trial.optString("message_id"))}){Text(lineCaption(trial))}
@@ -940,6 +947,27 @@ private fun CalmBubble(text: String, mine: Boolean, highlighted:Boolean=false, s
                         extra?.invoke()
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClassroomReplay(clip:JSONObject, open:(JSONObject)->Unit) {
+    val label=remember(clip){
+        java.text.SimpleDateFormat("M 月 d 日",java.util.Locale.CHINA).format(java.util.Date(clip.optLong("lesson_starts")*1000L))
+    }
+    Surface(onClick={open(clip)},shape=RoundedCornerShape(14.dp),color=Color(0xfff3f6fb),
+        modifier=Modifier.padding(top=10.dp)) {
+        Row(Modifier.padding(horizontal=14.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(34.dp).background(Color(0xffe3ecfe), CircleShape),contentAlignment=Alignment.Center) {
+                Text("▶",color=CalmBlue,fontSize=14.sp)
+            }
+            Column {
+                Text(clip.optString("course")+" · "+label,fontSize=14.sp)
+                Text("回听原声　"+recordingClock(clip.getLong("start_ms"))+"–"+recordingClock(clip.getLong("end_ms")),
+                    color=CalmMuted,fontSize=13.sp)
             }
         }
     }

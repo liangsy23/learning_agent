@@ -112,20 +112,29 @@ function PeekConversation({source,request}:{source:StudySource;request:Api}){
 function PeekRecording({source,recording}:{source:StudySource;recording?:Recording}){
   const list=recording?.segments||[]
   const index=source.segment??Math.max(0,list.findLastIndex(s=>s.start_ms<=(source.start_ms||0)))
-  const start=source.start_ms??list[index]?.start_ms??0
+  const start=source.play_ms??source.start_ms??list[index]?.start_ms??0
+  const end=useRef(source.end_ms)
   const player=useRef<HTMLAudioElement>(null)
   const [missing,mark]=useState(false)
   const canPlay=recording&&!recording.audio_released&&recording.audio_available!==false&&!missing
   const play=(ms:number)=>{
     if(!player.current)return
+    end.current=ms===start?source.end_ms:undefined
     player.current.currentTime=ms/1000
     void player.current.play().catch(()=>{}) // The native controls remain available when autoplay is blocked.
   }
   return <article className="peek-note peek-context">
     <div className="peek-player">{canPlay?<audio ref={player} aria-label="回听原声" controls preload="metadata"
         src={`/api/classroom/recordings/${recording.id}/audio`} onLoadedMetadata={()=>play(start)}
-        onError={()=>mark(true)}/>:<p role="status">{recording?.audio_released?'原声已清理，保留课堂转写。':'暂时无法播放这段原声。'}</p>}
+         onTimeUpdate={e=>{
+           const audio=e.currentTarget
+           if(end.current&&audio.currentTime*1000>=end.current){
+             end.current=undefined;audio.pause()
+           }
+         }} onError={()=>mark(true)}/>:<p role="status">{recording?.audio_released?'原声已清理，保留课堂转写。':'暂时无法播放这段原声。'}</p>}
+      {canPlay&&source.end_ms&&<button className="evidence-link" onClick={()=>play(start)}>重听这段</button>}
       <small>课堂转写可能有误{canPlay?'，点时间回听核对。':'。'}</small></div>
+    {source.quote&&<section data-focus="true"><p>{source.quote}</p></section>}
     {!list.length&&<p>暂时无法读取这段转写。</p>}
     {list.slice(Math.max(index-2,0),index+6).map(s=>{
       const sec=Math.floor(s.start_ms/1000)

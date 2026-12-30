@@ -396,6 +396,9 @@ internal class PlaybackPages(recording: JSONObject, lesson: JSONObject?) {
     private val id = recording.getString("id")
 
     private fun indexAt(ms:Long)=segments.indexOfFirst { ms>=it.optLong("start_ms") && ms<it.optLong("end_ms") }
+    fun nearby(mark:Int):List<Pair<Int,JSONObject>> =
+        ((mark-1)..(mark+1)).mapNotNull { i -> segments.getOrNull(i)?.let { i to it } }
+
     fun sentence(ms:Long):String? {
         // Older transcripts give the beginning of each sentence only. The next
         // sentence limits the excerpt, but never infer evidence links this way.
@@ -421,9 +424,11 @@ internal class PlaybackPages(recording: JSONObject, lesson: JSONObject?) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun WorkbookAudio(client: Client, source: JSONObject, returnLabel: String = "作业本", openPage: (JSONObject, Long) -> Unit, close: () -> Unit) {
+internal fun WorkbookAudio(client: Client, source: JSONObject, returnLabel: String = "作业本", ask: ((JSONObject)->Unit)? = null, openPage: (JSONObject, Long) -> Unit, close: () -> Unit) {
     val id = source.getString("recording_id")
-    val at = source.optLong("start_ms",0L)
+    val at = source.optLong("play_ms",source.optLong("start_ms",0L))
+    val stopAt=source.optLong("end_ms",0L)
+    var limit by remember(id,at){mutableLongStateOf(stopAt)}
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var player by remember(id,at) { mutableStateOf<MediaPlayer?>(null) }
     var position by remember(id,at) { mutableLongStateOf(source.optLong("resume_ms", at)) }
@@ -463,6 +468,7 @@ internal fun WorkbookAudio(client: Client, source: JSONObject, returnLabel: Stri
             if (running || playing) {
                 position = media.currentPosition.toLong()
                 duration = media.duration.toLong().coerceAtLeast(0L)
+                if(limit>0L && position>=limit){stop();position=at;break}
             }
             playing = running
         }
@@ -471,7 +477,8 @@ internal fun WorkbookAudio(client: Client, source: JSONObject, returnLabel: Stri
         containerColor=MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
             .padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            Text("课堂原声 · " + clock(at), style=MaterialTheme.typography.titleLarge)
+            Text((source.optionalText("course")?:"课堂原声")+" · " + clock(source.optLong("start_ms",at))+
+                (if(stopAt>0) "–"+clock(stopAt) else ""), style=MaterialTheme.typography.titleLarge)
             if(pages?.released==true)Text("原声已清理，保留课堂转写。",color=CalmMuted)
             else if (failed) Text("原声暂时不可用，请检查网络或文件是否还在。")
             else Text(clock(position) + if (duration > 0) " / " + clock(duration) else "",color=CalmMuted)
@@ -481,10 +488,26 @@ internal fun WorkbookAudio(client: Client, source: JSONObject, returnLabel: Stri
                     if (playing) stop()
                     else { if (duration > 0 && position >= duration) position=at; start() }
                 }) { Text(if (playing) "暂停" else "播放") }
-                if(pages?.released!=true)TextButton(onClick={ position=at; start() }) { Text("重听这句") }
+                if(pages?.released!=true)TextButton(onClick={ position=at;limit=stopAt;start() }) { Text("重听这段") }
+                if(ask!=null&&source.has("segment"))TextButton(onClick={stop();ask(source)}){Text("问阿蓝")}
                 TextButton(onClick=close,colors=ButtonDefaults.textButtonColors(contentColor=CalmMuted)){ Text("返回$returnLabel") }
             }
-            pages?.sentence(position)?.let { text->Text(text,style=MaterialTheme.typography.bodyLarge) }
+            if(source.optBoolean("preview")&&source.has("segment")){
+                source.optionalText("quote")?.let { quote ->
+                    Text(quote,style=MaterialTheme.typography.bodyLarge)
+                }
+                Text("附近转写可能有误，可回听核对。",style=MaterialTheme.typography.bodySmall,color=CalmMuted)
+                pages?.nearby(source.getInt("segment"))?.forEach{ (index,segment) ->
+                    val ms=segment.optLong("start_ms")
+                    Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.Top){
+                        TextButton(enabled=pages?.released!=true,onClick={position=ms;limit=0;start()},
+                            contentPadding=PaddingValues(horizontal=4.dp)){Text(clock(ms))}
+                        Text(segment.optString("text"),modifier=Modifier.weight(1f).padding(vertical=9.dp,horizontal=6.dp),
+                            color=if(index==source.optInt("segment"))MaterialTheme.colorScheme.onSurface else CalmMuted,
+                            style=MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }else pages?.sentence(position)?.let { text->Text(text,style=MaterialTheme.typography.bodyLarge) }
             pages?.at(position)?.forEach { target ->
                 TextButton(onClick = {
                     if (playing) position = runCatching { player?.currentPosition?.toLong() }.getOrNull() ?: position

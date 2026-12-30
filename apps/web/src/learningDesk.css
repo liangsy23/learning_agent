@@ -63,10 +63,10 @@
 }
 .alan-desk .desktop-breadcrumb strong{font-size:21px;font-weight:690;color:var(--ink);letter-spacing:-.02em}
 .alan-desk .desktop-topbar{border:0;padding:16px 32px;height:auto;min-height:74px;gap:10px;z-index:6}
-.alan-desk .desktop-topbar:is(.alan-top-schedule,.alan-top-workbook,.alan-top-tasks){
+.alan-desk .desktop-topbar:is(.alan-top-schedule,.alan-top-workbook){
  padding:31px var(--edge) 24px;min-height:95px;
 }
-.alan-desk .desktop-topbar:is(.alan-top-schedule,.alan-top-workbook,.alan-top-tasks) .desktop-breadcrumb strong{font-size:27px}
+.alan-desk .desktop-topbar:is(.alan-top-schedule,.alan-top-workbook) .desktop-breadcrumb strong{font-size:27px}
 .alan-desk .desktop-topbar .desktop-actions{gap:12px}
 .alan-desk .desktop-topbar .desktop-actions :is(.study-add>button,.library-shortcut){
   display:inline-flex;white-space:nowrap;flex:none;width:auto;max-width:none;height:auto;align-items:center;gap:7px;min-height:37px;font-size:14px;border:0;background:white;border-radius:10px;color:var(--ink);padding:7px 11px;cursor:pointer
@@ -84,9 +84,10 @@
  font-size:14px;border:0;color:inherit;background:transparent;text-align:left;border-radius:10px;cursor:pointer;min-height:41px}
 .alan-desk :is(.desktop-topbar .desk-menu,.talk-popover)>button:hover{background:#f2f6fc}
 @media(min-width:761px){
+ .alan-desk{--reading-side:clamp(346px,31vw,516px)}
  .calm-app.desktop-app.alan-desk.paired:not(.rail-collapsed){--rail:76px;grid-template-columns:var(--rail) minmax(0,1fr)}
  .calm-app.alan-desk .desktop-body.desktop-with-assistant>.desktop-assistant{
-   position:relative;inset:auto;width:auto;flex:0 0 clamp(346px,31vw,516px);border-left:1px solid var(--line);box-shadow:none;z-index:4
+   position:relative;inset:auto;width:auto;flex:0 0 var(--reading-side);border-left:1px solid var(--line);box-shadow:none;z-index:4
  }
  .calm-app.alan-desk.paired .desktop-rail{padding:18px 7px 0;display:flex;flex-flow:column;gap:15px}
  .alan-desk.paired .desktop-rail :is(.desktop-rail-scroll,.rail-discover,.rail-collapse-btn,.desktop-brand .alan-brand span,.desktop-user strong,.desktop-user svg){display:none}
@@ -103,7 +104,7 @@
  .alan-desk .desktop-rail .desktop-nav>button{font-size:12px;padding-inline:5px}
  .alan-desk .desktop-rail .desktop-brand{height:auto;padding:0}
  .alan-desk .desktop-rail .desktop-user{justify-content:center}
- .calm-app.alan-desk .desktop-body.desktop-with-assistant>.desktop-assistant{flex-basis:clamp(300px,35vw,360px)}
+ .alan-desk{--reading-side:clamp(300px,35vw,360px)}
 }
 @media(max-width:760px){
  .calm-app.desktop-app.alan-desk{--side:17px;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}

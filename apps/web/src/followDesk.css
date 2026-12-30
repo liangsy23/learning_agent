@@ -1,0 +1,105 @@
+/* One reading column from the heading through the activity list. */
+.desktop-app.alan-desk .desktop-topbar.alan-top-tasks{min-height:0;width:min(100%,876px);margin-inline:auto;border:0;height:76px;padding:26px 32px 8px}
+.desktop-app .alan-top-tasks .desktop-actions{display:flex;align-items:center;gap:6px}
+.desktop-app .alan-top-tasks button.follow-add,.desktop-app .alan-top-tasks button.follow-history{
+ display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;padding:0 12px;border-radius:11px;
+ font-weight:500;font-size:14px;color:#50627a;background:transparent
+}
+.desktop-app .alan-top-tasks button.follow-add{color:#fff;background:#245be1;box-shadow:0 2px 6px #245be12e}
+.desktop-app .alan-top-tasks button.follow-add:hover{background:#144cc9}
+.desktop-app .alan-top-tasks .follow-history[aria-pressed=true],.desktop-app .alan-top-tasks button.follow-history:hover{background:#edf3fc}
+.desktop-app .alan-top-tasks .desktop-actions svg{width:18px;height:18px}
+.desktop-app [data-panel=tasks] .follow-page .calm-content{width:min(100%,876px);max-width:876px;padding:0 32px 68px;margin-inline:auto}
+.desktop-app .follow-page .calm-scroll{padding:0}
+.follow-date-today{font-size:13px;line-height:1.6;color:#637490;margin:2px 0 18px 2px}
+.follow-queue .follow-date{background:linear-gradient(110deg,#eff4ff,#f5f8ff);padding:22px 24px;border-radius:21px;margin-bottom:18px}
+.follow-date-head,.notice-actions,.follow-line,.notice-quotes button span:first-child{display:flex;align-items:center;gap:12px}
+.follow-queue .follow-date-head{gap:18px}
+.follow-date-head>div:nth-child(2){min-width:0;flex:1}
+.follow-date-head h3{font-size:20px;font-weight:650;line-height:1.45;margin:5px 0 0;color:#142a4a;overflow-wrap:anywhere}
+.follow-date-head small{color:#2554b2;font-size:14px;font-weight:500}
+.follow-date-head .fq-menu{align-self:flex-start}
+.date-paper{display:flex;flex-direction:column;align-items:center;flex:none;border-radius:13px;width:62px;background:#fff;box-shadow:0 2px 8px #214b980b;border:1px solid #d9e5fb;font-size:24px;line-height:1.65;color:#142748;font-weight:630;overflow:hidden}
+.date-paper span{width:100%;text-align:center;font-size:13px;line-height:1.85;background:#275ac1;color:white}
+.homework-due{border-top:1px solid #d5e1f8;margin-top:18px;padding:14px 0 0}
+.follow-queue .homework-due>button{background:transparent;padding:4px 0;font-size:16px;line-height:1.5;color:#172d4c;font-weight:600;min-height:34px;text-align:left}
+.follow-queue .homework-due>button>span{display:inline-block;width:17px;height:17px;border-radius:50%;border:1.5px solid #839cbd;background:#ffffff88}
+.follow-queue .homework-due>button:hover{color:#1c54bd;background:none}
+.follow-queue .homework-due>button:hover>span{border-color:#235cc9;box-shadow:0 0 0 3px #dce8ff}
+.follow-queue .homework-due>p{margin:0 0 0 23px;line-height:1.68;color:#546783;font-size:14px}
+.follow-queue .notice-actions{margin:14px 0 0;gap:10px;flex-wrap:wrap}
+.homework-due+.notice-actions{padding-left:23px}
+.follow-queue .notice-actions>button{background:#ffffffdf;border:1px solid #d9e5fa;color:#274670;font-size:13px;min-height:36px;white-space:nowrap;gap:6px;padding:6px 12px}
+.follow-queue button svg{width:17px;height:17px;flex:none}
+.notice-quotes{margin-top:16px;padding-top:12px;border-top:1px solid #d5e1f8}
+.notice-quotes small{font-size:13px;color:#5c718e;font-weight:400}
+.notice-quotes>div+div{margin-top:14px}
+.follow-queue .notice-quotes button{background:#ffffff95;width:100%;justify-content:flex-start;align-items:baseline;font-size:14px;line-height:1.7;text-align:left;color:#223c61;margin-top:6px;padding:10px 12px;gap:15px;font-weight:400}
+.notice-quotes button span:first-child{font-variant-numeric:tabular-nums;color:#255bc4;flex:none;gap:6px}
+.follow-page .follow-queue>h2,.desktop-app .follow-page h2.calm-page-title,.desktop-app .follow-page .calm-section-label{
+ margin:29px 0 8px;padding:0;font-size:17px;font-weight:640;color:#122945;line-height:1.55
+}
+.follow-queue .follow-line,.follow-page .wm-follow article{padding:13px 0;gap:12px}
+.follow-line+.follow-line,.follow-page .wm-follow article+article{border-top:1px solid #e7ecf3}
+.follow-glyph{width:40px;height:40px;flex:none;display:grid;place-items:center;background:#edf3ff;color:#245bd6;border-radius:12px}
+.follow-glyph.green{background:#e3f6f1;color:#167960}
+.follow-glyph svg{width:21px;height:21px}
+.follow-queue .follow-line .follow-info,.desktop-app .follow-page .wm-follow .wm-continue{
+ display:flex;align-items:flex-start;flex-direction:column;gap:4px;color:#172c49;border:0;padding:1px 0;flex:1;min-width:0;
+ background:none;text-align:left;font-size:15px;line-height:1.58;overflow-wrap:anywhere;cursor:pointer
+}
+.follow-info b{font-weight:590;text-wrap:pretty}
+.follow-queue .follow-line button.follow-info:hover,.desktop-app .follow-page .wm-follow .wm-continue:hover{color:#225bbe}
+.follow-info small,.desktop-app .follow-page .wm-follow .wm-continue small{font-weight:400;font-size:13px;color:#64768d}
+.follow-queue .fq-menu{flex:none}
+.follow-queue .fq-menu>button,.follow-queue .follow-line .quiet-action{background:none;color:#536983;padding-inline:9px;min-height:38px}
+.follow-queue .fq-options{right:0;left:auto;min-width:162px}
+.follow-queue .fq-options button{display:flex;align-items:center;justify-content:flex-start}
+.desktop-app .follow-page .wm-follow article{display:flex;align-items:center;border:0;background:none}
+.desktop-app .follow-page .wm-follow .wm-continue b{font-size:13px;font-weight:500;color:#566e93}
+.desktop-app .wm-follow .method-later{position:relative;align-self:flex-start}
+.method-later summary{list-style:none;padding:10px;color:#395270;font-size:13px;cursor:pointer;letter-spacing:2px}
+.method-later .wm-row{position:absolute;top:100%;right:0;z-index:3;background:white;padding:5px;min-width:128px;box-shadow:0 6px 24px #14224020;border:1px solid #e5eaf1;border-radius:12px;display:flex;flex-direction:column}
+.method-later .wm-row button{background:none;text-align:left;padding:10px}
+.method-later .wm-row button:hover{background:#f3f6fa}
+@media(max-width:700px){
+ .desktop-app.alan-desk .desktop-topbar.alan-top-tasks{min-height:0;height:60px;padding:8px 16px}
+ .desktop-app .alan-top-tasks .desktop-actions{gap:1px}
+ .desktop-app [data-panel=tasks] .follow-page .calm-scroll{scrollbar-gutter:auto}
+ .desktop-app .alan-top-tasks button.follow-history,.desktop-app .alan-top-tasks button.follow-add{width:38px;height:38px;padding:0}
+ .desktop-app .alan-top-tasks .follow-add span,.desktop-app .alan-top-tasks .follow-history span{display:none}
+ .desktop-app [data-panel=tasks] .follow-page .calm-content{padding:0 16px calc(86px + env(safe-area-inset-bottom))}
+ .follow-date-today{margin:0 0 12px}
+ .follow-queue .follow-date{padding:16px;border-radius:17px}
+ .follow-queue .follow-date-head{gap:10px}
+ .follow-date-head small{font-size:13px}
+ .date-paper{width:48px;font-size:20px;border-radius:10px}
+ .date-paper span{font-size:12px}
+ .follow-date-head h3{font-size:17px;margin-top:3px}
+ .follow-queue .homework-due>button{font-size:15px}
+ .follow-queue .notice-actions{gap:8px}
+ .follow-queue .notice-actions>button{min-height:40px;padding:6px 9px}
+ .follow-queue .homework-due>p,.notice-quotes small{font-size:13px}
+ .follow-queue .notice-quotes button{align-items:flex-start;gap:9px;padding:9px;line-height:1.5}
+ .follow-queue .follow-line{gap:6px}
+ .follow-queue .follow-line .quiet-action{padding-inline:6px;font-size:13px}
+ .follow-queue .follow-line .fq-menu>button{padding:7px;min-width:34px}
+ .follow-line .follow-glyph{width:34px;height:34px;border-radius:10px}
+ .follow-queue .follow-line .follow-info{font-size:14px}
+ .follow-line .follow-info small{font-size:12px}
+}
+@media(max-width:360px){
+ .follow-glyph{display:none}
+ .homework-due+.notice-actions{padding-left:0}
+}
+
+.follow-queue .follow-date-head .exam-evidence{padding:4px 8px;min-height:40px;background:none;font-size:13px;font-weight:500;color:#2653a4;vertical-align:baseline}
+.follow-date-head .exam-evidence svg{width:17px;height:17px}
+.follow-queue .notice-quotes .listen-context{display:block;margin:2px 0 6px}
+
+@media(min-width:761px){
+ .desktop-app.alan-desk .desktop-main:has(>[data-panel=tasks].desktop-with-assistant) .desktop-topbar.alan-top-tasks{
+  width:min(calc(100% - var(--reading-side)),876px);
+  margin-left:max(0px,(100% - var(--reading-side) - 876px)/2);margin-right:auto
+ }
+}

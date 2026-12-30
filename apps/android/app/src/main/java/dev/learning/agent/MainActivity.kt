@@ -1115,7 +1115,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                 payload.put("method_state", JSONObject().put("kind", session.kind)
                     .put("session_id", session.id).put("step", session.step + 1))
             }
-            if(mode!=LearningMode.Exam && mode!=LearningMode.Research &&
+            if(mode!=LearningMode.Exam && mode!=LearningMode.Research && chatContext?.has("recording_id")!=true &&
                 chatContext?.optJSONObject("workspace")?.optJSONObject("selection")==null)
                 lineTrial?.let { payload.put("line_state",it) }
             quote?.let { payload.put("quoted_message_id", it.id) }

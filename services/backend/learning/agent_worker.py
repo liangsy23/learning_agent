@@ -517,6 +517,19 @@ async def execute(key, lease, *, local_turn=None):
             from .semester import execute as semester_job
             await semester_job(run,lease,interrupted)
             return
+        if run["payload"].get("classroom_question"):
+            from .classroom_exchange import solve as solve_clip
+            def check_clip():
+                with sessions() as db:
+                    return solve_clip(db,run,ref["origin"])
+            store.persist(key,lease,"status",{"label":"核对标记附近的课堂原话"})
+            try:
+                found = await study_calls.run(check_clip,cancelled=interrupted,timeout=120)
+            except study_calls.Interrupted:
+                store.finish(key,lease,"cancelled" if interrupted() else "failed",error="这次核对用时过长，请重试。")
+                return
+            store.finish(key,lease,"completed",clip=found)
+            return
         if run["payload"].get("exam_dialogue"):
             from .exam_dialogue import prepare as prepare_exam
             def plan_exam():

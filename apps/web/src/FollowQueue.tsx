@@ -6,17 +6,20 @@ import ChatMarkdown from './ChatMarkdown'
 import {ProgressDetails} from './AgentProducts'
 import {agentCall,type AgentRun} from './AgentClient'
 
+import {FollowDate,type Notice} from './FollowDate'
+import './followDesk.css'
 type Problem={prompt:string;choices:string[]}
 type Response={pick:number;reason:string}
 type Graded=Response & {correct:boolean;answer:string;explanation:string}
-type Card={
- key:string;kind:'semester'|'question'|'change'|'check'|'research'|'exam'|'practice';title:string;reason:string;status:string;
+type Card=Notice & {
+ mark?:StudySource;related?:StudySource;
+ key:string;kind:'notice'|'semester'|'question'|'change'|'check'|'research'|'exam'|'practice';title:string;reason:string;status:string;
  book?:string;pageId?:string;course_id?:string;message_id?:string;note_id?:string;committing?:boolean;source?:StudySource;conversation?:string;report?:string;exam?:string;
  state?:string;run?:string;updated?:number;ends?:number;questions?:Problem[];result?:{answers:Graded[]}
 }
 const route='workspace/continuations'
-const labels={semester:'复习提纲',question:'课堂标记',change:'课堂更正',check:'作业要求',research:'深度研究',exam:'模拟考试',practice:'自愿复练'}
-const handled:Record<string,string>={later:'已稍后',ignored:'已忽略',done:'已完成'}
+const labels={notice:'课堂安排',semester:'复习提纲',question:'课堂标记',change:'课堂更正',check:'作业要求',research:'深度研究',exam:'模拟考试',practice:'自愿复练'}
+const handled:Record<string,string>={passed:'已过期',unconfirmed:'未确认',filed:'已归档',quiet:'暂时收起',later:'已稍后',ignored:'已忽略',done:'已完成'}
 
 function ResearchProgress({id,updated}:{id:string;updated?:number}){
  const [expanded,toggle]=useState(false),[attempt,retry]=useState(0)
@@ -45,15 +48,15 @@ function elapsed(ms:number){
  const pad=(val:number)=>String(val).padStart(2,'0')
  return (t>=3600?Math.floor(t/3600)+':':'')+pad(Math.floor(t/60)%60)+':'+pad(t%60)
 }
-export function FollowQueue({onQuestionRecordings,originFor,request,open,goBook,goExam,showReport}: {onQuestionRecordings?:(ids:string[])=>void;originFor?:OriginFor;request:Api;open:(s:StudySource)=>void;
+export function FollowQueue({history,ask,remind,onQuestionRecordings,originFor,request,open,goBook,goExam,showReport}: {history?:boolean;ask?:(s:StudySource)=>void;remind:(title:string)=>void;onQuestionRecordings?:(ids:string[])=>void;originFor?:OriginFor;request:Api;open:(s:StudySource)=>void;
  showReport?:(id:string,conversation:string)=>void;
  goBook:(id:string,pageId?:string)=>void;goExam:(id:string)=>void}){
- const [items,set]=useState<Card[]>([]),[error,warn]=useState(''),[busy,mark]=useState(''),[more,show]=useState(false)
- const [menu,setMenu]=useState('')
+ const [items,set]=useState<Card[]>([]),[error,warn]=useState(''),[busy,mark]=useState('')
+ const [menu,setMenu]=useState(''),[graded,retain]=useState('')
  // Every classroom question also feeds the separate short suggestion list.
  // A question can link to a later explanation, so segment numbers may differ.
  useEffect(()=>{
-  onQuestionRecordings?.(items.flatMap(c=>c.kind==='question'&&c.source?.recording_id?[c.source.recording_id]:[]))
+  onQuestionRecordings?.(items.flatMap(c=>c.kind==='question'&&c.mark?.recording_id?[c.mark.recording_id]:[]))
  },[items,onQuestionRecordings])
  useEffect(()=>{
   if(!menu)return
@@ -82,15 +85,16 @@ export function FollowQueue({onQuestionRecordings,originFor,request,open,goBook,
   ++seq.current; inFlight.current=true
   mark(c.key);warn('')
   try{
-   if(op==='note'&&c.source){
-    const {recording_id,segment}=c.source,course_id=c.source.course_id||originFor?.(c.source)?.courseId||undefined
+   const origin=c.mark||c.source
+   if(op==='note'&&origin){
+    const {recording_id,segment}=origin,course_id=origin.course_id||originFor?.(origin)?.courseId||undefined
     await request('workspace/notes',jsonBody({id:crypto.randomUUID(),title:c.kind==='question'?c.reason.split('\n')[0].trim().slice(0,48)||c.title:c.title,content:c.reason,source:{recording_id,segment,course_id}}))
     savedNote(c.key);return
    }
    const next=await request(route+'/'+c.key,jsonBody({op,answers:op==='submit'?answers.current[c.key]:undefined}))
    if(op==='cancel'||op==='retry'){await load();return}
    if(next?.key)set(prev=>prev.map(o=>o.key===c.key?next:o))
-   if(op==='start'||op==='submit'){select(c.key);if(op==='submit')show(true)}
+   if(op==='start'||op==='submit'){select(c.key);if(op==='submit')retain(c.key)}
    else if(['done','later','ignored'].includes(op)){undo(c.key);select('')}
    else undo('')
   }catch(e){warn((e as Error).message||'操作未保存，请重试。')}
@@ -101,14 +105,52 @@ export function FollowQueue({onQuestionRecordings,originFor,request,open,goBook,
   const old=c.status!=='active',isOpen=expanded===c.key,lock=!!busy
   const values=answers.current[c.key]??(answers.current[c.key]=[{pick:-1,reason:''},{pick:-1,reason:''}])
   const command=(op:string,name:string,disabled=false)=><button type="button" disabled={lock||disabled} onClick={()=>void action(c,op)}>{name}</button>
-  const source=c.source,origin=source&&originFor?.(source)
-  const metadata=[c.kind==='question'&&(origin?.name||source?.course)?null:labels[c.kind],origin?.name||source?.course,origin?.date,
-    source?.recording_id&&source.start_ms!=null?(c.kind==='question'&&c.reason.includes('\n可能相关 · ')?'讲解位置 ':'录音 ')+elapsed(source.start_ms):''].filter(Boolean).join(' · ')
-  const [question,context]=c.kind==='question'?c.reason.split('\n可能相关 · '):[]
+  const source=c.mark||c.source,origin=source&&originFor?.(source)
+  const moreActions=(extra?:React.ReactNode)=><div className="fq-menu">
+    <button aria-expanded={menu===c.key} aria-label="更多操作" onClick={()=>setMenu(menu===c.key?'':c.key)}><CalmIcon name="more"/></button>
+    {menu===c.key&&<div className="fq-options" onClick={()=>setMenu('')}>
+      {extra}
+      {!old&&<>{command('later','明天再看')}{command('ignored','收起')}</>}
+    </div>}
+  </div>
+  const metadata=[labels[c.kind],origin?.name||source?.course,origin?.date,
+    source?.recording_id&&source.start_ms!=null?'录音 '+elapsed(source.start_ms):''].filter(Boolean).join(' · ')
+  if(old&&c.kind==='notice')return <article key={c.key} className="follow-line">
+    <span className="follow-glyph"><CalmIcon name="calendar"/></span>
+    <div className="follow-info"><b>{c.course} · {c.title}</b><small>{c.reason} · {handled[c.status]}</small></div>
+    <div className="fq-menu"><button aria-expanded={menu===c.key} onClick={()=>setMenu(menu===c.key?'':c.key)}>原话</button>
+     {menu===c.key&&<div className="fq-options">{c.anchors?.map(a=><button key={a.start_ms} onClick={()=>{setMenu('');open(a)}}>回听 {elapsed(a.start_ms||0)}</button>)}</div>}</div>
+    {c.status==='unconfirmed'?command('done','已交作业'):c.status!=='passed'&&command('active','撤销')}
+  </article>
+  if(c.kind==='question'&&source)return <article key={c.key} className="follow-line">
+    <span className="follow-glyph"><CalmIcon name="sound"/></span>
+    <button type="button" className="follow-info" onClick={()=>open({...source,preview:true})}>
+      <b>{c.title}</b>
+      <small>{[source.course||origin?.name,origin?.date,'课堂标记 '+elapsed(source.start_ms||0),old&&handled[c.status]].filter(Boolean).join(' · ')}</small>
+      {saved===c.key&&<small role="status">已存入笔记</small>}
+    </button>
+    <button className="quiet-action" onClick={()=>open({...source,preview:true})}><CalmIcon name="play"/>回听</button>
+    {moreActions(<>
+      {ask&&<button onClick={()=>ask(source)}>继续提问</button>}
+      {c.related&&<button onClick={()=>open(c.related!)}>听后面的讲解</button>}
+      {command('note',saved===c.key?'已存入笔记':'存为笔记',saved===c.key)}
+      {old&&c.status!=='quiet'?command('active','重新跟进'):command('done','已听懂')}
+      {c.status==='quiet'&&command('active','重新跟进')}
+    </>)}
+  </article>
+  if(c.kind==='semester'&&c.note_id&&c.state==='completed'){
+    const note=()=> open({note_id:c.note_id,course_id:c.course_id})
+    return <article className="follow-line" key={c.key}>
+      <span className="follow-glyph green"><CalmIcon name="note"/></span>
+      <button className="follow-info" onClick={note}><b>{c.title}</b><small>已存入课程笔记{old?' · '+handled[c.status]:''}</small></button>
+      <button className="quiet-action" onClick={note}>查看笔记</button>
+      {old?command('active','重新显示'):moreActions()}
+    </article>
+  }
   return <article key={c.key} className="fq-item">
    <small>{metadata}{old?' · '+handled[c.status]:''}</small>
-   <h3>{question||c.title}</h3>
-   {c.kind==='check'?<details><summary>核对记录</summary><ChatMarkdown text={c.reason}/></details>:question?(context?<p><span className="fq-source">可能相关的讲解</span>{context}</p>:null):<p>{c.reason}</p>}
+   <h3>{c.title}</h3>
+   {c.kind==='check'?<details><summary>核对记录</summary><ChatMarkdown text={c.reason}/></details>:<p>{c.reason}</p>}
    {c.ends&&<p>结束时间 {new Date(c.ends*1000).toLocaleString('zh-CN')}</p>}
    {(c.kind==='research'||c.kind==='semester')&&c.run&&<ResearchProgress key={c.run} id={c.run} updated={c.updated}/>}
    <div className="fq-actions">
@@ -132,13 +174,7 @@ export function FollowQueue({onQuestionRecordings,originFor,request,open,goBook,
     {c.kind==='practice'&&(!c.questions?command('start',busy===c.key?'正在出题…':'试两道新题'):
       <button onClick={()=>select(isOpen?'':c.key)}>{isOpen?'收起':c.result?'查看作答':'继续作答'}</button>)}
     {!activeJob&&c.kind!=='exam'&&!c.result&&(old?command('active','撤销'):command('done','完成'))}
-    {!activeJob&&c.kind!=='exam'&&!c.result&&(!old||c.kind==='question')&&<div className="fq-menu">
-     <button aria-expanded={menu===c.key} aria-label="更多操作" onClick={()=>setMenu(menu===c.key?'':c.key)}><CalmIcon name="more"/></button>
-     {menu===c.key&&<div className="fq-options" onClick={()=>setMenu('')}>
-      {c.kind==='question'&&command('note',saved===c.key?'已存入笔记':'存为笔记',saved===c.key)}
-      {!old&&<>{command('later','明天再看')}{command('ignored','忽略')}</>}
-     </div>}
-    </div>}
+    {!activeJob&&c.kind!=='exam'&&!c.result&&!old&&moreActions()}
    </div>
    {saved===c.key&&<small role="status">已存入笔记</small>}
    {c.state==='completed'&&c.report&&c.conversation&&showReport&&
@@ -159,12 +195,26 @@ export function FollowQueue({onQuestionRecordings,originFor,request,open,goBook,
   </article>
  }
  const previous=items.filter(c=>c.status!=='active'),lastItem=previous.find(c=>c.key===last)
- if(!items.length&&!error)return null
+ const active=items.filter(c=>c.status==='active'||c.key===graded)
+ const dates=new Map<string,Card[]>()
+ for(const c of active.filter(c=>c.kind==='notice')){
+   const key=c.course_id+':'+c.day
+   dates.set(key,[...(dates.get(key)||[]),c])
+ }
+ const visible=active.filter(c=>c.kind!=='notice')
+ const recent=visible.filter(c=>c.state==='completed')
+ const waiting=visible.filter(c=>c.kind==='question'||c.kind==='practice')
+ const jobs=visible.filter(c=>!recent.includes(c)&&!waiting.includes(c))
+ const section=(name:string,list:Card[])=>list.length?<><h2>{name}</h2>{list.map(view)}</>:null
+ if(!active.length&&!error&&!lastItem&&!history)return null
  return <section aria-label="跟进事项" className="follow-queue">
-
   {error&&<p role="alert">{error} <button onClick={()=>void load()}>重试</button></p>}
-  {items.filter(c=>c.status==='active').map(view)}
-  {lastItem&&<p role="status">{handled[lastItem.status]} <button onClick={()=>void action(lastItem,'active')}>撤销</button></p>}
-  {!!previous.length&&<details open={more} onToggle={e=>show(e.currentTarget.open)}><summary>已处理与稍后 · {previous.length}</summary>{previous.map(view)}</details>}
+  {history?<><h2>历史记录</h2>{previous.length?previous.map(view):<p>还没有收起或处理过的事项。</p>}</>:<>
+    {[...dates.entries()].map(([key,group])=><FollowDate key={key} entries={group} open={open} remind={remind} act={action} busy={!!busy}/>)}
+    {lastItem&&<p role="status">{lastItem.status==='done'&&lastItem.action==='homework'?'作业已标为已交':handled[lastItem.status]} <button onClick={()=>void action(lastItem,'active')}>撤销</button></p>}
+    {section('进行中',jobs)}
+    {section('值得回看',waiting)}
+    {section('刚刚完成',recent)}
+  </>}
  </section>
 }

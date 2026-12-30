@@ -288,10 +288,19 @@ def work_once(recording_id=None):
                 "error": stage + "失败，请检查服务配置和网络后重试",
             }
         db.execute(target.values(**values))
+        if values.get("status") in ("transcribed","ready"):
+            from .classroom_notices import enqueue
+            enqueue(db,row.owner,row.id)
     return True
 
 
 if __name__ == "__main__":
     while True:
         if not work_once():
+            try:
+                from .classroom_notices import work_once as check_notices
+                if check_notices(root):
+                    continue
+            except Exception as exc:
+                log.warning("Notice queue unavailable (%s)",type(exc).__name__)
             time.sleep(3)

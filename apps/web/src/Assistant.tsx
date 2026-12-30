@@ -557,7 +557,7 @@ export function Assistant(props: Props) {
           }
         }
       }
-      if(!quick&&!reply&&activeTrial&&!context?.reader?.selection&&chosenMethod!=='exam'&&chosenMethod!=='research')args.line_state=activeTrial;
+      if(!quick&&!reply&&activeTrial&&!context?.recording_id&&!context?.reader?.selection&&chosenMethod!=='exam'&&chosenMethod!=='research')args.line_state=activeTrial;
       if(sendQuote)args.quoted_message_id=sendQuote.id;
       if(files.length)args.attachment_ids=files.map(file=>file.id);
       latest();setReturnTo(null);
@@ -630,11 +630,15 @@ export function Assistant(props: Props) {
     rename===null&&!messageMenu&&!historical&&!context&&!sheet&&!attachments.length&&!knowledgeIds.length&&
     !away&&!studyOpen&&mode==='chat'&&!dragging;
   const [earlier,setEarlier]=useState('');
-  const paperId=[client.conversation?.id,context?.asset_id].join('.');
-  const freshPaper=!!(livePaper&&newPage&&previousSource?.asset_id!==context?.asset_id&&earlier!==paperId&&
-    !searchOpen&&!historical&&!focused&&!returnTo&&!activeTrial&&!quote&&!client.partial);
+  const classroom=!!context?.recording_id&&context.segment!=null&&!context.note_id;
+  const paperId=[client.conversation?.id,context?.asset_id,...(classroom?[context?.recording_id,context?.segment]:[])].join('.');
+  const changedSource=classroom
+    ? previousSource?.recording_id!==context?.recording_id||previousSource?.segment!==context?.segment
+    : livePaper&&newPage&&previousSource?.asset_id!==context?.asset_id;
+  const freshPaper=!!(changedSource&&earlier!==paperId&&
+    !searchOpen&&!historical&&!focused&&!returnTo&&(classroom||!activeTrial)&&!quote&&!client.partial&&!waiting);
   const course=props.suggestionCourse;
-  const suggestions:{label:string;text:string;method?:LearningMethod}[]=compact?[
+  const suggestions:{label:string;text:string;method?:LearningMethod}[]=compact||classroom?[
     passage?{label:'这部分怎么理解？',text:'请讲解我框选的部分。'}:
     {label:context?.note_id?'帮我检查笔记里的思路':context?.segment!=null?'老师在这里强调了什么？':'帮我理清这一页的思路',
       text:context?.note_id?'帮我检查笔记里的思路。':context?.segment!=null?'老师在这里强调了什么？':'帮我理清这一页的思路。'}
@@ -710,7 +714,7 @@ export function Assistant(props: Props) {
         {!loaded&&!client.error&&<p className="calm-muted" role="status">正在载入对话…</p>}
         {loaded&&(!messages.length||freshPaper)&&<div className={'desk-welcome'+(compact?' in-paper':'')}>
           {!compact&&<img src="/brand/alan-avatar.png" alt="" width="57" height="57"/>}
-          <h2>{compact?'一起看看？':method==='exam'?'这次想怎么考？':'今天想学点什么？'}</h2>
+          <h2>{classroom?'关于这段课堂原声':compact?'一起看看？':method==='exam'?'这次想怎么考？':'今天想学点什么？'}</h2>
           {suggestions.map(s=><button type="button" key={s.label} onClick={()=>{
             if(s.method)chooseMethod(s.method);
             if(s.text)setDraft(old=>old?old.trimEnd()+' '+s.text:s.text);
@@ -791,7 +795,7 @@ export function Assistant(props: Props) {
                 if(props.onReference)props.onReference(src,reference.workspace_ref);
                 else props.openStudy(src);
               }}><CalmIcon name={material.asset_id?'file':'mic'}/>
-                {reference.note_id?'查看笔记':material.asset_id?'第 '+(material.page||1)+' 页'+(snapshot?.selection?.kind==='region'?' · 原页选区':snapshot?.selection?.text?' · '+snapshot.selection.text.slice(0,52):' · 查看原页'):'回听第 '+((material.segment||0)+1)+' 段'}
+                {reference.note_id?'查看笔记':material.asset_id?'第 '+(material.page||1)+' 页'+(snapshot?.selection?.kind==='region'?' · 原页选区':snapshot?.selection?.text?' · '+snapshot.selection.text.slice(0,52):' · 查看原页'):'回听课堂标记'}
               </button>}
             {mine&&message.data.can_restore&&<button type="button" className="message-source" disabled={disabled||busy||waiting} onClick={()=>{
               if(draft.trim()||attachments.length||quote)return fail(new Error('当前草稿已保留。请先处理草稿，再取回这条问题。'));
@@ -825,6 +829,10 @@ export function Assistant(props: Props) {
             {mine&&reference?.line_state&&<button type="button" className="talk-reading" onClick={()=>followMessage(reference.line_state!.message_id)}>{lineLabel(reference.line_state)}</button>}
             {!mine&&message.data.line_plot&&<LineExplorer key={message.id} id={message.id} initial={message.data.line_plot}
               change={value=>setTrial({conversation:client.conversation!.id,value})}/>}
+            {!mine&&message.data.classroom_clip&&<button className="classroom-clip" type="button" onClick={()=>props.openStudy(message.data.classroom_clip!)}>
+              <span><CalmIcon name="play"/></span><span>{message.data.classroom_clip.course} · {new Date(message.data.classroom_clip.lesson_starts*1000).toLocaleDateString("zh-CN",{month:'long',day:'numeric'})}
+              <small>回听原声　{chatClock(message.data.classroom_clip.start_ms)}–{chatClock(message.data.classroom_clip.end_ms)}</small></span>
+            </button>}
             {!mine&&message.data.comparison&&<ComparisonSources run={message.run_id} item={message.data.comparison} open={props.openStudy}/>}
             {!mine&&message.data.exam&&<ExamMessage exam={message.data.exam} open={props.onExam} disabled={busy||waiting||disabled}
               edit={choice=>{
@@ -938,7 +946,7 @@ export function Assistant(props: Props) {
       {client.connecting&&<p role="status" className="chat-status-line">正在重新连接，任务记录会保留。</p>}
       <form className="composer-card" onSubmit={(e:FormEvent)=>{e.preventDefault();void sendText(draft);}}>
         {knowledgeIds.length>0&&<div className="composer-context-bar"><button type="button" className="context-chip" onClick={()=>setSheet('knowledge')}>{knowledgeTitles[0]||'资料组'}{knowledgeIds.length>1?' 等 '+knowledgeIds.length+' 组':''}</button><button type="button" aria-label="移除学习资料" onClick={()=>{setKnowledgeIds([]);setKnowledgeTitles([]);}}>×</button></div>}
-        {activeTrial&&!passage&&method!=='exam'&&method!=='research'&&<div className="talk-trial">
+        {activeTrial&&!classroom&&!passage&&method!=='exam'&&method!=='research'&&<div className="talk-trial">
           <button type="button" onClick={()=>followMessage(activeTrial.message_id)}>{lineLabel(activeTrial)}</button>
           <button type="button" aria-label="本次不带圆图参数" onClick={()=>setTrial(undefined)}><CalmIcon name="close"/></button></div>}
         {quote&&<div className="composer-context-bar"><button type="button" className="context-chip" onClick={()=>followMessage(quote.id)}>“ {quote.text.slice(0,72)}</button><button type="button" aria-label="移除引用消息" onClick={()=>setQuoted(null)}>×</button></div>}

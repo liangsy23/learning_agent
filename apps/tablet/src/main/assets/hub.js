@@ -126,7 +126,8 @@
    if(db)await cache.write('prefs',{id:'current',key:book.id,stylus,width,color});
    if(embedded){
     AlanWriter.focus(source().kind==='blank'?right:null);
-    await cache.write('prefs',{id:'workspace',view:'write',book:book.id})
+    await cache.write('prefs',{id:'workspace',view:'write',book:book.id});
+    native('bookOpened',{id:book.id}).catch(()=>{});
    }
    main.replaceChildren();applySplit();position(left);position(right);updateBar();
    if(record)await AlanChat.openRecord(record);

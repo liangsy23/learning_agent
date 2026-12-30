@@ -25,6 +25,9 @@ export type StudySource = {
   course?: string;
   quote?: string;
   start_ms?: number;
+  end_ms?: number;
+  play_ms?: number;
+  lesson_starts?:number;
   name?: string;
   note_id?: string;
   note_title?: string;

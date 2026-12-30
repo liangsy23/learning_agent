@@ -58,6 +58,9 @@ def named(db, table, **values):
     if key is None:
         key = str(uuid4())
         db.execute(table.insert().values(id=key, **values))
+        if table is personal_evidence and values.get("kind")=="student_question":
+            from .continuations import marked
+            marked(db,values["owner"],key,values["segment"])
     return key
 
 

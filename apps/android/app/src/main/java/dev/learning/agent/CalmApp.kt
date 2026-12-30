@@ -88,6 +88,8 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
             "copy" -> {for(i in listOf(3,8))drawRoundRect(color,Offset(i*u,i*u),Size(12f*u,12f*u),androidx.compose.ui.geometry.CornerRadius(2f*u),style=stroke)}
             "edit" -> {line(3f,5f,11f,5f);line(3f,5f,3f,21f);line(3f,21f,19f,21f);line(19f,21f,19f,13f);line(9f,15f,20f,4f);line(9f,15f,13f,14f)}
             "mic" -> {drawRoundRect(color,Offset(8f*u,2f*u),Size(8f*u,13f*u),androidx.compose.ui.geometry.CornerRadius(4f*u),style=stroke);line(5f,12f,5f,16f);line(5f,16f,12f,19f);line(12f,19f,19f,16f);line(19f,16f,19f,12f);line(12f,19f,12f,22f)}
+            "history" -> {drawArc(color,199f,302f,false,Offset(4f*u,4f*u),Size(16f*u,16f*u),style=stroke);line(3f,4f,3f,10f);line(3f,10f,9f,10f);line(12f,7f,12f,12f);line(12f,12f,16f,14f)}
+            "bell" -> {drawArc(color,180f,180f,false,Offset(6f*u,4f*u),Size(12f*u,11f*u),style=stroke);line(6f,9f,5f,15f);line(18f,9f,19f,15f);line(5f,15f,3f,17f);line(19f,15f,21f,17f);line(3f,17f,21f,17f);line(10f,20f,14f,20f)}
             "audio" -> listOf(3f,7f,10f,5f,2f).forEachIndexed { i,h -> val x=4f+4f*i;line(x,12f-h,x,12f+h) }
             else -> {drawRoundRect(color,Offset(4f*u,3f*u),Size(15f*u,19f*u),androidx.compose.ui.geometry.CornerRadius(3f*u),style=stroke);line(8f,8f,15f,8f);line(4f,17f,19f,17f)}
         }
@@ -141,6 +143,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
  val assignment=FileAssignment(assignedCourse,assignedLesson)
  var fromSearch by rememberSaveable { mutableStateOf(false) }
  var writing by remember { mutableStateOf(false) }
+ var followHistory by rememberSaveable {mutableStateOf(false)}
  var addingTask by rememberSaveable { mutableStateOf(false) }
  var menuPage by rememberSaveable { mutableStateOf("") }
  var bookJump by remember { mutableStateOf<JSONObject?>(null) }
@@ -149,7 +152,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
  var examReturnY by rememberSaveable { mutableIntStateOf(0) }
  var examId by rememberSaveable { mutableStateOf<String?>(null) }
  var followReport by rememberSaveable { mutableStateOf<Pair<String,String>?>(null) }
- LaunchedEffect(screen){if(screen!="follow"){addingTask=false;followReport=null}}
+ LaunchedEffect(screen){if(screen!="follow"){addingTask=false;followReport=null;followHistory=false}}
  var startPaper by rememberSaveable { mutableStateOf(false) }
  var secondaryTrail by rememberSaveable { mutableStateOf(listOf<String>()) }
  fun navigate(target:String){if(screen!=target){secondaryTrail=secondaryTrail+screen;screen=target}}
@@ -231,7 +234,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
    if(s.optionalText("message_id")!=null&&s.optionalText("conversation_id")!=null){
      sourceMessage=s;return
    }
-   if ((reader || screen=="learn" && learningSearch || screen=="follow") &&
+   if ((reader || screen=="learn" && learningSearch || screen=="follow" || screen=="chat" && s.optBoolean("preview")) &&
        s.optionalText("recording_id")!=null && s.has("start_ms") &&
        s.optionalText("note_id")==null && s.optionalText("book_id")==null && !s.has("_action")) {
        sourceAudio=JSONObject(s.toString()).put("_fromReader",reader)
@@ -323,7 +326,10 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
         Text("模拟考试",fontSize=14.sp)
     }
     if(screen=="workbook") CalmIcon("plus","新建作业"){bookJump=JSONObject().put("create",true)}
-    if(screen=="follow") CalmIcon(if(addingTask)"close" else "plus",if(addingTask)"收起添加" else "添加跟进"){addingTask=!addingTask}
+    if(screen=="follow"){
+        CalmIcon(if(followHistory)"back" else "history",if(followHistory)"返回跟进" else "历史记录"){followHistory=!followHistory;addingTask=false}
+        CalmIcon(if(addingTask)"close" else "plus",if(addingTask)"收起添加" else "添加提醒"){followHistory=false;addingTask=!addingTask}
+    }
     if(screen=="learn") {
      CalmIcon("mic","课堂录音"){record=true}
      CalmIcon("calendar","课表"){quickWeek=true}
@@ -412,7 +418,8 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
    }
    "calendar"->pages.SaveableStateProvider("calendar"){WeekSchedule(client,recordings,{navigate("settings")},{recordDetails=true},openFiles=::files,back=::back,status=recordingStatus)}
    "files"->pages.SaveableStateProvider("files:${assignment.courseId}:${assignment.lessonId}"){CourseFiles(client,assignment,::read,download={client.selected=it;download.launch(it.name)},back=::back,status=recordingStatus)}
-   "follow"->pages.SaveableStateProvider("follow"){CalmFollowups(client,requestedGoal,{requestedGoal=null},recordings=recordings,openStudy=::read,ask={text->client.chatDraft=text;home("chat")},openExam={id->examReturnY=0;examId=id;startPaper=false;navigate("exams")},
+   "follow"->pages.SaveableStateProvider("follow"){CalmFollowups(client,requestedGoal,{requestedGoal=null},
+    historyMode=followHistory,askMarked={s->home("chat");client.chatContext=JSONObject(s.toString())},recordings=recordings,openStudy=::read,ask={text->client.chatDraft=text;home("chat")},openExam={id->examReturnY=0;examId=id;startPaper=false;navigate("exams")},
     openReport={conversation,message->followReport=conversation to message},adding=addingTask,added={addingTask=false},openPractice={recommendation,conversation,run->
     practiceRecommendation=recommendation;practiceConversation=conversation;practiceRun=run;navigate("practice")
    },quiet=followReport!=null||record||menu||showStudy||memory||reminderSettings||capture.phase!=CapturePhase.IDLE,askStudy={text,hint->home("chat");client.askStudy(text,hint)})}
@@ -436,6 +443,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
      }
    }
  }}
+ BackHandler(!reader && screen=="follow" && sourceAudio==null && (followHistory||addingTask)){followHistory=false;addingTask=false}
  BackHandler(reader&&companion&&wide){closeReadingChat()}
  BackHandler(fromSearch&&!reader&&(screen=="chat" || (screen=="workbook" && !writing))){returnSearch()}
  if(reader&&companion&&!wide){
@@ -499,9 +507,12 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
    MessageEvidence(client,entry,when{reader->"笔记";screen=="follow"->"跟进";else->"对话"},
        open={sourceMessage=null;read(it)}){sourceMessage=null}
  }
- if((!reader && screen in listOf("workbook","learn","follow")) ||
+ if((!reader && screen in listOf("workbook","learn","follow","chat")) ||
       (reader && sourceAudio?.optBoolean("_fromReader")==true && !sourceAudio!!.has("resume_ms")))sourceAudio?.let { entry->
-  WorkbookAudio(client,entry,returnLabel=if(reader)"笔记" else when(screen){"learn"->"搜索结果";"follow"->if(followReport!=null)"研究报告" else "跟进";else->"作业本"},openPage={target,ms->
+  WorkbookAudio(client,entry,returnLabel=if(reader)"笔记" else when(screen){"chat"->"对话";"learn"->"搜索结果";"follow"->if(followReport!=null)"研究报告" else "跟进";else->"作业本"},
+      ask=if(!reader&&screen=="follow"){ clip ->
+          home("chat");client.chatContext=JSONObject(clip.toString())
+      }else null,openPage={target,ms->
    if(reader)sourceAudio=null
    else {sourceAudio=JSONObject(entry.toString()).put("resume_ms",ms);parent=screen}
    openStudy(target)

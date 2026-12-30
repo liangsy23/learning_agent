@@ -190,3 +190,7 @@ dialog.source-peek::backdrop{background:#15243a2b}
 .peek-context p{margin:6px 0;line-height:1.8}
 .peek-player{position:sticky;top:0;padding:16px 0 12px;background:white}
 .peek-player audio{width:100%}
+
+.peek-note .peek-player .evidence-link{min-height:36px;margin-inline-end:12px;font-size:14px;padding:4px 12px;border-radius:9px;background:#edf3fb;text-decoration:none}
+.peek-player small{color:#68758a;line-height:1.65}
+.peek-player audio{display:block;margin-bottom:8px}

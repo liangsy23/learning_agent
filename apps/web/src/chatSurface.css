@@ -353,3 +353,9 @@
 .wm-research>.research-progress{width:min(100%,740px);margin:0 auto;padding:0 12px 6px;font-size:13px}
 .wm-research>.research-progress summary{cursor:pointer;padding:6px}
 .wm-research>.research-progress p{margin:6px 0}
+
+button.classroom-clip{border:0;display:flex;align-items:center;gap:12px;margin:14px 0 6px;max-width:100%;padding:12px 18px 12px 12px;border-radius:14px;background:#f4f7fb;color:#213656;text-align:left;font-family:inherit;font-weight:500;font-size:14px;line-height:1.5;cursor:pointer}
+button.classroom-clip:hover{background:#edf3fc}
+.classroom-clip span:first-child{background:#e0eafd;flex:none;width:35px;height:35px;display:grid;place-items:center;border-radius:50%;color:#245bbd}
+.classroom-clip svg{width:18px;height:18px}
+.classroom-clip small{display:block;font-size:13px;line-height:1.5;color:#596c84;font-variant-numeric:tabular-nums;font-weight:400}

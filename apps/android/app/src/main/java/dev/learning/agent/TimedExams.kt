@@ -137,7 +137,10 @@ private fun ExamPaper(client: Client, initial: JSONObject, back: () -> Unit, sta
     val dirty = answers != paper.examAnswers()
     val result = paper.optJSONObject("result")
     val scroll=rememberScrollState(returnY)
-    val positions=remember(id){mutableMapOf<Int,Int>()}
+    val positions=remember(id){mutableStateMapOf<Int,Int>()}
+    val activeQuestion by remember(id,scroll){derivedStateOf {
+        positions.filterValues{it<=scroll.value+2}.keys.maxOrNull()?:0
+    }}
     var wave by remember(id){mutableStateOf<JSONObject?>(null)}
     wave?.let{WaveDialog(it,client){wave=null}}
     val unsavedInk = remember(id) { mutableStateMapOf<Int,Boolean>() }
@@ -221,7 +224,10 @@ private fun ExamPaper(client: Client, initial: JSONObject, back: () -> Unit, sta
       Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=8.dp)){
             answers.indices.forEach{i->
-                TextButton(onClick={scope.launch{positions[i]?.let{scroll.animateScrollTo(it)}}}){
+                TextButton(onClick={scope.launch{positions[i]?.let{scroll.animateScrollTo(it)}}},
+                    colors=ButtonDefaults.textButtonColors(
+                        containerColor=CalmBlue.copy(alpha=if(activeQuestion==i).09f else 0f),
+                        contentColor=if(activeQuestion==i)CalmBlue else CalmMuted)){
                     Text((i+1).toString()+(if(missing(i))" 未答" else " 已答"))
                 }
             }

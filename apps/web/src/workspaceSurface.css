@@ -23,10 +23,7 @@
 .desktop-app .desktop-page:not(.desktop-reader){max-width:var(--page-width);margin-inline:auto}
 .desktop-app [data-panel=workbook]>.desktop-surface{overflow:hidden}
 .desktop-app .desktop-surface>.workspace-workbook[hidden]{display:none}
-.desktop-app [data-panel=tasks] .follow-page .calm-content{
- max-width:var(--page-width);width:100%;margin:0 auto;padding:12px var(--page-inset) 80px
-}
-.desktop-app .follow-page .calm-scroll{scroll-padding:20px;scrollbar-gutter:stable}
+.desktop-app .follow-page .calm-scroll{scroll-padding:20px;scrollbar-gutter:stable both-edges}
 .desktop-app .follow-page .alan-sentence{margin:10px 0 12px;box-shadow:none}
 .desktop-app .follow-page .alan-sentence:focus-within{border-color:#6d90d1;box-shadow:0 0 0 3px #346cd515}
 .desktop-app .follow-page .alan-sentence input:focus{outline:0;box-shadow:none}

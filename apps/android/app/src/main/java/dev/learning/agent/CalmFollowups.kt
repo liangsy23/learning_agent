@@ -58,6 +58,7 @@ internal fun CalmFollowups(
     openStudy: (JSONObject) -> Unit, ask: (String) -> Unit,
     quiet: Boolean = false, askStudy: StudyQuestion = client::askStudy,
     recordings: List<LocalRecording> = emptyList(),
+    historyMode:Boolean=false,askMarked:(JSONObject)->Unit={},
     openExam: (String)->Unit, openReport: (String,String)->Unit, adding: Boolean = false, added: () -> Unit = {}, openPractice: (String, String, String) -> Unit,
 ) {
     var task by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -189,10 +190,22 @@ internal fun CalmFollowups(
                 }){CalmGlyph(if(checking)"more" else "up")}})
             if(checkError.isNotBlank())Text(checkError,color=MaterialTheme.colorScheme.error)
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)) {
+        val visibleList=if(historyMode)androidx.compose.foundation.lazy.rememberLazyListState() else listState
+        LazyColumn(Modifier.align(Alignment.CenterHorizontally).weight(1f).widthIn(max=830.dp).fillMaxWidth(),
+            state=visibleList,contentPadding=PaddingValues(horizontal=16.dp,vertical=10.dp)) {
             item(key="continuations"){
-                Column { FollowQueue(client,openStudy,openExam,openReport,recordings){questionRecordings=it} }
+                Column {
+                    Text(if(historyMode)"历史记录" else java.text.SimpleDateFormat("M 月 d 日　EEEE",java.util.Locale.CHINA).format(Date()),
+                        fontSize=if(historyMode)18.sp else 13.sp,color=if(historyMode)Color(0xff142a4a) else CalmMuted,
+                        modifier=Modifier.padding(bottom=13.dp))
+                    FollowQueue(client,openStudy,openExam,openReport,recordings,historyMode,askMarked,remind={name->
+                        actionError=""
+                        selectedGoal=goals.firstOrNull{it.optString("title")==name&&!it.optBoolean("completed")}
+                        if(selectedGoal==null){title=name;due=0L;editing=true}
+                    }){questionRecordings=it}
+                }
             }
+            if(!historyMode){
             item(key = "next-step") {
                 StudyNow(client, NextPlace.Follow, openStudy, questionRecordings=questionRecordings,active = !quiet && !sentence &&
                     !editing && selectedGoal == null && scheduledReview == null, compose = ask, ask = askStudy)
@@ -269,7 +282,7 @@ internal fun CalmFollowups(
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
-
+            }
         }
     }
     if (sentence) preview?.let{ScheduleSentence(client,line,it,{sentence=false}){id -> newlySaved=id;line="";added();revision++}}
@@ -297,7 +310,7 @@ internal fun CalmFollowups(
                 .padding(horizontal=22.dp,vertical=12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (editing || scheduledReview != null) {
-                    Text(if (scheduledReview != null) "提醒我再练" else if (selectedGoal != null) "修改事项" else "交代一件事",
+                    Text(if (scheduledReview != null) "提醒我再练" else if (selectedGoal != null) "修改事项" else "设置个人提醒",
                         fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
                     scheduledReview?.let { Text(it.getString("title"), fontSize = 16.sp) }
                     if (scheduledReview == null) OutlinedTextField(title, { if (it.length <= 160) title = it },

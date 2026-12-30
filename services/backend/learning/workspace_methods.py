@@ -179,16 +179,21 @@ def visible(owner):
 @router.get("")
 def recent(user: Principal, db: Db, conversation_id: UUID | None = None,
            method: Literal["visual", "socratic", "feynman"] | None = None,
-           limit: int = Query(default=12, ge=1, le=50)):
+           limit: int = Query(default=12, ge=1, le=50), follow: bool = False):
     query = visible(user.id)
     if conversation_id:
         query = query.where(cards.c.conversation_id == str(conversation_id))
+    elif follow:
+        # Include handled entries while grouping. Otherwise dismissing the
+        # newest attempt immediately exposes its older duplicate.
+        query = query.where((cards.c.updated>=now()-3*86400000) |
+                            ((cards.c.status=="later") & (cards.c.resume_at>=now()-86400000)))
     else:
         query = query.where((cards.c.status == "active") |
                             ((cards.c.status == "later") & (cards.c.resume_at <= now())))
     if method:
         query = query.where(cards.c.method == method)
-    rows = db.execute(query.order_by(cards.c.updated.desc()).limit(limit)).mappings().all()
+    rows = db.execute(query.order_by(cards.c.updated.desc()).limit(50 if follow else limit)).mappings().all()
     keys = {key for row in rows for key in (row.first_run, row.latest_run) if key}
     # Keep source details out of the feed. A comparison in a specific
     # conversation can re-open the exact user message through the normal
@@ -206,7 +211,18 @@ def recent(user: Principal, db: Db, conversation_id: UUID | None = None,
             if context.get("source") or context.get("note_id"):
                 anchors[run_id] = message_id
     items = []
+    seen=set()
     for row in rows:
+        if follow and not conversation_id:
+            first="".join(texts.get(row.first_run,"").lower().split())
+            topic=(row.method,first or row.id)
+            if topic in seen:
+                continue
+            seen.add(topic)
+            if row.status in ("ignored","done") or (row.status=="later" and row.resume_at>now()):
+                continue
+            if len(items)>=limit:
+                break
         item = describe(row)
         if row.first_run:
             item.update(first=texts.get(row.first_run, ""), latest=texts.get(row.latest_run, ""))

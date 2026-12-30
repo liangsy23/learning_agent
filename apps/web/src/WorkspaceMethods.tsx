@@ -318,7 +318,7 @@ export function MethodFollowups({onAsk}:{onAsk:(text:string,conversation:string,
   const [undo,retain]=useState<Saved>(),[changing,busy]=useState(false);
   useEffect(()=>{
     let live=true;
-    listMethods('limit=5').then(rows=>{if(live)set(rows)}).catch(()=>{});
+    listMethods('limit=5&follow=true').then(rows=>{if(live)set(rows)}).catch(()=>{});
     return ()=>{live=false};
   },[]);
   async function change(entry:Saved,status:Saved['status']){
@@ -337,11 +337,11 @@ export function MethodFollowups({onAsk}:{onAsk:(text:string,conversation:string,
         <b>{card.action} ↗</b><span>{card.state.kind==='wave'?summary(card.state):card.first?.slice(0,65)}</span>
         <small>{card.reason} · {date(card.updated)}</small>
       </button>
-      <div className="wm-row">
+      <details className="method-later"><summary aria-label="调整学习建议">•••</summary><div className="wm-row">
         <button type="button" disabled={changing} onClick={()=>void change(card,'later')}>明天再看</button>
         <button type="button" disabled={changing} onClick={()=>void change(card,'done')}>完成</button>
-        <button type="button" disabled={changing} onClick={()=>void change(card,'ignored')}>忽略</button>
-      </div>
+        <button type="button" disabled={changing} onClick={()=>void change(card,'ignored')}>收起</button>
+      </div></details>
     </article>)}
     {undo&&<div className="wm-row" role="status">{undo.status==='later'?'明天再显示':undo.status==='done'?'已完成':'已忽略'}
       <button type="button" disabled={changing} onClick={()=>void change(undo,'active')}>撤销</button></div>}

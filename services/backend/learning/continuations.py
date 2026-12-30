@@ -1,5 +1,7 @@
 """The follow-up screen reads owner-scoped objects; it never selects a conversation."""
 import hashlib
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import json
 import re
 import time
@@ -14,7 +16,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from .agent_schema import conversations, messages, runs
 from .auth import Db, Principal
-from .classroom_schema import recordings, personal_evidence
+from .classroom_schema import recordings, personal_evidence, lessons, courses
 from .db import Base
 from .exam_schema import exams
 from .lesson_schema import requirements
@@ -88,9 +90,12 @@ def lesson_items(db, owner, notebooks):
 
 def question_items(db, owner):
     p, r = personal_evidence.c, recordings.c
-    rows = db.execute(sa.select(p.id,p.segment,r.segments,r.id.label("audio")).join_from(
-        personal_evidence, recordings, p.recording_id==r.id).where(
-        p.owner==owner,r.owner==owner,p.kind=="student_question"))
+    l,c=lessons.c,courses.c
+    rows = db.execute(sa.select(p.id,p.segment,r.segments,r.id.label("audio"),l.starts,l.course_id,
+        c.name).select_from(personal_evidence.join(recordings,p.recording_id==r.id)
+        .outerjoin(lessons,sa.and_(l.id==r.lesson_id,l.owner==owner))
+        .outerjoin(courses,sa.and_(c.id==l.course_id,c.owner==owner))).where(
+        p.owner==owner,r.owner==owner,p.kind=="student_question").order_by(l.starts.desc(),p.segment))
     for row in rows:
         parts = row.segments or []
         if not 0<=row.segment<len(parts):
@@ -107,11 +112,76 @@ def question_items(db, owner):
             match=candidate.get("text","").lower()
             return bool(re.search("因为|所以|也就是说|这是由于|原因|因此|换句话|解释|答案|意味着",match)
                         and any(t in match for t in terms))
-        at=next((j for j in range(row.segment+1,len(parts)) if related(parts[j])),row.segment)
-        found=at!=row.segment
-        yield item("question",[row.id,at], "疑问后有相关讲解" if found else "回听标记的疑问",
-                   question["text"]+("\n可能相关 · "+parts[at]["text"] if found else ""),
-                   source=dict(recording_id=row.audio,segment=at,start_ms=parts[at].get("start_ms",0)))
+        # Keep the old decision key even if the previous matcher wandered all
+        # the way to another topic. Its guess never replaces the real mark.
+        old=next((j for j in range(row.segment+1,len(parts)) if related(parts[j])),row.segment)
+        def anchor(i):
+            return dict(recording_id=row.audio,segment=i,start_ms=parts[i].get("start_ms",0),
+                        course=row.name,course_id=row.course_id,preview=True)
+        found=(old!=row.segment and old-row.segment<=7 and
+               0<parts[old].get("start_ms",0)-question.get("start_ms",0)<=100000 and
+               any(t in parts[old].get("text","") for t in re.findall(
+                   r"(?=([\u3400-\u9fff]{3}|[a-zA-Z0-9]{3,}))",question["text"])
+                   if t not in ("这一个","这个时","个时候","就是说","我们就","我们来","对不对","为什么","什么呢")))
+        short=question["text"].strip().strip("，。")
+        if "图解" in short and re.search("误差|偏差",short):
+            short="图解法的读数误差"
+        elif len(short)>37:
+            clauses=[s for s in re.split(r"[。？！?，]",short) if len(s)>7]
+            short=(max(clauses,key=len) if clauses else short)[:44]
+        yield item("question",[row.id,row.segment],short,
+                   question["text"]+("\n可能相关 · "+parts[old]["text"] if found else ""),
+                   _old_key=identity("question",[row.id,old]),stamp=row.starts,
+                   source=anchor(old if found else row.segment),
+                   mark={**anchor(row.segment),"start_ms":max(0,(int(question.get("start_ms",0))-1200)//1000*1000),
+                         "end_ms":(int(question.get("end_ms") or question.get("start_ms",0)+12000)+9999)//1000*1000},
+                   related=anchor(old) if found else None)
+
+
+def marked(db,owner,key,segment):
+    db.execute(insert(decisions).values(owner=owner,key=identity("question",[key,segment]),
+        status="active",until=int(time.time())+2*86400).on_conflict_do_nothing())
+
+
+def related_book(card,name,course,sources):
+    mark=card["mark"]
+    for ref in sources or []:
+        if isinstance(ref,dict) and ref.get("recording_id")==mark["recording_id"] and (
+                ref.get("segment") is None or str(ref.get("segment"))==str(mark["segment"])):
+            return True
+    if not course or course!=mark.get("course_id"):
+        return False
+    tokens=re.findall(r"(?=([\u3400-\u9fff]{3}|[a-zA-Z]{3,}))",name.lower())
+    return any(token in (card["title"]+" "+card["reason"]).lower() for token in tokens
+               if token not in ("小作业","大作业","第一个","课堂上","作业本","课后题"))
+
+
+class OpenBook(BaseModel):
+    id:str=Field(pattern=r"^[a-zA-Z0-9_-]{1,120}$")
+
+
+@router.post("/book/opened")
+def book_opened(body:OpenBook,user:Principal,db:Db):
+    owner=user.id
+    b=books.c
+    book=db.execute(sa.select(b.name,b.content["courseId"],b.content["sources"]).where(
+        b.owner==owner,b.id==body.id)).first()
+    if not book:
+        return {"found":False}
+    c=decisions.c
+    saved={s.key:s for s in db.execute(sa.select(decisions).where(c.owner==owner)).mappings()}
+    for card in question_items(db,owner):
+        prev=saved.get(card["key"]) or saved.get(card["_old_key"])
+        if prev and (prev.status in ("done","ignored") or prev.until>time.time()):
+            continue
+        if related_book(card,*book):
+            db.execute(insert(decisions).values(owner=owner,key=card["key"],status="active",
+                until=int(time.time())+86400).on_conflict_do_update(index_elements=[c.owner,c.key],
+                set_=dict(status="active",until=int(time.time())+86400),
+                where=sa.and_(c.status.in_(["active","later"]),c.until<=time.time())))
+            db.commit()
+            break
+    return {"found":True}
 
 
 def draft_items(db, owner):
@@ -192,14 +262,26 @@ def jobs(db,owner):
 def live(db,owner):
     b=books.c
     refs=db.execute(sa.select(b.id,b.name,b.content["sources"].label("sources")).where(b.owner==owner)).all()
-    yield from jobs(db,owner)
+    from .advice_policy import settings
+    from .classroom_notices import notices
+    zone=ZoneInfo(settings(db,owner).timezone)
+    today=datetime.fromtimestamp(time.time(),zone).date()
+    yield from sorted(notices(db,owner,today),key=lambda x:(x["days"],x["course"],not x["early"]))
+    for card in jobs(db,owner):
+        if (card["kind"] in ("semester","research") and card["state"] in ("completed","cancelled") and
+                datetime.fromtimestamp(card["updated"]/1000,zone).date()<today):
+            card["archive"]="filed"
+        yield card
     yield from lesson_items(db,owner,refs)
-    yield from question_items(db,owner)
+    for card in question_items(db,owner):
+        if card["stamp"] and (today-datetime.fromtimestamp(card["stamp"],zone).date()).days>=3:
+            card["archive"]="quiet"
+        yield card
     yield from draft_items(db,owner)
 
 
 def project(card, saved):
-    value={k:v for k,v in card.items() if k not in ("problem","correction")}
+    value={k:v for k,v in card.items() if k not in ("problem","correction","_old_key","archive")}
     value["status"]="active"
     if saved:
         value["status"]="active" if saved.status=="later" and saved.until<=time.time() else saved.status
@@ -207,6 +289,9 @@ def project(card, saved):
             value["questions"]=[{k:q[k] for k in ("prompt","choices")} for q in saved.exercise]
         if saved.result:
             value["result"]=saved.result
+    if value["status"]=="active" and card.get("archive"):
+        if not saved or saved.until + (86400 if saved.status=="later" else 0)<=time.time():
+            value["status"]=card["archive"]
     return value
 
 
@@ -215,7 +300,7 @@ def list_items(user: Principal, db: Db):
     c=decisions.c
     saved={s.key:s for s in db.execute(sa.select(decisions).where(c.owner==user.id)).mappings()}
     cards={c["key"]:c for c in live(db,user.id)}
-    out=[project(card,saved.get(k)) for k,card in cards.items()]
+    out=[project(card,saved.get(k) or saved.get(card.get("_old_key"))) for k,card in cards.items()]
     # Corrections may be removed when the student revises a page. Keep submitted attempts.
     for key,row in saved.items():
         if key not in cards and row.result and row.result.get("origin"):
@@ -332,7 +417,10 @@ def act(key:str, body:Operation, user: Principal, db:Db):
         db.execute(decisions.update().where(*where).values(status="done",until=0,
             result=dict(answers=graded,origin=origin,at=int(time.time()))))
     else:
-        values=dict(status=body.op,until=int(time.time())+86400 if body.op=="later" else 0)
+        # An undo restores the natural lifetime of an expired date. Reopening a
+        # dormant question explicitly brings it back to the foreground for a day.
+        renew=body.op=="active" and card["kind"] in ("semester","question","research")
+        values=dict(status=body.op,until=int(time.time())+86400 if body.op=="later" or renew else 0)
         db.execute(insert(decisions).values(owner=owner,key=key,**values).on_conflict_do_update(
             index_elements=[c.owner,c.key],set_=values))
     saved=db.execute(query).mappings().one()

@@ -87,7 +87,8 @@ private data class QueueAction(val label:String,val enabled:Boolean=true,val cli
 
 @Composable
 internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->Unit, report:(String,String)->Unit,
-    recordings:List<LocalRecording> = emptyList(),onQuestions:(Set<String>)->Unit = {}) {
+    recordings:List<LocalRecording> = emptyList(),historyMode:Boolean=false,
+    askMarked:(JSONObject)->Unit={},remind:(String)->Unit={},onQuestions:(Set<String>)->Unit = {}) {
     val recordingsById=remember(recordings){recordings.associateBy{it.id}}
     val scope=rememberCoroutineScope()
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
@@ -95,7 +96,7 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
     var busy by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var applied by remember { mutableStateOf("") }
-    var old by rememberSaveable { mutableStateOf(false) }
+    var justGraded by rememberSaveable { mutableStateOf("") }
     var expanded by rememberSaveable { mutableStateOf("") }
     var revision by remember { mutableIntStateOf(0) }
     var last by remember { mutableStateOf("") }
@@ -109,7 +110,7 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
         }
     }
     LaunchedEffect(items,loaded) {
-        if(loaded)onQuestions(items.filter { it.optString("kind")=="question" && it.optString("status")=="active" }
+        if(loaded)onQuestions(items.filter { it.optString("kind")=="question" }
             .mapNotNull{it.optJSONObject("source")?.optionalText("recording_id")}.toSet())
     }
     fun act(card:JSONObject,op:String,answers:JSONArray?=null){
@@ -120,7 +121,7 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
         scope.launch {
             try {
                 if(op=="note"){
-                    val ref=card.getJSONObject("source")
+                    val ref=card.optJSONObject("mark")?:card.getJSONObject("source")
                     val source=JSONObject()
                     listOf("recording_id","segment","course_id").forEach{ k -> if(!ref.isNull(k))source.put(k,ref.get(k)) }
                     client.apiCall("workspace/notes","POST",JSONObject().put("id",UUID.randomUUID().toString())
@@ -132,7 +133,7 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
                     // the replacement card. A retry also allocates a new key.
                     if(op=="cancel"||op=="retry")revision++
                     if(res?.optionalText("key")==id)items=items.map { if(it.optString("key")==id)res else it }
-                    if(op=="start" || op=="submit"){expanded=id;if(op=="submit")old=true}
+                    if(op=="start" || op=="submit"){expanded=id;if(op=="submit")justGraded=id}
                     if(op in setOf("later","ignored","done")){last=id;expanded=""}else last=""
                 }
             }catch(e:CancellationException){throw e}
@@ -141,10 +142,10 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
         }
     }
     if(error.isNotBlank())TextButton(onClick={error="";revision++}){Text("$error · 刷新")}
-    if(items.isEmpty())return
     val previous=items.filter{it.optString("status")!="active"}
-    val active=items-previous.toSet()
-    if(active.isNotEmpty())Text("${active.size} 件待办",color=CalmMuted,fontSize=13.sp)
+    val active=items.filter{it.optString("status")=="active"||it.optString("key")==justGraded}
+    if(historyMode&&loaded&&previous.isEmpty())Text("还没有收起或处理过的事项。",color=CalmMuted)
+    if(items.isEmpty())return
     @Composable fun render(card:JSONObject) {
         val kind=card.getString("kind")
         val id=card.getString("key")
@@ -154,7 +155,11 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
         val q=card.optJSONArray("questions")
         val result=card.optJSONObject("result")?.optJSONArray("answers")
         key(id) {
-            Column(Modifier.fillMaxWidth().padding(vertical=12.dp)){
+            if(kind=="notice"){
+                NoticeHistory(card,read){entry,op->act(entry,op)}
+            }else if(kind=="question"||kind=="semester"&&card.optionalText("note_id")!=null&&card.optString("state")=="completed"){
+                FollowEntry(card,read,askMarked,applied==id){entry,op->act(entry,op)}
+            }else Column(Modifier.fillMaxWidth().padding(vertical=12.dp)){
                 val reason=card.getString("reason").trim()
                 // Only the server's optional related explanation is secondary. A question can span several lines.
                 val marker="\n可能相关 · "
@@ -265,10 +270,23 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
             HorizontalDivider()
         }
     }
-    active.forEach { render(it) }
-    previous.firstOrNull{it.getString("key")==last}?.let{card->TextButton(onClick={act(card,"active")}){Text("撤销上一步")}}
-    if(previous.isNotEmpty()){
-        TextButton(onClick={old=!old}){Text((if(old)"收起" else "已处理与稍后")+" · "+previous.size)}
-        if(old)previous.forEach { render(it) }
+    if(historyMode){previous.forEach { render(it) };return}
+    val (notices,other)=active.partition { it.optString("kind")=="notice" }
+    notices.groupBy{it.optString("course_id")+"-"+it.optString("day")}.forEach{ (id,entries) ->
+        key(id){FollowDate(entries,read,remind){card,op->act(card,op)}}
+    }
+    previous.firstOrNull{it.getString("key")==last}?.let{card->
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Text(if(card.optString("action")=="homework"&&card.optString("status")=="done")"作业已标为已交" else "跟进已更新",color=CalmMuted)
+            TextButton(onClick={act(card,"active")}){Text("撤销")}
+        }
+    }
+    val (finished,open)=other.partition { it.optString("state")=="completed" }
+    val (review,jobs)=open.partition{it.optString("kind") in listOf("question","practice")}
+    listOf("进行中" to jobs,"值得回看" to review,"刚刚完成" to finished).forEach{(title,entries)->
+        if(entries.isNotEmpty()){
+            Text(title,modifier=Modifier.padding(top=17.dp,bottom=4.dp),fontWeight=FontWeight.SemiBold,fontSize=17.sp)
+            entries.forEach{render(it)}
+        }
     }
 }

@@ -222,6 +222,10 @@ private class WorkbookHost(
                     "dictate" -> { dictate(params.getString("id")); JSONObject() }
                     "ask" -> client.askWorkbook(owner, params)
                     "openExam" -> { openExam(); JSONObject() }
+                    "bookOpened" -> {
+                        client.apiCall("workspace/continuations/book/opened","POST",JSONObject().put("id",params.getString("id")))
+                        JSONObject()
+                    }
                     "wave" -> { wave(params); JSONObject() }
                     "cancelAsk" -> { client.cancelWorkbook(owner, params.getString("job")); JSONObject() }
                     "bookCourses" -> bookCourses()

@@ -1,5 +1,8 @@
 export function CalmIcon({name}:{name:string}) {
  const paths:Record<string,React.ReactNode>={
+ sound:<path d="M3 11v2M7 6v12M12 3v18M17 7v10M21 10v4"/>,
+ bell:<path d="M10 20a2.3 2.3 0 0 0 4 0M12 3a6 6 0 0 0-6 6c0 3-.5 5-2 7h16c-1.5-2-2-4-2-7a6 6 0 0 0-6-6z"/>,
+ play:<path fill="currentColor" stroke="none" d="M6 4a1 1 0 0 1 1.5-.85l13 8a1 1 0 0 1 0 1.7l-13 8A1 1 0 0 1 6 20Z"/>,
  note:<><path d="M5 4h14v12l-5 5H5zM14 21v-5h5M8 8h8M8 12h5"/></>,
  thumbtack:<path d="M16 3l5 5-4 1-4 5v3l-6-6h3l5-4zM10 14l-7 7"/>,
  forward:<path d="m9 5 7 7-7 7"/>,
