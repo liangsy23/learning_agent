@@ -119,6 +119,14 @@ def conversation_view(db, owner, key, limit=None, before=None, at=None):
     if reminder_ids:
         from .advice_api import reminder_views
         reminders = reminder_views(db, owner, reminder_ids)
+    exam_ids = {m.data["exam"]["id"] for m in items if (m.data.get("exam") or {}).get("id")}
+    exam_states = {}
+    if exam_ids:
+        from .exam_schema import exams
+        stamp = now_ms() // 1000
+        exam_states = {s.id: "expired" if s.state == "active" and s.ends_at <= stamp else s.state
+                       for s in db.execute(select(exams.c.id, exams.c.state, exams.c.ends_at)
+                           .where(exams.c.owner == owner, exams.c.id.in_(exam_ids)))}
     for message in items:
         value = {k: message[k] for k in ("id", "role", "text", "data", "created", "run_id", "ordinal")}
         if message.data.get("guide_recall_ref"):
@@ -205,6 +213,9 @@ def conversation_view(db, owner, key, limit=None, before=None, at=None):
                 value["data"] = {**value["data"], "activities": cards}
         if value["role"] == "user" and value["run_id"] and value["data"].get("mastery_answer"):
             submissions[value["run_id"]] = value["data"]["mastery_answer"]
+        if exam_id := (value["data"].get("exam") or {}).get("id"):
+            value["data"] = {**value["data"], "exam": {**value["data"]["exam"],
+                                                       "state": exam_states.get(exam_id, "unavailable")}}
         if value["data"].get("products"):
             value["data"] = {**value["data"], "products": public_products(
                 [{"metadata": p} for p in value["data"]["products"]], submissions.get(value["run_id"]))}
@@ -399,7 +410,7 @@ def persist(key, lease_token, kind=None, data=None, native_seq=None, *, attachme
         db.execute(update(runs).where(runs.c.id == key, runs.c.lease == lease_token).values(**changes))
 
 
-def finish(key, lease, state, answer="", error="", *, local_action=False, retry_skill=False, guided=None):
+def finish(key, lease, state, answer="", error="", *, local_action=False, retry_skill=False, guided=None, exam=None):
     with sessions.begin() as db:
         row = db.execute(select(runs).where(runs.c.id == key, runs.c.lease == lease).with_for_update()).mappings().first()
         if not row:
@@ -421,6 +432,13 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
         outputs = db.execute(select(events).where(events.c.run_id == key, events.c.kind.in_(("result", "product", "tool", "files"))).order_by(events.c.id)).mappings().all()
         products = public_products([{"data": event.data} for event in outputs], row.payload.get("mastery_answer"))
         data = {"engine": row.engine, "capability": row.capability}
+        if state == "completed" and not row.cancel_requested and row.payload.get("line_plot") and answer:
+            data["line_plot"] = row.payload["line_plot"]
+        if exam and state == "completed":
+            if row.cancel_requested:
+                state, answer = "cancelled", ""
+            else:
+                data["exam"] = exam
         if state=="completed" and not row.payload.get("navigation") and not row.payload.get("assessment_rule"):
             if row.payload.get("preferences"):
                 data["preferences"] = row.payload["preferences"]
@@ -558,15 +576,15 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
         elif (state == "completed" and not row.cancel_requested and not row.payload.get("background_research")
                 and row.payload.get("workspace_ref")
                 and (answer or products or receipts) and row.payload.get("prepared")):
+            data["context"] = {k: row.payload[k] for k in ("source", "workspace_ref")}
+            if row.payload.get("navigation"):
+                data["context"]["explicit"]=True
             if action := workspace_context.action_for(db, row):
-                data["context"] = {k: row.payload[k] for k in ("source", "workspace_ref")}
-                if row.payload.get("navigation"):
-                    data["context"]["explicit"]=True
                 add_event(db, key, "workspace_action", action)
         if answer or products or receipts:
             assistant_id = append_message(db, row.conversation_id, uuid5(NAMESPACE_URL, key + ":assistant"), "assistant", answer,
                            data, run=key)
-            if state == "completed" and answer:
+            if state == "completed" and answer and not exam and not data.get("line_plot"):
                 from .experiment_worker import after_reply
                 after_reply(db, row, assistant_id, data)
         # DeepTutor persists the grade before generating tutor prose. A later
@@ -587,7 +605,11 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
             waiting=None, updated=now_ms(), lease=None, lease_until=0, **clean))
         db.execute(update(conversations).where(conversations.c.id == row.conversation_id).values(updated=now_ms()))
         local_assessment_reply = row.payload.get("assessment_rule") and not row.dispatched
-        local_study = (private_quiz or skill or row.payload.get("navigation") or row.payload.get("study_action")
+        # An isolated JSON call has no presence in the native agent session.
+        # Advance the cursor only over messages that session has really seen.
+        local_study = (private_quiz or skill or exam or
+                       (row.payload.get("method") == "socratic" and not row.dispatched) or
+                       row.payload.get("navigation") or row.payload.get("study_action")
                        or row.payload.get("material_pending") or row.payload.get("guide_retry_parent")
                        or (row.payload.get("guide_request") and not row.dispatched))
         if state == "completed" and row.native_ref and row.capability != "schedule" and not local_assessment_reply and not local_study:

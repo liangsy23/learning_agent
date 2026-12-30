@@ -39,160 +39,76 @@ private fun JSONObject.examAnswers(): List<String> {
 
 private fun examStatus(value: String) = when (value) {
     "graded" -> "已批改"
+    "ready" -> "待开始"
     "expired" -> "已到时"
     "submitted" -> "待批改"
     else -> "进行中"
 }
 
-private val questionKinds = listOf("单选","多选","判断","填空","计算","简答","论述","证明")
-
 @Composable
-private fun QuestionPlan(counts:List<Int>,apply:(List<Int>)->Unit,close:()->Unit) {
-    var draft by rememberSaveable { mutableStateOf(counts) }
-    val total=draft.sum()
-    AlertDialog(onDismissRequest=close,
-        title={Text("题型与题量 · $total / 12")},
-        text={
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())){
-                Text("总题量不超过 12 题。全部为 0 时按考查内容和时长组卷。",color=CalmMuted,fontSize=13.sp)
-                questionKinds.forEachIndexed { index,label ->
-                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                        Text(label,Modifier.weight(1f))
-                        IconButton(enabled=draft[index]>0,onClick={draft=draft.toMutableList().apply{set(index,get(index)-1)}}){
-                            Text("−",fontSize=20.sp)
-                        }
-                        Text(draft[index].toString(),modifier=Modifier.widthIn(min=22.dp))
-                        IconButton(enabled=total<12,onClick={draft=draft.toMutableList().apply{set(index,get(index)+1)}}){
-                            Text("+",fontSize=20.sp)
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton={TextButton(onClick={apply(draft)}){Text("应用")}},
-        dismissButton={TextButton(onClick=close){Text("取消")}})
-}
-
-@Composable
-internal fun TimedExams(client: Client, back: () -> Unit, status: @Composable () -> Unit, openStudy:(JSONObject)->Unit, initialTopic:String?, initialId:String?=null, fromFollowup:Boolean=false, rememberPaper:(String)->Unit={}, ask:(String)->Unit) {
-    val scope = rememberCoroutineScope()
+internal fun TimedExams(client: Client, back: () -> Unit, status: @Composable () -> Unit, openStudy:(JSONObject)->Unit,
+    startNow:Boolean, initialId:String?=null, fromFollowup:Boolean=false, rememberPaper:(String)->Unit={},
+    plan:()->Unit, ask:(String)->Unit) {
     var selected by rememberSaveable(initialId) { mutableStateOf(initialId.orEmpty()) }
-    var topic by rememberSaveable { mutableStateOf(initialTopic.orEmpty().trim()) }
-    var minutes by rememberSaveable { mutableStateOf(examPlan(initialTopic.orEmpty()).first) }
-    var counts by rememberSaveable { mutableStateOf(questionKinds.map { 0 }) }
-    var editingCounts by rememberSaveable { mutableStateOf(false) }
-    val plan=questionKinds.mapIndexedNotNull { index,label->counts[index].takeIf{it>0}?.let{"$label $it 题"} }.joinToString("、")
-    val requested=topic.trim()+if(plan.isNotBlank())"\n题型与题量以此为准，$plan。" else ""
-    if(editingCounts)QuestionPlan(counts,{counts=it;editingCounts=false},{editingCounts=false})
-    var creating by rememberSaveable { mutableStateOf(initialTopic != null && initialId.isNullOrBlank()) }
-    var createId by rememberSaveable(requested, minutes) { mutableStateOf(UUID.randomUUID().toString()) }
+    var start by rememberSaveable(selected) { mutableStateOf(startNow && selected==initialId) }
     var recent by remember { mutableStateOf(emptyList<JSONObject>()) }
-    var loaded by remember { mutableStateOf(false) }
     var paper by remember(selected) { mutableStateOf<JSONObject?>(null) }
     var error by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
     var reload by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(selected, reload) {
-        error = ""
+    LaunchedEffect(selected,reload,start) {
+        loading=true
+        error=""
         try {
-            if (selected.isEmpty()) {
-                recent = (client.workspace("exams") as JSONArray).objects()
-                loaded = true
-            }
+            if(selected.isEmpty())recent=(client.workspace("exams") as JSONArray).objects()
             else {
-                paper = try { client.workspace("exams/$selected") as JSONObject }
-                catch(e:java.io.IOException) {
-                    if(e is ApiRequestRejected||e is SessionRejected)throw e
-                    delay(300)
-                    client.workspace("exams/$selected") as JSONObject
-                }
+                val path="exams/$selected"
+                val response=if(start)client.workspace("$path/start","POST",JSONObject()) else client.workspace(path)
+                paper=response as JSONObject
             }
-        } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { error = "试卷暂时无法读取，请重试。" }
+        } catch (e:CancellationException) { throw e }
+        catch (e:Exception) { error=if(start)"尚未确认开始状态，请重新读取。" else "试卷暂时无法读取，请重试。" }
+        finally { loading=false }
     }
-    fun leaveList() {
-        if (creating && initialTopic == null) { creating = false; error = "" } else back()
+    fun leave() {
+        if(selected.isEmpty() || fromFollowup && selected==initialId)back()
+        else { selected="";error="" }
     }
-    fun leavePaper() {
-        // A follow-up opens a specific exam directly, without visiting history.
-        if (fromFollowup && selected == initialId) back()
-        else { selected = ""; error = "" }
-    }
-    val detail = paper
-    if (detail != null) {
+    val detail=paper
+    if(detail!=null && detail.optString("state")!="ready"){
         key(selected) {
-            ExamPaper(client, detail, back = ::leavePaper, status, { source ->
-                // The reader replaces this composition. Keep the selected paper
-                // at the navigation level, without adding fields to its source.
+            ExamPaper(client,detail,::leave,status,{ source ->
                 rememberPaper(detail.getString("id"))
                 openStudy(source)
-            }, ask)
+            },ask)
         }
         return
     }
-    BackHandler { if (selected.isNotEmpty()) leavePaper() else leaveList() }
-    CalmSecondaryPage(if (creating) "模拟考试" else "自测记录", { if (selected.isNotEmpty()) leavePaper() else leaveList() }, status,
-        actions = { if (!creating && selected.isEmpty()) TextButton(onClick = {
-            creating = true; createId = UUID.randomUUID().toString(); error = ""
-        }) { Text("新建") } },
-    ) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if (selected.isNotEmpty()) {
-                if (error.isEmpty()) Text("正在读取试卷…", color = CalmMuted)
-            }
-            else if (creating) {
-                if (initialTopic != null) {
-                    Text(if (client.chatAttachmentIds.isNotEmpty() || client.chatContext != null ||
-                            client.quote != null || client.knowledgeIds.isNotEmpty())
-                        "考试带入下方内容和当前课件页或原声。附件与引用仍在对话中，必要条件请写入考查内容。"
-                    else "确认考查内容与时长后开始。对话中的原草稿会保留。", color = CalmMuted)
+    BackHandler { leave() }
+    CalmSecondaryPage(if(selected.isEmpty())"自测记录" else "模拟考试",::leave,status,
+        actions={ if(selected.isEmpty())TextButton(onClick=plan){Text("模拟考试")} }){
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=16.dp),
+            verticalArrangement=Arrangement.spacedBy(10.dp)){
+            when {
+                loading -> Text("正在读取…",color=CalmMuted)
+                error.isNotEmpty() -> {
+                    Text(error,color=MaterialTheme.colorScheme.error)
+                    TextButton(onClick={start=false;reload++}){ Text("重新读取") }
                 }
-                OutlinedTextField(topic, { topic = it }, label = { Text("考查内容") },
-                    maxLines = 6, isError = requested.length > 1600,
-                    supportingText = { if (requested.length > 1600) Text("考查内容和题量要求合计不能超过 1600 字。") },
-                    placeholder = { Text("例如一阶 RC 电路的时间常数") }, modifier = Modifier.fillMaxWidth(), enabled = !busy)
-                if(initialTopic!=null&&client.chatContext?.optionalText("asset_id")!=null)
-                    Text("按当前课件页组卷。可在考查内容写“第 2、6 页”，最多选六页。",color=CalmMuted)
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
-                    OutlinedTextField(minutes, { minutes = it.filter(Char::isDigit).take(3) },
-                        label = { Text("时长（分钟）") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f), enabled = !busy)
-                    OutlinedButton(enabled=!busy,onClick={editingCounts=true},contentPadding=PaddingValues(12.dp)){Text("题型与题量")}
+                detail!=null -> {
+                    Text(detail.optString("topic"),fontSize=18.sp,fontWeight=FontWeight.SemiBold)
+                    Text("共 "+detail.optInt("question_count")+" 题 · "+detail.optInt("minutes")+" 分钟，开始后计时。",color=CalmMuted)
+                    Button(onClick={ start=true }){ Text("开始考试") }
                 }
-                val summary=if(plan.isBlank())examPlan(topic).second else "${counts.sum()} 题 · $plan"
-                Text("题量计划 · "+summary+" · "+minutes+" 分钟", color=CalmMuted)
-                Button(enabled = !busy && topic.isNotBlank() && requested.length <= 1600 && minutes.toIntOrNull() in 1..180, onClick = {
-                    busy = true; error = ""
-                    scope.launch {
-                        try {
-                            val payload=JSONObject().put("id", createId).put("topic", requested).put("minutes", minutes.toInt())
-                            if(initialTopic!=null)client.chatContext?.let{ctx->
-                                val ref=JSONObject()
-                                for(k in listOf("asset_id","course_id","recording_id","segment","page"))
-                                    if(!ctx.isNull(k))ref.put(k,ctx.get(k))
-                                if(ref.length()>0)payload.put("source",ref)
-                            }
-                            val data = client.workspace("exams", "POST", payload) as JSONObject
-                            selected = data.getString("id"); creating = false
-                        } catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { error = "出题未完成，请重试。" }
-                        finally { busy = false }
-                    }
-                }) { Text(if (busy) "正在出题…" else "开始考试") }
-            } else {
-                if (recent.isEmpty() && error.isBlank()) Text(if (loaded) "还没有自测" else "正在读取…", color = CalmMuted)
-                recent.forEach { item ->
-                    val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(item.getLong("started_at") * 1000))
-                    CalmRow(item.getString("topic"), time + " · " + examStatus(item.getString("state"))) {
-                        selected = item.getString("id")
+                recent.isEmpty() -> Text("还没有试卷。可以直接告诉阿蓝想考什么。",color=CalmMuted)
+                else -> recent.forEach { item ->
+                    val time=DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT)
+                        .format(Date(item.optLong("created_at",item.optLong("started_at"))*1000))
+                    CalmRow(item.getString("topic"), time+" · "+examStatus(item.getString("state"))) {
+                        selected=item.getString("id")
                     }
                 }
-            }
-            if (error.isNotEmpty()) {
-                Text(error, color = MaterialTheme.colorScheme.error)
-                if (!creating) TextButton(onClick = { reload++ }) { Text("重新读取") }
             }
         }
     }
@@ -365,6 +281,10 @@ private fun ExamPaper(client: Client, initial: JSONObject, back: () -> Unit, sta
                     TextButton(onClick={ask(("只讲第 "+(i+1)+" 题\n"+item.getString("prompt")+"\n"+
                         (0 until options.length()).joinToString("\n"){('A'+it)+" · "+options.getString(it)}+
                         "\n我的作答："+reviewAnswer(i)+"\n批改："+grade.getString("feedback")+"\n"+grade.optString("explanation")).take(8000))}){Text("只问这一题")}
+                    if(grade.optInt("points")<grade.optInt("max_points")) TextButton(onClick={
+                        ask(("请围绕这道题的错误再给一道变式练习。先让我独立作答，暂不公布答案。\n原题："+item.getString("prompt")+
+                            "\n我的作答："+reviewAnswer(i)+"\n上次反馈："+grade.getString("feedback")).take(8000))
+                    }){Text("按错因再练")}
                     if(WaveTrial.terms(item.getString("prompt")).isNotEmpty())TextButton(onClick={
                         wave=JSONObject().put("title","第 "+(i+1)+" 题").put("id",data?.optString("id"))
                             .put("source",origin).put("text",item.getString("prompt")).put("back","返回第 "+(i+1)+" 题")

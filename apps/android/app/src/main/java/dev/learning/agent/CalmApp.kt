@@ -146,14 +146,28 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
  var examId by rememberSaveable { mutableStateOf<String?>(null) }
  var followReport by rememberSaveable { mutableStateOf<Pair<String,String>?>(null) }
  LaunchedEffect(screen){if(screen!="follow"){addingTask=false;followReport=null}}
- var examTopic by rememberSaveable { mutableStateOf<String?>(null) }
+ var startPaper by rememberSaveable { mutableStateOf(false) }
  var secondaryTrail by rememberSaveable { mutableStateOf(listOf<String>()) }
  fun navigate(target:String){if(screen!=target){secondaryTrail=secondaryTrail+screen;screen=target}}
  fun back(){screen=secondaryTrail.lastOrNull()?:"learn";secondaryTrail=secondaryTrail.dropLast(1)}
  fun files(target:FileAssignment){assignedCourse=target.courseId;assignedLesson=target.lessonId;navigate("files")}
  var pendingMessage by rememberSaveable { mutableStateOf("") }
  var searchOrigin by rememberSaveable { mutableStateOf("learn") }
- fun home(target:String){sourceAudio=null;companion=false;reader=false;trail=emptyList();fromSearch=false;learningSearch=false;learningQuery="";secondaryTrail=emptyList();screen=target}
+ fun closeReadingChat(){
+   companion=false
+   if(client.chatContext?.optBoolean("_paper")==true)client.chatContext=null
+ }
+ fun home(target:String){
+   if(reader)closeReadingChat()
+   sourceAudio=null;companion=false;reader=false;trail=emptyList();fromSearch=false;learningSearch=false;learningQuery="";secondaryTrail=emptyList();screen=target}
+ fun planExam(){
+   client.chooseMode(LearningMode.Exam)
+   home("chat")
+ }
+ fun enterPaper(id:String,start:Boolean){
+   if(reader){resumeReader=source.toString();home("chat")}
+   examId=id;startPaper=start;navigate("exams")
+ }
  fun searchAll(){fromSearch=false;searchOrigin=screen;learningSearch=true;learningQuery="";screen="learn"}
  var photoName by rememberSaveable { mutableStateOf("") }
  val photoDir=java.io.File(context.cacheDir,"study-photos")
@@ -191,7 +205,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
    if (s.optionalText("course_id") == null) s.put("course_id", file.courseId)
   }
   if(reader && source.toString()!=s.toString()) trail=trail+source.toString()
-  companion=false;source=s
+   closeReadingChat();source=s
   reader=true
  }
  fun read(s:JSONObject) {
@@ -251,6 +265,26 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
  val wide=LocalConfiguration.current.screenWidthDp>=700 && LocalConfiguration.current.screenHeightDp>=450
  val destinations=remember { listOf(Triple("chat","chat","对话"),Triple("learn","book","学习"),Triple("workbook","edit","作业本"),Triple("follow","check","跟进")) }
  val showNavigation=(!writing||screen!="workbook"||wide)&&(!reader||wide)&&destinations.any { it.first==screen } && (wide||screen!="learn"||!learningSubpage)
+ val readingChat:@Composable ()->Unit={
+   Column(Modifier.fillMaxSize().imePadding().background(Color.White)) {
+     Row(Modifier.fillMaxWidth().height(54.dp).padding(start=14.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically){
+       Image(painterResource(R.drawable.alan_portrait),contentDescription=null,contentScale=ContentScale.Crop,modifier=Modifier.size(27.dp).clip(CircleShape))
+       Text("阿蓝",Modifier.padding(start=7.dp).weight(1f),fontWeight=FontWeight.SemiBold)
+       CalmIcon("chat","对话记录"){client.chatHistoryOpen=true}
+       TextButton(onClick={
+         val question=client.chatContext
+         if(resumeReader==null)resumeReader=source.toString()
+         home("chat")
+         client.chatContext=question
+       }){Text("展开")}
+       CalmIcon("close","收起阿蓝",::closeReadingChat)
+     }
+     CalmDivider()
+     CalmChat(client,camera=::takePhoto,openExam=::enterPaper,
+       record={record=true},upload={open.launch(arrayOf("*/*"))},openFile=::read,saveFile={client.selected=it;download.launch(it.name)},
+       showGoal={requestedGoal=it;home("follow")},quiet=true,readingId=source.optString("asset_id"))
+   }
+ }
  Scaffold(containerColor=Color.White,contentWindowInsets=WindowInsets(0,0,0,0),
   topBar={if(!reader&&!(screen=="learn"&&learningSubpage)&&(screen in listOf("chat","learn","follow")||screen=="workbook"&&!writing))Column{
    if(screen=="chat"&&!fromSearch) Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal=12.dp)) {
@@ -262,7 +296,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
     Row(Modifier.align(Alignment.CenterEnd)){CalmIcon("search","搜索",::searchAll);if(!wide)CalmIcon("more","更多"){menu=true}}
    } else CalmHeader(when(screen){"learn"->"学习";"workbook"->"作业本";"chat"->"阿蓝";else->"跟进"},
       back=if(fromSearch) ::returnSearch else null,returnLabel=if(fromSearch)"搜索" else null) {
-    if(screen=="workbook") TextButton(onClick={examId=null;examTopic=null;navigate("exams")},
+    if(screen=="workbook") TextButton(onClick=::planExam,
         colors=ButtonDefaults.textButtonColors(contentColor=CalmMuted),contentPadding=PaddingValues(horizontal=6.dp)) {
         Text("模拟考试",fontSize=14.sp)
     }
@@ -291,7 +325,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
       val leftSearchResult=writing && !active && fromSearch && screen=="workbook" && !reader
       writing=active
       if(leftSearchResult)returnSearch()
-  },openExam={examId=null;examTopic=null;navigate("exams")},openSource={entry->
+  },openExam=::planExam,openSource={entry->
       if(entry.has("recording_id"))sourceAudio=entry else read(entry)
   }){if(fromSearch)returnSearch() else if(secondaryTrail.isNotEmpty())back() else home("chat")}
   if (reader) readerStates.SaveableStateProvider(trail.size) {
@@ -318,6 +352,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
    },book={bookJump=it;reader=false;navigate("workbook")},back=::leaveContent,
     markPage={asset,page->review=ReviewStart(asset=asset,page=page)},
     resume=returnToReview?.let{entry->{review=entry}},
+    companionVisible=companion,closeCompanion=::closeReadingChat,
     ask={s->
      if (s.has("resume_page")) resumeReader=JSONObject(source.toString()).put("page",s.getInt("resume_page")).put("resume_viewport",s.optJSONObject("resume_viewport")).toString()
      client.chatContext=s;companion=true
@@ -329,7 +364,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
     })
   }
   else when(screen) {
-   "chat"->pages.SaveableStateProvider("chat"){CalmChat(client,camera=::takePhoto,openExam={examId=null;examTopic=client.chatDraft;navigate("exams")},
+   "chat"->pages.SaveableStateProvider("chat"){CalmChat(client,camera=::takePhoto,openExam=::enterPaper,
     resumeReader=resumeReader?.let { saved -> { resumeReader=null;read(JSONObject(saved)) } },
     dismissResume={resumeReader=null},pendingMessage=pendingMessage,consumed={pendingMessage=""},record={record=true},upload={open.launch(arrayOf("*/*"))},openFile=::read,saveFile={client.selected=it;download.launch(it.name)},
     showGoal={requestedGoal=it;home("follow")}, quiet=record||menu||showStudy||reader||memory||reminderSettings||ime||capture.phase!=CapturePhase.IDLE)}
@@ -339,12 +374,13 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
    }
    "calendar"->pages.SaveableStateProvider("calendar"){WeekSchedule(client,recordings,{navigate("settings")},{recordDetails=true},openFiles=::files,back=::back,status=recordingStatus)}
    "files"->pages.SaveableStateProvider("files:${assignment.courseId}:${assignment.lessonId}"){CourseFiles(client,assignment,::read,download={client.selected=it;download.launch(it.name)},back=::back,status=recordingStatus)}
-   "follow"->pages.SaveableStateProvider("follow"){CalmFollowups(client,requestedGoal,{requestedGoal=null},recordings=recordings,openStudy=::read,ask={text->client.chatDraft=text;home("chat")},openExam={id->examId=id;examTopic=null;navigate("exams")},
+   "follow"->pages.SaveableStateProvider("follow"){CalmFollowups(client,requestedGoal,{requestedGoal=null},recordings=recordings,openStudy=::read,ask={text->client.chatDraft=text;home("chat")},openExam={id->examId=id;startPaper=false;navigate("exams")},
     openReport={conversation,message->followReport=conversation to message},adding=addingTask,added={addingTask=false},openPractice={recommendation,conversation,run->
     practiceRecommendation=recommendation;practiceConversation=conversation;practiceRun=run;navigate("practice")
    },quiet=followReport!=null||record||menu||showStudy||memory||reminderSettings||capture.phase!=CapturePhase.IDLE,askStudy={text,hint->home("chat");client.askStudy(text,hint)})}
    "practice"->FollowupPractice(client,practiceRecommendation,practiceConversation,practiceRun,::back,recordingStatus,::read){text->client.chatDraft=text;home("chat")}
-   "exams"->TimedExams(client,::back,recordingStatus,::read,examTopic,initialId=examId,fromFollowup=secondaryTrail.lastOrNull()=="follow" && examId!=null,rememberPaper={examId=it}){text->
+   "exams"->TimedExams(client,::back,recordingStatus,::read,startPaper,initialId=examId,fromFollowup=secondaryTrail.lastOrNull() in listOf("follow","chat") && examId!=null,rememberPaper={examId=it;startPaper=false},plan=::planExam){text->
+    client.chooseMode(LearningMode.Auto)
     val draft=client.chatDraft
     if(draft.isBlank())client.chatDraft=text
     else if(draft.length+text.length+2<=16000)client.chatDraft=draft+"\n\n"+text
@@ -354,23 +390,21 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
    "advice"->CalmAdvice(client,::back,recordingStatus,::read){text->client.chatDraft=text;home("chat")}
    "settings"->SettingsPage(client,::back,capture.phase==CapturePhase.IDLE,recordingStatus)
   }
- }}}
- BackHandler(fromSearch&&!reader&&(screen=="chat" || (screen=="workbook" && !writing))){returnSearch()}
- if(reader&&companion) {
-  StudyDrawer(false,{companion=false}){
-   Column(Modifier.fillMaxSize().imePadding()){
-    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically){
-     Text("阿蓝",Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
-     TextButton(onClick={
-       if(resumeReader==null) resumeReader=source.toString()
-       home("chat")
-     }){Text("展开为对话")}
-    }
-    CalmChat(client,camera=::takePhoto,openExam={examTopic=client.chatDraft;examId=null;home("chat");navigate("exams")},
-      record={record=true},upload={open.launch(arrayOf("*/*"))},openFile=::read,saveFile={client.selected=it;download.launch(it.name)},
-      showGoal={requestedGoal=it;home("follow")},quiet=true)
+ }
+   if(reader&&companion&&wide) {
+     VerticalDivider(color=Color(0xffe4e9f1))
+     Box(Modifier.fillMaxHeight().width((LocalConfiguration.current.screenWidthDp*.335f).dp.coerceIn(310.dp,438.dp))){
+         readingChat()
+     }
    }
-  }
+ }}
+ BackHandler(reader&&companion&&wide){closeReadingChat()}
+ BackHandler(fromSearch&&!reader&&(screen=="chat" || (screen=="workbook" && !writing))){returnSearch()}
+ if(reader&&companion&&!wide){
+   ModalBottomSheet(onDismissRequest=::closeReadingChat,containerColor=Color.White,
+        dragHandle=null,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){
+       Box(Modifier.fillMaxWidth().fillMaxHeight(if(ime).95f else .73f)){readingChat()}
+   }
  }
  if(showStudy)StudyNow(client,NextPlace.Manual,::read,compose={client.chatDraft=it;home("chat")},
     ask={text,hint->home("chat");client.askStudy(text,hint)},close={showStudy=false})
@@ -391,7 +425,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
   entry("book","接着学"){showStudy=true}
   entry("audio","本机录音与云端原声"){menuPage="audio";recordDetails=true}
   entry("edit","我的笔记"){menuPage="notes";refresh()}
-  entry("check","自测记录"){examId=null;examTopic=null;navigate("exams")}
+  entry("check","自测记录"){examId=null;startPaper=false;navigate("exams")}
   if(screen!="learn")entry("mic","课堂录音"){record=true}
   entry("calendar","课堂建议"){navigate("advice")}
   if(screen=="chat")entry("refresh","刷新对话"){client.loadChat()}

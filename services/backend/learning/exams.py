@@ -25,6 +25,9 @@ class Create(BaseModel):
     topic: Text
     minutes: int = Field(ge=1, le=180)
     source: Source | None = None
+    # Older installed clients enter the test immediately. Chat always waits for Start.
+    defer_start: bool = False
+    whole_chapter: bool = False
 
 
 class Criterion(BaseModel):
@@ -119,6 +122,14 @@ def view(row, detail=True):
     state = "expired" if row.state == "active" and now >= row.ends_at else row.state
     summary = dict(id=row.id, topic=row.topic, minutes=row.minutes,
                    started_at=row.started_at, ends_at=row.ends_at, server_now=now, state=state)
+    summary["question_count"] = len(row.paper)
+    if state == "ready":
+        # started_at on disk is also the ordering key for "recent". Neither
+        # questions nor a running clock leave the server before explicit Start.
+        summary.update(created_at=row.started_at, started_at=0, ends_at=0, source=row.source,
+                       covered_pages=sorted({q["origin"]["page"] for q in row.paper
+                                             if q.get("origin", {}).get("asset_id")}))
+        return summary
     if detail:
         summary.update(source=row.source, revision=row.revision, answers=row.answers,
             question_data=[details(row, i, q) for i, q in enumerate(row.paper)], questions=[{"prompt": q["prompt"],
@@ -139,25 +150,38 @@ def get_exam(key: UUID, user: Principal, db: Db):
     return view(owned(db, user.id, key))
 
 
+@router.post("/{key}/start")
+def start(key: UUID, user: Principal, db: Db):
+    row = owned(db, user.id, key, lock=True)
+    if row.state == "ready":
+        now = int(time.time())
+        db.execute(update(exams).where(exams.c.id == row.id).values(
+            state="active", started_at=now, ends_at=now + 60 * row.minutes))
+    db.commit()
+    return view(owned(db, user.id, key))
+
+
 def page_scope(topic):
     import re
     requested = []
     for match in re.finditer(r"第\s*(\d{1,6}(?:\s*(?:、|,|，|和|至|到|[-–~])\s*\d{1,6})*)\s*页", topic):
         for pair in re.split(r"[,，、和]", match[1]):
             ends = list(map(int, re.split(r"[-–~至到]", pair)))
-            if len(ends)>2 or ends[0]<1 or ends[-1]<ends[0] or ends[-1]-ends[0]>=6:
-                raise HTTPException(422, "请选择至多六页课件，按从小到大填写页码。")
+            if len(ends)>2 or ends[0]<1 or ends[-1]<ends[0] or ends[-1]-ends[0]>=180:
+                raise HTTPException(422, "请选择至多 180 页课件，按从小到大填写页码。")
             requested.extend(range(ends[0],ends[-1]+1))
     pages = list(dict.fromkeys(requested))
-    if len(pages)>6:
-        raise HTTPException(422, "单次组卷最多选择六页课件。")
+    if len(pages)>180:
+        raise HTTPException(422, "单次组卷最多选择 180 页课件。")
     return pages
 
 
-def exam_material(db, owner, source, topic):
+def exam_material(db, owner, source, topic, whole_chapter=False):
     if not source:
         return {}, {}
     pages = page_scope(topic) if source.asset_id else []
+    if source.asset_id and not source.recording_id and (whole_chapter or len(pages) > 6):
+        return chapter_material(db, owner, source, pages)
     pages = pages or [source.page]
     materials, origins = [], {}
     for number in pages:
@@ -165,6 +189,37 @@ def exam_material(db, owner, source, topic):
         materials.append(resolve(db, owner, current))
         origins[number]=current.model_dump(mode="json")
     return materials[0] if len(materials)==1 else materials, origins
+
+
+def chapter_material(db, owner, source, requested):
+    from .library_schema import pages, documents
+    from .library_index import ready
+    from .workspace import asset_for
+    asset = asset_for(db, owner, source.asset_id)
+    if source.course_id and str(source.course_id) != asset.course_id:
+        raise HTTPException(422, "资料与课程不对应")
+    query = (select(pages.c.page, pages.c.body)
+             .join(documents, documents.c.asset_id == pages.c.asset_id)
+             .where(pages.c.asset_id == asset.id, ready()).order_by(pages.c.page))
+    if requested:
+        query = query.where(pages.c.page.in_(requested))
+    rows = db.execute(query.limit(181)).all()
+    if len(rows) > 180:
+        raise HTTPException(422, "这份资料超过 180 页。告诉我这一章的起止页，就能按范围出题。")
+    if requested and set(requested) != {r.page for r in rows}:
+        raise HTTPException(422, "有些页还读不到，请检查课件范围或等资料处理完成。")
+    readable = [(n, " ".join(body.split())) for n, body in rows if body.strip()]
+    if not readable:
+        raise HTTPException(422, "暂时没有读到可出题的课件正文，请选择已处理的课件。")
+    per_page = min(2600, 31000 // len(readable))
+    # Use every readable page, including end-of-chapter applications, with an
+    # explicit per-page bound. No permission to invent an unavailable page.
+    materials, origins = [], {}
+    for number, text in readable:
+        excerpt = text if len(text) <= per_page else text[:per_page*2//3] + " … " + text[-(per_page//3):]
+        materials.append(dict(page=number, excerpt=excerpt))
+        origins[number] = Source(asset_id=asset.id, course_id=asset.course_id, page=number).model_dump(mode="json")
+    return materials, origins
 
 
 def private_question(question, origins):
@@ -185,12 +240,13 @@ def create(body: Create, user: Principal, db: Db):
     key = str(body.id)
     source = body.source.model_dump(mode="json") if body.source else None
     saved = db.scalar(select(exams.c.id).where(exams.c.id == key))
-    info, origins = exam_material(db, user.id, body.source, body.topic) if not saved else ({}, {})
+    info, origins = exam_material(db, user.id, body.source, body.topic, body.whole_chapter) if not saved else ({}, {})
     reservation = insert(exams).values(id=key, owner=user.id, topic=body.topic, minutes=body.minutes,
         source=source, paper=[], answers=[], revision=0, started_at=0, ends_at=0, state="active")
     if db.scalar(reservation.on_conflict_do_nothing().returning(exams.c.id)):
         paper = model(db, user.id, "按总时长和学生要求编一份能在限时内完成的自测。时间短就只出一小题。"
-            "当 course_material 给出多页课件时，每题只针对其中一页，source_page 必须写对应页码。"
+            "当 course_material 给出课件时，依据实际内容出题。每题 source_page 必须是给出的页码中最直接支持答案的一页，不能用幻灯片上印的编号替代。"
+            "要求覆盖全章时题目分布到不同知识点，不要只取开始几页。禁止在题面暗示正确选项。"
             "严格按学生指定题量和题型出题。选择题选项依次写入 options，每项省略字母，多选令 multiple 为真。"
             "每题另给不含答案的提示 hint 和完整解析 explanation。论述等主观题令 subjective 为真。"
             "每题给题面和可独立判分的评分点（含正确推导或结果）；只在私有评分点中写答案。"
@@ -200,7 +256,8 @@ def create(body: Create, user: Principal, db: Db):
                 "topic": body.topic, "minutes": body.minutes, "course_material": info}, Paper)
         now = int(time.time())
         db.execute(update(exams).where(exams.c.id == key).values(paper=[private_question(q, origins) for q in paper.questions],
-            answers=[""] * len(paper.questions), started_at=now, ends_at=now + 60 * body.minutes))
+            answers=[""] * len(paper.questions), started_at=now,
+            state="ready" if body.defer_start else "active", ends_at=0 if body.defer_start else now + 60 * body.minutes))
         db.commit()
     row = owned(db, user.id, key)
     if (row.topic, row.minutes, row.source) != (body.topic, body.minutes, source):
@@ -268,6 +325,8 @@ def help_question(key: UUID, qid: UUID, body: Help, user: Principal, db: Db):
 @router.post("/{key}/submit")
 def submit(key: UUID, user: Principal, db: Db):
     row = owned(db, user.id, key, lock=True)
+    if row.state == "ready":
+        raise HTTPException(409, "请先开始考试。")
     if row.state == "active":
         # Seal before the network call: a model failure can retry grading,
         # and cannot reopen the paper for edits.

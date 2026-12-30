@@ -24,7 +24,7 @@ def requested_method(text):
 
 
 def direct_solution(text):
-    return (not re.search(r"(?:不要|不用|别|不想|不需要|无需).{0,8}(?:答案|解法|解答|推导|直接给|讲解)",text)
+    return (not re.search(r"(?:不要|不用|别|不想|不需要|无需|不必)[^，。！？、,;；!?\n]{0,9}(?:答案|解法|解答|推导|过程|直接给|讲解)",text)
             and bool(re.search(r"(?:直接|完整|详细|全部).{0,9}(?:答案|解法|过程|解答|推导|讲解|解题步骤)|(?:退出|停止|结束|跳过).{0,4}(?:引导|提问|追问)",text)))
 
 

@@ -167,7 +167,7 @@ function RecordingDownload({row,remote,mark}:{row:Saved;remote?:Cloud;mark:(ms:n
  {notice&&<small>{notice}</small>}
  <a href={url} download={'课堂录音-'+row.id+'.wav'}>导出原声</a></>
 }
-export function BrowserRecording({request,lessons,visible=true,owner='',close,marker,openCloud,liveHost}:{liveHost?:RefObject<HTMLElement|null>;openCloud?:(id:string)=>void;marker?:{current:Capture|null};request:Api;lessons:CalmLesson[];visible?:boolean;owner?:string;close:()=>void}){
+export function BrowserRecording({requestedLesson,request,lessons,visible=true,owner='',close,marker,openCloud,liveHost}:{requestedLesson?:{id:string}|null;liveHost?:RefObject<HTMLElement|null>;openCloud?:(id:string)=>void;marker?:{current:Capture|null};request:Api;lessons:CalmLesson[];visible?:boolean;owner?:string;close:()=>void}){
  const [phase,setPhase]=useState('idle'),[seconds,setSeconds]=useState(0),[error,setError]=useState(''),[saved,setSaved]=useState<Saved[]>([]),[uploading,setUploading]=useState(''),[lesson,setLesson]=useState('');
  const [cloud,setCloud]=useState<Cloud[]>([]),[online,setOnline]=useState(false),[cap,setCap]=useState<number>(),[filter,setFilter]=useState('');
  const [working,setWorking]=useState(''),[paused,setPaused]=useState(false),[progress,setProgress]=useState(0);
@@ -206,6 +206,14 @@ export function BrowserRecording({request,lessons,visible=true,owner='',close,ma
  }},[visible,owner]);
  async function refresh(){setSaved((await listRecordings(owner)).sort((a,b)=>b.created-a.created))}
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;const e=engine.current;if(e&&!e.closing){e.closing=true;e.processor.disconnect();e.stream.getTracks().forEach(t=>t.stop());void e.context.close();void e.chain.finally(e.release)}}},[]);
+ const requested=useRef<typeof requestedLesson>(null);
+ useEffect(()=>{
+  if(!visible||!requestedLesson||requested.current===requestedLesson)return;
+  requested.current=requestedLesson;
+  if(phase==='idle'&&lessons.some(l=>l.id===requestedLesson.id&&!l.cancelled)){
+   lessonChosen.current=true;setLesson(requestedLesson.id);
+  }
+ },[visible,requestedLesson,phase,lessons]);
  useEffect(()=>{if(lessonChosen.current||phase!=='idle')return;const active=lessons.filter(l=>!l.cancelled&&l.starts<=Date.now()/1000&&l.ends>Date.now()/1000);if(active.length===1)setLesson(active[0].id)},[lessons,phase]);
  useEffect(()=>{if(phase!=='recording')return;const t=setInterval(()=>setSeconds(Math.floor((engine.current?.frames||0)/16000)),250);const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=''};window.addEventListener('beforeunload',warn);return()=>{clearInterval(t);window.removeEventListener('beforeunload',warn)}},[phase]);
  async function start(){setPaused(false);setError('');setPhase('starting');let stream:MediaStream|undefined,context:AudioContext|undefined,release:(()=>void)|undefined;try{

@@ -209,3 +209,134 @@
   .desktop-app .chat-options .wm-wave > p {grid-area:1/2;align-self:center;margin:0;font-size:13px}
   .desktop-app .chat-options .wm-wave > button {grid-area:2/2;align-self:end}
 }
+
+/* The editor always occupies two lines. Long messages scroll within the field.
+   Menus open outside the editor without moving the document underneath. */
+.alan-desk .desktop-assistant .assistant{color:var(--ink);--chat-size:16px;--chat-gutter:clamp(18px,4vw,40px)}
+.alan-desk .desktop-with-assistant .assistant{--chat-size:15px;--chat-gutter:17px}
+.alan-desk .desktop-assistant .chat-log{padding:12px var(--chat-gutter) 21px;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#cad4e0 transparent}
+.alan-desk .desktop-assistant .chat-reading,.alan-desk .desktop-assistant .chat-footer.chat-surface>*{width:100%;max-width:var(--reading);margin-inline:auto}
+.alan-desk .desktop-assistant .chat-reading{gap:24px;min-height:100%;justify-content:flex-start}
+.alan-desk .desktop-assistant .chat-reading .chat-message{color:var(--ink);font-size:var(--chat-size);max-width:100%;margin:0;width:100%;min-width:0;flex:none}
+.alan-desk .desktop-assistant .chat-reading .chat-message--agent:not(.chat-search-match){background:transparent;box-shadow:none;padding:0;border:0}
+.alan-desk .desktop-assistant .chat-reading article.chat-message--mine{background:#eef3fb;max-width:88%;width:fit-content;line-height:1.65;padding:11px 16px;border-radius:18px 18px 4px 18px;align-self:flex-end}
+.alan-desk .desktop-assistant .chat-reading .chat-markdown{font-size:var(--chat-size);font-weight:400;color:var(--ink);line-height:1.82;overflow-wrap:anywhere;letter-spacing:normal}
+.alan-desk .desktop-assistant .chat-reading :is(.chat-markdown,.chat-user-text) :is(p,ol,ul,li){font-size:inherit;line-height:1.82}
+.alan-desk .desktop-assistant .chat-reading .chat-markdown :is(p,ol,ul){margin:.65em 0}
+.alan-desk .desktop-assistant .chat-reading .chat-markdown :is(ul,ol){padding-left:1.5em}
+.alan-desk .desktop-assistant .chat-reading .chat-markdown li{margin:.35em 0}
+.alan-desk .desktop-assistant .chat-reading .chat-markdown :first-child{margin-top:0}
+.alan-desk .desktop-assistant .chat-reading .chat-markdown :last-child{margin-bottom:0}
+.alan-desk .desktop-assistant .chat-reading .chat-markdown :is(h1,h2,h3,h4){font-size:1.12em;color:var(--ink);font-weight:660;line-height:1.5;margin:1.25em 0 .4em}
+.alan-desk .desktop-assistant .chat-reading .chat-markdown .katex-display{max-width:100%;overflow:auto hidden;padding:4px 1px}
+.alan-desk .desktop-assistant .chat-reading .chat-markdown .katex{font-size:1.06em}
+.alan-desk .desktop-assistant .chat-reading .alan-actions{gap:4px;margin:8px 0 0;padding:0;min-height:30px}
+.alan-desk .desktop-assistant .chat-reading .alan-actions button{color:#627591;min-width:32px;min-height:32px}
+.alan-desk .desktop-assistant .chat-reading .alan-actions button:hover{background:#f2f6fb;color:var(--ink)}
+.alan-desk .desktop-assistant .chat-reading .alan-actions button svg{width:16px;height:16px}
+.alan-desk .desktop-assistant .assistant-head{height:60px;flex:none;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding:10px 15px;gap:8px}
+.alan-desk .desktop-assistant .assistant-head h1{display:flex;align-items:center;gap:8px;font-size:15px;line-height:24px;font-weight:650;min-width:0;color:var(--ink);margin:0}
+.alan-desk .desktop-assistant .assistant-head img{border-radius:9px;flex:none}
+.alan-desk .assistant-head .assistant-tools,.alan-desk .dialogue-tools{display:flex;gap:4px;align-items:center}
+.alan-desk :is(.assistant-head .assistant-tools,.dialogue-tools) button{width:37px;min-width:37px;height:37px;display:grid;place-items:center;cursor:pointer;background:none;border:0;border-radius:9px;color:var(--sub)}
+.alan-desk :is(.assistant-head .assistant-tools,.dialogue-tools) button:not(:disabled):hover{background:var(--paper)}
+.alan-desk :is(.assistant-head .assistant-tools,.dialogue-tools) button svg{width:19px;height:19px}
+.alan-desk .desk-welcome{width:min(100%,434px);margin:auto;display:flex;flex-direction:column;align-items:stretch;gap:9px;padding:16px 0}
+.alan-desk .desk-welcome>img{margin:0 auto;border-radius:19px}
+.alan-desk .desk-welcome h2{font-size:22px;text-align:center;font-weight:680;margin:9px 0 17px;letter-spacing:-.018em}
+.alan-desk .desk-welcome.in-paper{margin:0 auto;padding-top:5px}
+.alan-desk .desk-welcome.in-paper h2{font-size:16px;margin:6px 6px 8px;text-align:left}
+.alan-desk .desk-welcome button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:50px;text-align:left;padding:12px 16px;border-radius:14px;line-height:1.7;cursor:pointer;color:#263c5e;background:white;border:1px solid #e1e9f5;font-size:14px}
+.alan-desk .desk-welcome button:hover{background:var(--press);border-color:#c3d6ff;color:var(--accent)}
+.alan-desk .desk-welcome button svg{width:16px;height:16px;flex:none;color:#748db1}
+.alan-desk .desk-welcome button.previous{background:none;border:0;color:var(--muted);justify-content:center;min-height:40px;padding-block:7px;font-size:13px}
+.calm-app.desktop-app.alan-desk .desktop-assistant .chat-footer.chat-surface{gap:5px;border:none;background:#fff;padding:6px var(--chat-gutter) 24px;position:relative;z-index:5;overflow:visible}
+.calm-app.desktop-app.alan-desk .desktop-with-assistant .desktop-assistant .chat-footer.chat-surface{padding:5px 12px 14px}
+.alan-desk .desktop-assistant .chat-surface .composer-card{overflow:visible;max-height:none;padding:0;border:none;border-radius:0;background:transparent;box-shadow:none;backdrop-filter:none}
+.alan-desk .desktop-assistant .chat-surface .composer-card>.agent-attachment-list{max-height:14dvh;overflow:auto}
+.alan-desk .desktop-assistant .chat-surface .composer-card>.desktop-notice{max-height:16dvh;overflow:auto}
+.alan-desk .desktop-assistant .chat-surface .composer-card .composer{
+  position:relative;bottom:auto;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:4px;row-gap:3px;
+  margin:0;padding:9px 12px 10px;border:1px solid #d8e1ee;border-radius:22px;min-height:94px;
+  background:white;box-shadow:0 4px 22px #112c530c,0 1px 5px #112c5306;backdrop-filter:none;overflow:visible
+}
+.alan-desk .desktop-assistant .chat-surface .composer-card .composer:focus-within{border-color:#96b3ff;box-shadow:0 2px 16px #1943a20e}
+.alan-desk .desktop-assistant .chat-surface .composer-card .composer textarea{
+  display:block;grid-area:1 / 1 / 2 / -1;min-height:35px;max-height:min(24dvh,130px);width:100%;margin:0;
+  padding:4px 5px;font-size:16px;line-height:1.65;letter-spacing:normal;color:var(--ink);border:none;border-radius:0;
+  background:none;scrollbar-width:thin;overflow-y:auto;field-sizing:content;box-shadow:none
+}
+.alan-desk .desktop-assistant .composer textarea::placeholder{color:#8294ac}
+.alan-desk .desktop-assistant .composer :is(.composer-actions,.talk-settings){display:flex;align-items:center;gap:5px}
+.alan-desk .desktop-assistant .composer .talk-settings{grid-area:2/2}
+.alan-desk .desktop-assistant .composer .composer-actions{grid-area:2/3;margin-left:auto}
+.alan-desk .desktop-assistant .composer .agent-attach-button{grid-area:2/1}
+.alan-desk .desktop-assistant .composer :is(.talk-settings,.composer-actions)>button,
+.alan-desk .desktop-assistant .composer .agent-attach-button{
+ display:inline-flex;justify-content:center;align-items:center;gap:6px;flex:none;min-width:34px;width:auto;
+ min-height:34px;height:auto;border:0;background:none;color:#465b78;padding:5px 7px;margin:0;
+ font-size:13px;line-height:1.25;white-space:nowrap;font-weight:480;cursor:pointer;border-radius:9px
+}
+.alan-desk .desktop-assistant .composer :is(.talk-settings,.composer-actions)>button:hover,.alan-desk .desktop-assistant .composer .agent-attach-button:hover{background:var(--paper)}
+.alan-desk .desktop-assistant .composer .talk-settings>button:is([aria-expanded=true],[data-selected=true]){background:var(--press);color:#1d56d2}
+.alan-desk .desktop-assistant .composer button svg{width:18px;height:18px;flex:none}
+.alan-desk .desktop-assistant .composer .talk-settings svg{width:17px;height:17px}
+.alan-desk .desktop-assistant .composer .talk-popover{bottom:calc(100% + 8px);left:8px;width:min(283px,calc(100% - 16px));right:auto}
+.alan-desk .desktop-assistant .composer .talk-popover button{justify-content:space-between;line-height:1.5}
+.alan-desk .desktop-assistant .composer .talk-popover button small{display:block;font-size:12px;color:var(--muted);margin-top:3px}
+.alan-desk .desktop-assistant .composer .talk-popover button[aria-pressed=true]{color:var(--accent);background:var(--press)}
+.alan-desk .talk-popover h3{font-size:13px;font-weight:500;color:var(--muted);margin:12px 12px 5px}
+.alan-desk .desktop-assistant .composer .composer-actions .composer-send-btn{width:34px;height:34px;border-radius:50%;padding:0;background:#e9eef5;color:#9caec6}
+.alan-desk .desktop-assistant .composer .composer-actions .composer-send-btn:disabled{opacity:1;cursor:default}
+.alan-desk .desktop-assistant .composer .composer-actions .composer-send-btn:not(:disabled){background:var(--accent);color:white}
+.alan-desk .talk-choices,.alan-desk .talk-exam-card>div,.alan-desk .talk-trial{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0 6px}
+.alan-desk .desktop-assistant :is(.talk-choices,.talk-exam-card>div,.talk-trial)>button,.alan-desk .desktop-assistant .talk-reading{
+ background:white;color:#294b80;padding:8px 14px;border:1px solid #dbe6f6;min-height:38px;font-size:14px;border-radius:11px;cursor:pointer
+}
+.alan-desk .desktop-assistant :is(.talk-choices,.talk-exam-card>div,.talk-trial)>button:hover{background:var(--press)}
+.alan-desk .desktop-assistant .talk-exam-card{padding:18px 20px;background:#f3f7ff;border-radius:16px;margin:10px auto;line-height:1.65}
+.alan-desk .desktop-assistant .talk-exam-card small{font-size:14px;display:block;font-weight:600}
+.alan-desk .desktop-assistant .talk-exam-card p{margin:.5em 0}
+.alan-desk .desktop-assistant .talk-exam-card>div button:first-child{background:var(--accent);border-color:var(--accent);color:white}
+.alan-desk .desktop-assistant .talk-trial{gap:2px;margin:3px 0 6px}
+.alan-desk .desktop-assistant .talk-trial button{border:0;background:#edf4ff;color:#2855a2;padding:6px 10px;font-size:13px;min-height:32px}
+.alan-desk .desktop-assistant .talk-trial button svg{width:15px;height:15px}
+.alan-desk .desktop-assistant .line-explorer{display:block;width:100%;border:0;margin:12px 0;border-radius:15px;overflow:hidden}
+
+@media(max-width:760px){
+ .alan-desk .desktop-assistant .assistant{--chat-size:16px;--chat-gutter:17px}
+ .alan-desk .desktop-assistant .chat-reading{gap:19px}
+ .alan-desk .desktop-assistant .chat-log{padding-block:6px 12px}
+ .alan-desk .desktop-assistant .chat-reading .alan-actions button{min-height:39px;min-width:39px}
+ .calm-app.desktop-app.alan-desk .desktop-assistant .chat-footer.chat-surface{padding:5px 11px 11px}
+ .alan-desk .desktop-assistant .chat-surface .composer-card .composer{padding:8px;gap:0;min-height:92px}
+ .alan-desk .desktop-assistant .composer :is(.talk-settings,.composer-actions){gap:1px}
+ .alan-desk .desktop-assistant .composer :is(.talk-settings,.composer-actions)>button,.alan-desk .desktop-assistant .composer .agent-attach-button{min-height:40px;padding:5px 6px;gap:5px}
+ .alan-desk .desktop-assistant .composer .talk-popover button{min-height:44px}
+ .alan-desk .desktop-assistant .composer .talk-popover{max-height:calc(100dvh - 240px)}
+ .alan-desk .desktop-assistant .composer .talk-long{display:none}
+ .alan-desk .desktop-with-assistant>.desktop-assistant{inset:0;position:absolute;z-index:9;width:100%}
+}
+.alan-desk .desktop-with-assistant .composer .talk-long{display:none}
+.alan-desk .desktop-with-assistant .desktop-assistant .composer :is(.talk-settings,.composer-actions){gap:0}
+.alan-desk .desktop-with-assistant .desktop-assistant .composer .talk-settings>button{padding-inline:5px;gap:4px}
+.alan-desk .desktop-with-assistant .desktop-assistant .chat-surface .composer-card .composer{padding-inline:8px;column-gap:0}
+.alan-desk .desktop-with-assistant .desktop-assistant .composer .talk-popover{max-height:min(440px,calc(100dvh - 228px))}
+@media(max-width:385px),(min-width:761px) and (max-width:980px){
+ .alan-desk .desktop-assistant .composer .talk-settings>button svg{display:none}
+ .alan-desk .desktop-assistant .composer .talk-settings>button{font-size:13px;gap:3px}
+}
+@media(max-height:520px){
+ .alan-desk .desk-welcome img{display:none}
+ .alan-desk .desktop-assistant .chat-surface .composer-card .composer{min-height:76px;padding-block:4px}
+ .calm-app.desktop-app.alan-desk .desktop-assistant .chat-footer.chat-surface{padding-block:3px 5px;gap:2px}
+ .alan-desk .desktop-assistant .composer .talk-popover{max-height:max(100px,calc(100dvh - 206px))}
+ .alan-desk .desktop-assistant .assistant .chat-surface .composer textarea{min-height:32px;max-height:17dvh}
+}
+
+.alan-desk .desktop-assistant .talk-trial{width:fit-content;max-width:100%;gap:0;border-radius:11px;background:#ebf2ff}
+.alan-desk .desktop-assistant .talk-trial>button{background:transparent;color:#315282;border:0;min-height:36px;padding:5px 11px;font-size:14px}
+.alan-desk .desktop-assistant .talk-trial>button:last-child{display:grid;place-items:center;min-width:36px}
+.alan-desk .desktop-assistant .calm-jump{width:36px;height:36px;left:auto;right:max(14px,calc(50% - 430px));transform:none}
+.alan-desk .desktop-assistant:has(.talk-trial) .calm-jump{bottom:-41px;right:max(14px,calc(50% - 358px));z-index:5}
+.alan-desk .desktop-assistant:has(.talk-trial) .talk-trial{max-width:calc(100% - 42px);flex-wrap:nowrap}

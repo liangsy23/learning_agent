@@ -636,6 +636,8 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     private var chatLoadJob: Job? = null
     private var watchingRun: String? = null
     private var pendingTurn: JSONObject? = null
+    private var pendingPaper: JSONObject? = null
+    internal val paperOwner get()=classes.identity
     private var pendingDraft: String? = null
     private var pendingCommand: JSONObject? = null
     private var commandKind = ""
@@ -659,7 +661,6 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         private set
 
     internal fun chooseMode(value: LearningMode, resume: TeachingSession? = null) {
-        require(value != LearningMode.Exam)
         mode = value
         if(value!=LearningMode.Visual)wave=null
         teaching = if (value.teaching) {
@@ -679,6 +680,14 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         val current = teaching ?: return
         if (state?.optString("kind") != current.kind) return
         teaching = current.recorded(state.optString("session_id"), state.optInt("step"), text)
+    }
+    internal var lineTrial by mutableStateOf<JSONObject?>(null)
+    internal var lastConsumedRef by mutableStateOf("")
+    internal fun extendDraft(text:String):Boolean {
+        val revised=if(chatDraft.isBlank())text else chatDraft.trimEnd()+"\n"+text
+        if(revised.length>16000){chatNotice="草稿已满，请先缩短内容。";return false}
+        chatDraft=revised
+        return true
     }
     internal var quote by mutableStateOf<ChatMessage?>(null)
     internal var helpLevel by mutableStateOf("auto")
@@ -805,6 +814,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     }
 
     private fun applyConversation(value: JSONObject) {
+        if(conversationId!=value.getString("id")) lineTrial=null
         if(conversationId!=value.getString("id")||!chatLoaded){
             val context=value.getJSONArray("messages").objects().lastOrNull{it.optString("role")=="user"}?.optJSONObject("data")?.optJSONObject("context")
             knowledgeIds=context?.optJSONArray("knowledge_ids")?.let{a->List(a.length()){a.optString(it)}}.orEmpty()
@@ -995,20 +1005,36 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         val payload = pendingTurn ?: return
         agentSubmitting = true; chatBusy = true; chatNotice = ""
         try {
+            // Capture immutable evidence only on explicit send, before submitting
+            // the turn. A retry keeps the same evidence and the same turn id.
+            val captured=pendingPaper
+            if(captured!=null && !payload.has("workspace_ref")){
+                val paper=captured.getJSONObject("workspace")
+                val snapshot=snapshot(captured.getString("asset_id"),captured.getInt("page"),
+                    paper.optionalText("revision"),paper.optJSONObject("selection"))
+                payload.put("workspace_ref",snapshot.getString("workspace_ref"))
+            }
             val result = apiCall("agent/conversations/$conversationId/turns", "POST", payload) as JSONObject
+            if(captured!=null){
+                lastConsumedRef=captured.optString("_box")
+                if(chatContext===captured)chatContext=null
+                pendingPaper=null
+            }
             if (pendingDraft != null) payload.optJSONArray("attachment_ids")?.let { sent ->
                 val ids = List(sent.length()) { index -> sent.getString(index) }.toSet()
                 attachmentDrafts = attachmentDrafts + (conversationId to chatAttachmentIds.filterNot { it in ids })
             }
             if (pendingDraft != null && pendingDraft == chatDraft) chatDraft = ""
             if (pendingDraft != null && payload.optionalText("quoted_message_id") == quote?.id) quote = null
+            if (pendingDraft != null && payload.has("line_state") && payload.optJSONObject("line_state") === lineTrial) lineTrial=null
             if (pendingDraft != null && payload.has("workspace_ref") && payload.optionalText("workspace_ref") == chatContext?.optionalText("workspace_ref")) {
+                lastConsumedRef=payload.optString("workspace_ref")
                 chatContext = null
             }
             pendingDraft = null
             // applyConversation advances the session from the accepted message.
             // An explicit instruction can supersede the locally selected method.
-            pendingTurn = null; chatNeedsRefresh = false
+            pendingTurn = null; pendingPaper=null; chatNeedsRefresh = false
             if (result.optBoolean("background_research")) {
                 researchRun = result
                 if (mode == LearningMode.Research) chooseMode(LearningMode.Auto)
@@ -1020,7 +1046,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             // The same causal ID is retained for a deliberate retry. We never
             // fabricate a completed response or issue a new execution identity.
             if (e is ApiRequestRejected && e.status !in listOf(502,504)) {
-                pendingTurn = null; chatNeedsRefresh = false
+                pendingTurn = null; pendingPaper=null; chatNeedsRefresh = false
                 pendingDraft?.takeIf { it.isNotBlank() && it != chatDraft }?.let { rejectedDraft = it }
                 pendingDraft = null
                 syncAgentConversation()
@@ -1089,6 +1115,9 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                 payload.put("method_state", JSONObject().put("kind", session.kind)
                     .put("session_id", session.id).put("step", session.step + 1))
             }
+            if(mode!=LearningMode.Exam && mode!=LearningMode.Research &&
+                chatContext?.optJSONObject("workspace")?.optJSONObject("selection")==null)
+                lineTrial?.let { payload.put("line_state",it) }
             quote?.let { payload.put("quoted_message_id", it.id) }
         }
         chatContext?.takeIf { extra == null && utterance == null }?.let { context ->
@@ -1107,6 +1136,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                 JSONObject().put("id", file.id).put("name", file.name).put("size", file.size)
             }))
         }
+        pendingPaper=chatContext?.takeIf { it.optBoolean("_paper") && extra==null && utterance==null }
         pendingTurn = payload
         messages = messages + ChatMessage("user", text, runId = payload.getString("id"), data = data)
         chatBusy = true
@@ -1310,7 +1340,8 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         reminderRefresh?.cancel()
         reminderDirty = false
         lastReminderSignature = ""
-        chatEpoch++; chatLoadJob?.cancel(); pendingTurn = null; pendingCommand = null; pendingDraft = null; rejectedDraft = null
+        chatEpoch++; chatLoadJob?.cancel(); pendingTurn = null; pendingPaper=null; pendingCommand = null; pendingDraft = null; rejectedDraft = null
+        lineTrial=null;lastConsumedRef=""
         conversationId = ""; readingRun = null; activeAgentRun = null; watchingRun = null; agentSubmitting = false
         chatBusy = false; chooseMode(LearningMode.Auto); researchRun = null; quote = null; chatHistoryOpen = false
         chatKnowledgeOpen=false;knowledgeIds=emptyList();knowledgeTitles=emptyList()

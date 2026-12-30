@@ -43,8 +43,9 @@ export function RemoteStudy({user,assets,resume}:{user:string;assets:CourseAsset
     if(!confirm('移除这份同步现场？课件、笔记和本机笔迹都会保留。'))return;
     try{await workspaceApi('checkpoints/'+r.id+'?revision='+r.revision,undefined,'DELETE');void refresh()}catch(e){fail((e as Error).message)}
   }
+  if(!rows.length&&!error)return null;
   return <details className="study-control remote-study" style={{margin:'12px auto',maxWidth:810,width:'94%'}} onToggle={e=>{if(e.currentTarget.open)void refresh()}}>
-    <summary>跨设备接续 · {rows.length} 份近期现场</summary>
+    <summary>在其他设备上保留的课件{rows.length?` · ${rows.length} 份`:''}</summary>
     <small>在另一台设备的圈选伴读中点「同步现场」，再用相同账号打开这里。</small>
     <button type="button" onClick={()=>void refresh()}>刷新列表</button>
     {rows.map(r=><article key={r.id}>

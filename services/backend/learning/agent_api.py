@@ -17,7 +17,7 @@ from .auth import Db, Principal
 from .db import sessions
 from .reply_style import clean_scroll_headline
 from .workspace import Source, asset_for
-from . import workspace_context, workspace_methods
+from . import workspace_context, workspace_methods, line_explorer
 from .classroom_schema import courses, recordings
 from .workspace_schema import notes
 
@@ -70,6 +70,7 @@ class TurnInput(Input):
     help_level: Literal["light", "medium", "deep"] | None = None
     reasoning_effort: Literal["auto", "high"] | None = None
     method: Literal["visual", "research", "exam", "socratic", "feynman"] | None = None
+    line_state: line_explorer.Observation | None = None
     method_state: workspace_methods.Wave | workspace_methods.Teaching | None = Field(default=None, discriminator="kind")
     note_id: UUID | None = None
     attachment_ids: list[UUID] = Field(default_factory=list, max_length=5)
@@ -173,13 +174,21 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
     from . import chat_policy
     body = chat_policy.apply(body)
     workspace_methods.validate(body.method, body.method_state)
+    if body.line_state:
+        line_explorer.validate(db, key, body.line_state)
+        body = body.model_copy(update={"config": {**body.config, "auto_route": False}})
     if body.workspace_ref:
         source = workspace_context.source_for(db, user.id, body.workspace_ref, body.source, body.material_scope)
         body = body.model_copy(update={"source": source})
     if body.quoted_message_id:
         workspace_context.message_quote(db, user.id, key, body.quoted_message_id)
     from .chat_navigation import intent
-    navigation = intent(body)
+    from .exam_dialogue import requested as wants_exam
+    exam_turn = wants_exam(body)
+    if exam_turn:
+        body = body.model_copy(update={"method": "exam", "method_state": None,
+                                        "config": {**body.config, "auto_route": False}})
+    navigation = None if exam_turn else intent(body)
     if navigation:
         body = body.model_copy(update={"config":{**body.config, "auto_route":False}})
     # Explicit reader selections and quotes have priority over automatic
@@ -191,7 +200,7 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
     from .study_corrections import eligible, selection
     submitted = selection(body.source) if body.material_scope == "page" else None
     from .study_material import prepare
-    body, material = prepare(db, user.id, key, body)
+    body, material = (body, {}) if exam_turn else prepare(db, user.id, key, body)
     # Pin an unambiguous file and page before interpreting pronouns or a
     # follow-up action. We never infer a different page over an explicit link.
     if (not material and body.capability == "chat" and body.config.get("auto_route") is True
@@ -206,7 +215,9 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
                 body = body.model_copy(update={"source": Source(asset_id=asset.id,
                     course_id=asset.course_id, page=page), "material_scope": "page"})
     from .study_chat import route
-    if material.get("material_clarification"):
+    if exam_turn:
+        study_fields = {"exam_dialogue": True}
+    elif material.get("material_clarification"):
         study_fields = material
     else:
         body, study_fields = route(db, user.id, key, body)
@@ -314,7 +325,7 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
             raise HTTPException(422, "请先选择本课材料、课件页或课堂原声")
     if not (source and source.course_id or payload.get("course_hint")) and (course_hint := mentioned_course(db, user.id, body.text)):
         payload["course_hint"] = course_hint
-    if not (payload.get("research_scope") == "course" or navigation or knowledge_ids or note_id or payload.get("attachments") or payload.get("workspace_ref")
+    if not (body.line_state or exam_turn or payload.get("research_scope") == "course" or navigation or knowledge_ids or note_id or payload.get("attachments") or payload.get("workspace_ref")
             or payload.get("quoted_message_id") or payload.get("method_state") or body.config.get("speaking_practice")
             or payload.get("study_action") or payload.get("guide_request") or payload.get("guide_topic")
             or payload.get("material_clarification")):
@@ -425,6 +436,9 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
         if body.engine=="deeptutor" and any(f["name"].lower().endswith((".png",".jpg",".jpeg",".webp",".bmp",".gif"))
                                             for f in payload.get("attachments",[])):
             raise HTTPException(422, "本入口只能读取文字。请改用普通对话看图，或移除图片后继续。")
+    if body.capability == "chat" and not navigation and not body.config.get("speaking_practice"):
+        if plot := line_explorer.plot(body.text, payload):
+            payload["line_plot"] = plot
     row, created = enqueue(db, user.id, key, body.id, body.text, body.engine, body.capability, payload, fingerprint)
     if created and payload.get("method_state"):
         workspace_methods.record(db, row)

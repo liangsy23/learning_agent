@@ -1,0 +1,193 @@
+/* Workspace geometry. Paper, dialogue and navigation share one grid. */
+.calm-app.desktop-app.alan-desk {
+  --accent:#285ce8; --ink:#172a43; --sub:#506581; --muted:#647791; --line:#e6ecf4;
+  --paper:#f3f6fa; --wash:#e7efff; --press:#f0f5ff;
+  --section:1012px; --side:clamp(22px,4.3vw,64px);
+  --edge:max(var(--side),calc((100% - var(--section)) / 2));
+  --reading:732px; --rail:225px;
+  color:var(--ink);font-family:Inter,"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;
+  -webkit-text-size-adjust:100%;text-size-adjust:100%;
+}
+.alan-desk :is(input,textarea,button,select){font-family:inherit}
+.alan-desk :is(button,summary,a,[tabindex]):focus-visible{outline:2px solid #386eff;outline-offset:2px}
+.alan-desk :is(button,summary,a,select){-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.alan-desk :is(.desktop-rail-scroll,.desktop-surface,.chat-scroll,.chat-feed,.chat-messages,.talk-popover,.desktop-rail,.dialog-scroll){
+  scrollbar-width:thin;scrollbar-color:#cdd6e5 transparent
+}
+@media(min-width:1101px) {
+ .calm-app.desktop-app.alan-desk:not(.rail-collapsed){grid-template-columns:var(--rail) minmax(0,1fr)}
+ .alan-desk .desktop-rail{padding:23px 14px 0;gap:24px;border-color:#edf1f8;background:#f7f9fc}
+ .alan-desk .desktop-rail .desktop-brand{gap:4px;padding:0 5px 0 9px;height:40px}
+ .alan-desk .desktop-brand>.alan-brand{display:flex;flex:auto;gap:10px;font-size:19px;font-weight:700}
+ .alan-desk .desktop-brand>.alan-brand img{width:33px;height:33px;border-radius:12px}
+ .alan-desk .desktop-rail .rail-collapse-btn{display:flex;padding:5px;width:25px;height:32px;align-items:center;justify-content:center;color:var(--muted);opacity:.58}
+ .alan-desk .desktop-rail .rail-collapse-btn:hover{opacity:1}
+ .alan-desk .desktop-rail .desktop-brand>.alan-icon{width:32px;min-width:32px;height:34px;margin:0;padding:5px}
+ .alan-desk .desktop-rail .desktop-nav{gap:5px}
+ .alan-desk .desktop-rail .desktop-nav>button{min-height:44px;padding:9px 14px;gap:14px;font-size:15px}
+ .alan-desk .desktop-rail-scroll{display:flex;flex-direction:column;gap:7px;min-height:0;overflow-y:auto}
+ .alan-desk .desktop-rail .desktop-rail-head{display:flex;justify-content:space-between;align-items:center;min-height:26px;margin:10px 0 0;padding:0 9px 0 12px;color:var(--muted);font-size:12px;font-weight:450}
+ .alan-desk .desktop-rail-head>button,.alan-desk .desktop-rail .rail-pin>button+button{display:grid;place-items:center;padding:4px;width:26px;min-width:26px;height:26px;min-height:26px;border:0;border-radius:7px;background:none;color:var(--sub);cursor:pointer}
+ .alan-desk .desktop-rail-head>button:hover{background:#e5ebf6}
+ .alan-desk .desktop-rail-head>button svg{width:16px;height:16px}
+ .alan-desk .desktop-rail .desktop-course-nav{display:flex;flex-direction:column;gap:1px;padding:0}
+ .alan-desk .desktop-rail .desktop-course-nav button,.alan-desk .desktop-rail-footer .rail-discover{
+    display:flex;gap:11px;align-items:center;min-height:35px;width:100%;padding:6px 12px;
+    color:#243a55;background:none;border:0;border-radius:8px;font-size:13.5px;line-height:1.5;font-weight:450;text-align:left;cursor:pointer
+ }
+ .alan-desk .desktop-rail .desktop-course-nav button .rail-course-name{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+ .alan-desk .desktop-rail :is(.desktop-course-nav button,.rail-discover) svg{width:16px;height:16px;color:#7689a2}
+ .alan-desk .desktop-rail .desktop-course-nav>button:not(.desk-see-all) svg{color:#366dff}
+ .alan-desk .desktop-rail .desktop-course-nav>button:nth-child(2):not(.desk-see-all) svg{color:#8973db}
+ .alan-desk .desktop-rail .desktop-course-nav>button:nth-child(3):not(.desk-see-all) svg{color:#00a593}
+ .alan-desk .desktop-rail .desktop-course-nav>button:nth-child(4):not(.desk-see-all) svg{color:#ef8732}
+ .alan-desk .desktop-rail .desktop-course-nav .desk-see-all{color:var(--sub)}
+ .alan-desk .desktop-rail .desk-see-all svg:last-child{margin-left:auto;width:13px}
+ .alan-desk .desktop-rail .rail-pin{display:flex;align-items:center;gap:1px}
+ .alan-desk .desktop-rail .rail-pin>button:first-child{min-width:0;padding-right:0;flex:1}
+ .alan-desk .desktop-rail .rail-pin>button+button svg{width:14px;height:14px}
+}
+.calm-app.alan-desk .desktop-rail .desktop-nav button{background:transparent;color:#405372;border:0;box-shadow:none;border-radius:11px;font-weight:450}
+.calm-app.alan-desk .desktop-rail .desktop-nav button svg{width:20px;height:20px}
+.alan-desk .desktop-rail button:not([aria-current=page]):hover,.alan-desk .desktop-rail .desktop-course-nav button:not([aria-current=page]):hover{background:#ecf0f7}
+.calm-app.alan-desk .desktop-rail :is(.desktop-nav,.desktop-course-nav) button[aria-current=page]{background:var(--wash);color:#2259de;font-weight:600}
+.calm-app.alan-desk .desktop-rail .desktop-user{
+  position:relative;display:flex;align-items:center;gap:11px;width:100%;padding:19px 9px;margin:15px 0 0;
+  text-align:left;background:none;cursor:pointer;border:0;border-radius:0;border-top:1px solid #e6ebf4;color:var(--ink)
+}
+.calm-app.alan-desk .desktop-user strong{flex:1;font-size:14px;font-weight:450}
+.calm-app.alan-desk .desktop-user svg{flex:none;width:17px;height:17px;color:#344766}
+.calm-app.alan-desk :is(.desktop-rail .desktop-user,.desktop-mobile-account)>span{
+ display:grid;place-items:center;flex:none;background:#e4edff;border-radius:50%;width:32px;height:32px;color:#2452b2;font-size:14px
+}
+.alan-desk .desktop-breadcrumb strong{font-size:21px;font-weight:690;color:var(--ink);letter-spacing:-.02em}
+.alan-desk .desktop-topbar{border:0;padding:16px 32px;height:auto;min-height:74px;gap:10px;z-index:6}
+.alan-desk .desktop-topbar:is(.alan-top-schedule,.alan-top-workbook,.alan-top-tasks){
+ padding:31px var(--edge) 24px;min-height:95px;
+}
+.alan-desk .desktop-topbar:is(.alan-top-schedule,.alan-top-workbook,.alan-top-tasks) .desktop-breadcrumb strong{font-size:27px}
+.alan-desk .desktop-topbar .desktop-actions{gap:12px}
+.alan-desk .desktop-topbar .desktop-actions :is(.study-add>button,.library-shortcut){
+  display:inline-flex;white-space:nowrap;flex:none;width:auto;max-width:none;height:auto;align-items:center;gap:7px;min-height:37px;font-size:14px;border:0;background:white;border-radius:10px;color:var(--ink);padding:7px 11px;cursor:pointer
+}
+.alan-desk .desktop-topbar .desktop-actions .study-add>button{border:1px solid #d6e1f0;box-shadow:0 1px 3px #223f6510;padding-inline:14px}
+.alan-desk :is(.desktop-actions .study-add,.desktop-actions .library-shortcut,.desk-menu) svg{width:17px;height:17px;flex:none}
+.alan-desk .desktop-topbar .desktop-actions :is(.library-shortcut,.study-add>button):hover{background:var(--paper)}
+.alan-desk .desktop-topbar .desktop-actions .study-add{position:relative;flex:none;width:auto;height:auto}
+.alan-desk :is(.desk-menu,.talk-popover){
+  position:absolute;z-index:15;padding:6px;max-height:min(470px,62dvh);overflow-y:auto;overscroll-behavior:contain;
+  color:var(--ink);background:#fff;border:1px solid #dfe6f1;border-radius:16px;box-shadow:0 8px 38px #17346217,0 2px 6px #17346208
+}
+.alan-desk .desk-menu{inset:calc(100% + 6px) 0 auto auto;width:178px}
+.alan-desk :is(.desktop-topbar .desk-menu,.talk-popover)>button{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;
+ font-size:14px;border:0;color:inherit;background:transparent;text-align:left;border-radius:10px;cursor:pointer;min-height:41px}
+.alan-desk :is(.desktop-topbar .desk-menu,.talk-popover)>button:hover{background:#f2f6fc}
+@media(min-width:761px){
+ .calm-app.desktop-app.alan-desk.paired:not(.rail-collapsed){--rail:76px;grid-template-columns:var(--rail) minmax(0,1fr)}
+ .calm-app.alan-desk .desktop-body.desktop-with-assistant>.desktop-assistant{
+   position:relative;inset:auto;width:auto;flex:0 0 clamp(346px,31vw,516px);border-left:1px solid var(--line);box-shadow:none;z-index:4
+ }
+ .calm-app.alan-desk.paired .desktop-rail{padding:18px 7px 0;display:flex;flex-flow:column;gap:15px}
+ .alan-desk.paired .desktop-rail :is(.desktop-rail-scroll,.rail-discover,.rail-collapse-btn,.desktop-brand .alan-brand span,.desktop-user strong,.desktop-user svg){display:none}
+ .alan-desk.paired .desktop-rail .desktop-brand{flex-direction:column;gap:16px;height:auto;padding:0}
+ .alan-desk.paired .desktop-rail .desktop-brand>.alan-brand{flex:none}
+ .alan-desk.paired .desktop-rail .desktop-nav>button{display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:11.5px;gap:5px;min-height:60px;padding:5px}
+ .alan-desk.paired .desktop-rail .desktop-rail-footer{margin-top:auto}
+ .calm-app.alan-desk.paired .desktop-rail .desktop-user{justify-content:center;padding:15px 0}
+ .calm-app.alan-desk.rail-collapsed .desktop-rail{display:none}
+}
+@media(min-width:761px) and (max-width:1100px){
+ .calm-app.desktop-app.alan-desk:not(.rail-collapsed){grid-template-columns:76px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+ .alan-desk .desktop-rail .desktop-user svg,.alan-desk .desktop-rail .rail-discover{display:none}
+ .alan-desk .desktop-rail .desktop-nav>button{font-size:12px;padding-inline:5px}
+ .alan-desk .desktop-rail .desktop-brand{height:auto;padding:0}
+ .alan-desk .desktop-rail .desktop-user{justify-content:center}
+ .calm-app.alan-desk .desktop-body.desktop-with-assistant>.desktop-assistant{flex-basis:clamp(300px,35vw,360px)}
+}
+@media(max-width:760px){
+ .calm-app.desktop-app.alan-desk{--side:17px;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+ .calm-app.desktop-app.alan-desk .desktop-rail{display:none}
+ .calm-app.alan-desk .desktop-topbar:is(header){padding:7px 12px 7px 16px;min-height:56px;height:auto}
+ .calm-app.alan-desk .desktop-topbar:is(header) .desktop-breadcrumb strong{font-size:21px}
+ .calm-app.alan-desk .desktop-topbar .desktop-actions{gap:1px}
+ .alan-desk .desktop-topbar .desktop-actions :is(.study-add>button,.library-shortcut){
+   min-height:41px;min-width:38px;padding:6px;justify-content:center;box-shadow:none;border:0
+ }
+ .alan-desk .desktop-topbar :is(.study-add>button,.library-shortcut) span{display:none}
+ .alan-desk .desktop-topbar :is(.study-add>button,.library-shortcut) svg{width:20px;height:20px}
+ .alan-desk .desktop-mobile-nav{display:grid;grid-template-columns:repeat(4,1fr);border-color:var(--line);padding:3px 0 max(3px,env(safe-area-inset-bottom))}
+ .alan-desk .desktop-mobile-nav button{background:transparent;color:#62728d;min-height:55px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11px}
+ .alan-desk .desktop-mobile-nav button svg{width:21px;height:21px}
+ .alan-desk .desktop-mobile-nav button[aria-current=page]{color:var(--accent);font-weight:650;background:none}
+ .alan-desk .desktop-topbar .desktop-mobile-account>span{width:28px;height:28px;font-size:12px}
+ .alan-desk .desk-menu{right:-50px}
+}
+@media(max-height:540px) and (min-width:761px){
+ .calm-app.alan-desk .desktop-rail{padding-top:5px;gap:5px;overflow:auto}
+ .calm-app.alan-desk .desktop-rail .desktop-nav button{min-height:42px;font-size:12px;gap:2px}
+ .calm-app.alan-desk .desktop-rail .desktop-user{min-height:40px;padding:5px;margin:0}
+ .calm-app.alan-desk .desktop-topbar{padding-block:6px;min-height:50px}
+}
+
+/* A single paper toolbar remains above the page. */
+.alan-desk .paper-view.study-reader .desktop-reader-toolbar{
+ display:flex;flex-wrap:nowrap;align-items:center;min-height:60px;padding:9px 16px;gap:10px;box-sizing:border-box;border-color:var(--line)
+}
+.alan-desk .paper-view.study-reader .desktop-reader-toolbar .desktop-reader-title{
+ display:flex;align-items:center;gap:4px;min-width:0;flex:1 1 auto
+}
+.alan-desk .paper-view .desktop-reader-toolbar .desktop-reader-title .reader-doc-name{
+ overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--ink);font-size:15px;font-weight:600;line-height:1.6
+}
+.alan-desk .paper-view.study-reader .desktop-reader-toolbar .desktop-actions{
+  display:flex;flex-wrap:nowrap;width:auto;gap:5px;align-items:center;overflow:visible;flex:none
+}
+.alan-desk .paper-view.study-reader .desktop-reader-toolbar :is(.desktop-reader-title button,.desktop-actions>button,.study-menu>button){
+  min-width:36px;min-height:36px;justify-content:center;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;
+  padding:6px 9px;border:0;border-radius:9px;box-shadow:none;background:white;color:#425679;font-size:14px
+}
+.alan-desk .paper-view.study-reader .desktop-reader-toolbar :is(.desktop-reader-title button,.desktop-actions>button) svg{
+  display:block;flex:none;width:18px;height:18px
+}
+.alan-desk .paper-view.study-reader .desktop-reader-toolbar :is(.desktop-reader-title button,.desktop-actions>.reader-companion) span{display:none}
+.alan-desk .paper-view.study-reader .desktop-reader-toolbar button:is(:hover,[aria-pressed=true]){background:var(--paper)}
+.alan-desk .paper-view.study-reader .desktop-reader-toolbar .desktop-actions>button:is(.reader-ask,[aria-pressed=true]){background:var(--press);color:var(--accent)}
+.alan-desk .paper-view.study-reader{container-name:paper;container-type:inline-size}
+@container paper (max-width:630px) {
+ .alan-desk .paper-view.study-reader .desktop-reader-toolbar{padding:6px 8px;min-height:54px;gap:4px}
+ .alan-desk .paper-view.study-reader .desktop-reader-toolbar :is(.desktop-reader-title,.desktop-actions){gap:0}
+ .alan-desk .paper-view.study-reader .desktop-reader-toolbar :is(.desktop-reader-title button,.desktop-actions>button,.study-menu>button){padding:5px 6px;min-width:35px;min-height:39px}
+ .alan-desk .paper-view.study-reader .desktop-reader-toolbar .desktop-actions .reader-ask span{display:none}
+ .alan-desk .paper-view .desktop-reader-toolbar .desktop-reader-title .reader-doc-name{font-size:14px}
+}
+@container paper (max-width:460px){
+ .alan-desk .paper-view.study-reader .desktop-reader-toolbar .desktop-actions .paper-select span{display:none}
+ .alan-desk .paper-view.study-reader .desktop-reader-toolbar .desktop-actions>.reader-companion{display:none}
+}
+.alan-desk .desktop-assistant .assistant-head .assistant-tools .resize-assistant{display:none}
+@media(max-width:760px){
+ .calm-app.desktop-app.alan-desk .desktop-with-assistant .desktop-assistant{
+   position:absolute;inset:auto 0 0;width:100%;max-width:100%;height:58%;min-height:min(340px,100%);
+   border-radius:19px 19px 0 0;box-shadow:0 -5px 34px #122f5319;border:0;border-top:1px solid var(--line);z-index:26
+ }
+ .calm-app.desktop-app.alan-desk .desktop-with-assistant .desktop-assistant:has(.assistant.is-expanded){height:100%;border-radius:0}
+ .alan-desk .desktop-assistant .assistant-head .assistant-tools .resize-assistant{display:grid}
+ .alan-desk .desktop-assistant .assistant-head{height:50px;padding:6px 11px}
+ .alan-desk .desktop-with-assistant .desktop-assistant .assistant{--chat-size:16px}
+ .alan-desk .desktop-with-assistant .desktop-assistant .composer .talk-popover{max-height:min(38dvh,285px)}
+ .alan-desk .desktop-with-assistant .desktop-assistant:has(.talk-popover){overflow:visible}
+ .alan-desk .desktop-with-assistant .desktop-assistant:has(.talk-popover) .assistant{overflow:visible}
+}
+@media(max-width:760px) and (max-height:530px){
+ .calm-app.desktop-app.alan-desk .desktop-with-assistant .desktop-assistant{height:100%;border-radius:0}
+}
+
+.alan-desk .desktop-reader .phone-companion{display:none}
+@container paper (max-width:460px){.alan-desk .desktop-reader .phone-companion{display:flex}}
+
+/* A long equation can break at a relation or a binary operator in a narrow
+   companion. A single unbreakable term keeps its own scrollable surface. */
+.alan-desk .assistant .chat-markdown .katex-display>.katex{width:auto;min-width:0;white-space:normal}
+.alan-desk .assistant .chat-markdown .katex-display>.katex .katex-html>.base{margin-block:.15em}
+.alan-desk .assistant .chat-markdown :is(p,li)>.katex{max-width:100%;overflow-x:auto;overflow-y:hidden;display:inline-block;vertical-align:middle;padding-block:.12em}

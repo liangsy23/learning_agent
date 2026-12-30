@@ -517,3 +517,11 @@ def test_conversation_recording_html_region_and_revocation(client,reader):
     _,_,actions=ask(client,cid,"圈出这里",workspace_ref=key)
     assert actions[0]["op"]=="focus_region" and actions[0]["workspace_ref"]==key
     assert actions[0]["selection"]["rects"]==snap["selection"]["rects"]
+
+
+def test_declining_guidance_is_not_declining_the_requested_solution():
+    from learning.chat_policy import direct_solution
+    assert direct_solution("不用再引导了，直接给我完整推导。")
+    assert direct_solution("先别用提问法。给我详细讲解吧")
+    assert not direct_solution("别直接给答案，只点拨我一下")
+    assert not direct_solution("不必给我完整过程，提醒我下一步先做什么")

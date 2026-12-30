@@ -204,23 +204,40 @@ export function ink(asset,user,bus,viewer) {
   }
   function reset(){
     const old=selection?.page??drag?.page;
+    if(selection?.tool==='rect')parent.postMessage({type:'course-region',page:selection.page},location.origin);
     selection=drag=null;
     if(old)draw(old);
     controls();
   }
   function choose(mode){
+    if(selection?.tool==='rect'&&mode!=='rect')reset();
     tool=mode;
+    tools.classList.toggle('selecting',mode==='rect');
+    $('ink-close').textContent=mode==='rect'?'取消框选':'收起';
+    parent.postMessage({type:'course-tool',tool:tools.hidden?'':tool},location.origin);
     reader.classList.toggle('drawing',!tools.hidden&&mode!=='pan');
     reader.classList.toggle('erasing',mode==='erase');
     for(const btn of tools.querySelectorAll('[data-tool]'))btn.setAttribute('aria-pressed',String(mode===btn.dataset.tool));
-    tip.textContent=({pen:'用笔、手指或鼠标书写',pan:'滑动翻页，点手写继续',erase:'只擦除手写笔迹',arrow:'拖动绘制箭头',rect:'框选后点「问这里」',lasso:'圈选后点「问这里」'})[mode];
+    tip.textContent=({pen:'用笔、手指或鼠标书写',pan:'滑动翻页，点手写继续',erase:'只擦除手写笔迹',arrow:'拖动绘制箭头',rect:'拖框后直接问，发送后自动清除',lasso:'圈选后点「问这里」'})[mode];
   }
-  function toggle(open){
+  function toggle(open,mode="pen"){
     tools.hidden=!open;
     $('ink').setAttribute('aria-expanded',String(open));
-    reset();choose('pen');
+    reset();choose(mode);
   }
-  $('ink').hidden=false;
+  window.addEventListener('message',e=>{
+    if(e.source!==parent||e.origin!==location.origin)return;
+    if(e.data?.type==='course-tool'&&['rect','pen'].includes(e.data.tool)){
+      const next=e.data.tool;
+      toggle(tools.hidden||next!==tool,next);
+    }
+    if(e.data?.type==='course-release-selection'){
+      if(selection?.tool==='rect'&&e.data.page===selection.page)toggle(false);
+      getSelection()?.removeAllRanges();
+    }
+  });
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!tools.hidden)toggle(false)});
+  $('ink').hidden=true;
   $('ink').onclick=()=>toggle(tools.hidden);
   $('ink-close').onclick=()=>toggle(false);
   tools.querySelectorAll('[data-tool]').forEach(btn=>btn.onclick=()=>choose(btn.dataset.tool));
@@ -297,7 +314,13 @@ export function ink(asset,user,bus,viewer) {
       if(isArea(line.tool)){
         const bounds=box(line);
         if(bounds.w*canvas.width<16||bounds.h*canvas.height<16)tip.textContent='选区过小，请重新选择';
-        else {selection={...line,page};tip.textContent='第 '+page+' 页 · 已选中，点击问这里';}
+        else {
+          selection={...line,page};
+          if(line.tool==='rect'){
+            tip.textContent='框选仅用于下一问';
+            parent.postMessage({type:'course-region',page,bounds,rotation:viewer.getPageView(page-1)?.viewport?.rotation,strokes:state(page).lines},location.origin);
+          }else tip.textContent='第 '+page+' 页 · 已圈选，点击问这里';
+        }
         draw(page);
       }else{
         state(page).redo.length=0;edit(page,line,true);
@@ -326,7 +349,11 @@ export function ink(asset,user,bus,viewer) {
     draw(page);
   }
   bus.on('pagerendered',e=>{if(!e.error)mount(e.pageNumber)});
-  bus.on('coursepagechanged',e=>{active=e.pageNumber;reset();tip.textContent='第 '+active+' 页'});
+  bus.on('coursepagechanged',e=>{
+    active=e.pageNumber;
+    if(selection?.page===active)return;
+    reset();tip.textContent=tool==='rect'?'拖框后直接问，发送后自动清除':'第 '+active+' 页';
+  });
   function capture(area,wholePage){
     if(!area||drag)return;
     const {page,tool,points}=area,base=viewer.getPageView(page-1)?.canvas;

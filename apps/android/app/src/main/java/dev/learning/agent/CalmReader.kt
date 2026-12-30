@@ -57,6 +57,8 @@ internal fun CalmReader(
     back: () -> Unit,
     returnLabel: String,
     ask: (JSONObject) -> Unit,
+    companionVisible:Boolean=false,
+    closeCompanion:()->Unit={},
     open: (JSONObject) -> Unit,
     studyAsk: StudyQuestion,
     book: ((JSONObject)->Unit)?=null,
@@ -165,6 +167,29 @@ internal fun CalmReader(
         restore = { a -> if (a.size == 5) PdfRegion(a[0].toInt(),a[1],a[2],a[3],a[4]) else null }
     )) { mutableStateOf(PdfRegion.from(initial.optJSONObject("workspace"))) }
     var pdfRevision by remember(asset) { mutableStateOf<String?>(null) }
+    val local=androidx.compose.ui.platform.LocalContext.current
+    val paper=remember(asset,pdfRevision,client.paperOwner){
+        if(isPdfAsset && !pdfRevision.isNullOrBlank() && client.paperOwner.isNotEmpty())
+            PaperInk(local.applicationContext,client.paperOwner,asset,pdfRevision!!) else null
+    }
+    var pen by rememberSaveable(asset){mutableStateOf("")}
+    // A reference opened from history is just a visual marker, never a fresh question.
+    var boxId by rememberSaveable(asset){mutableStateOf("")}
+    LaunchedEffect(client.lastConsumedRef,boxId) {
+        if(boxId.isNotBlank() && client.lastConsumedRef==boxId){selectedRegion=null;boxId=""}
+    }
+    fun pageQuestion(box:PdfRegion?=selectedRegion?.takeIf{boxId.isNotBlank()}):JSONObject {
+        val material=JSONObject().put("revision",pdfRevision)
+        if(box!=null && paper!=null)material.put("selection",paper.selection(box))
+        return JSONObject().put("_paper",true).put("_box",boxId).put("workspace",material)
+            .put("asset_id",asset).put("asset_name",initialName)
+            .put("course_id",association().optionalText("course_id")).put("page",box?.page?:page)
+            .put("resume_page",box?.page?:page).put("resume_viewport",JSONObject(viewport.toString()))
+    }
+    LaunchedEffect(companionVisible,boxId,page,paper?.version,pdfRevision,client.lastConsumedRef) {
+        if(companionVisible && paper!=null && (boxId.isBlank() || boxId!=client.lastConsumedRef))
+            client.chatContext=pageQuestion()
+    }
     var positionPending by remember { mutableStateOf(false) }
     val canRemember = when {
         noteKey.isNotBlank() -> note?.optionalText("id") != null
@@ -351,8 +376,17 @@ internal fun CalmReader(
         }
 
         CalmHeader(headerTitle, ::leave, returnLabel) {
-            if (isPdfAsset) TextButton(onClick = { selecting = !selecting }, enabled = !busy) {
-                Text(if (selecting) "取消框选" else "框选")
+            if (isPdfAsset) {
+                TextButton(onClick={pen="";selecting=!selecting},enabled=!busy && paper!=null) {
+                    Text(if (selecting)"取消" else "框选")
+                }
+                if(paper!=null)CalmIcon("edit",if(pen.isEmpty())"手写" else "收起手写"){
+                    selecting=false;pen=if(pen.isEmpty())"#235BD5" else ""
+                }
+                TextButton(enabled=paper!=null&&!busy,onClick={
+                    if(companionVisible) closeCompanion()
+                    else {savePosition();selecting=false;pen="";ask(pageQuestion())}
+                }){Text(if(companionVisible)"收起" else "问阿蓝")}
             }
             if (noteKey.isNotBlank()) {
                 if (note != null && !editing) CalmIcon("more", "笔记选项") { tools = true }
@@ -373,8 +407,21 @@ internal fun CalmReader(
                 Text(excerpt,Modifier.heightIn(max=128.dp).verticalScroll(rememberScrollState()).padding(horizontal=16.dp))
             }
         }
-        if (selecting) Text("拖动框出要问的内容，选好后可以继续翻页。", color = CalmBlue, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
-        else selectedRegion?.let { region ->
+        if(pen.isNotBlank()&&paper!=null){
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically){
+                for((code,label) in listOf("#235BD5" to "蓝笔","#C6392F" to "红笔","erase" to "擦除")){
+                    TextButton(onClick={pen=code},colors=ButtonDefaults.textButtonColors(
+                        contentColor=if(code=="erase")CalmMuted else Color(android.graphics.Color.parseColor(code)),
+                        containerColor=if(pen==code)Color(0xffedf3ff) else Color.Transparent)){Text(label)}
+                }
+                TextButton(enabled=paper.canUndo(page),onClick={paper.undo(page)}){Text("撤销")}
+                TextButton(onClick={pen=""}){Text("完成")}
+                Text("保存在本机",color=CalmMuted,fontSize=12.sp)
+            }
+            if(paper.warning.isNotEmpty())Text(paper.warning,color=MaterialTheme.colorScheme.error)
+        }
+        if (selecting) Text("拖动框出要问的地方，只用于下一问。", color = CalmBlue, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+        else if(pen.isBlank())selectedRegion?.let { region ->
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
                 Text("第 ${region.page} 页选区", fontSize=13.sp, color=CalmBlue)
                 TextButton(enabled=!busy, onClick={update{
@@ -388,7 +435,7 @@ internal fun CalmReader(
                     savePosition()
                     book(workbookSelection(asset,initialName,region.page,association().optionalText("course_id"),region.selection()))
                 }){Text("放进作业")}
-                CalmIcon("close","移除选区"){ selectedRegion=null }
+                CalmIcon("close","移除选区"){ selectedRegion=null;boxId="" }
             }
         }
         if (positionPending && canRemember) {
@@ -522,10 +569,13 @@ internal fun CalmReader(
                     if (!scrubbing) scrubValue = p.toFloat()
                 },
                 onTotalPages = { total -> totalPages = total },
-                selecting = selecting, region = selectedRegion, highlights = highlights,
+                selecting = selecting, region = selectedRegion, highlights = highlights, paper=paper,pen=if(paper!=null)pen else "",
                 resumeViewport = initial.optJSONObject("resume_viewport"),
                 onViewport = { value -> value.keys().forEach { key -> viewport.put(key,value.get(key)) } },
-                onSelect = { selectedRegion = it; selecting = false },
+                onSelect = { box ->
+                    selectedRegion=box;selecting=false;boxId=java.util.UUID.randomUUID().toString()
+                    savePosition();ask(pageQuestion(box))
+                },
                 onRevision = { pdfRevision = it },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
@@ -659,7 +709,7 @@ internal fun CalmReader(
                             }) { Text("本页批注", fontSize = 13.sp) }
                         }
                     }
-                    FilledTonalButton(onClick = {
+                    if(!isPdfAsset)FilledTonalButton(onClick = {
                         savePosition()
                         val s = JSONObject()
                         val a = association()

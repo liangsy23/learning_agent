@@ -5,7 +5,7 @@ export type InkStroke={
   tool:'pen'|'erase'|'arrow'; points:number[][]; id?:string; color?:string; width?:number;
 };
 // Older snapshots only have the raster image and must not be paired with new page strokes.
-export type ReaderSelection={kind:'text'|'region';text?:string;rects?:number[][]};
+export type ReaderSelection={kind:'text'|'region';text?:string;rects?:number[][];page_context?:true;ink?:InkStroke[]};
 export type PdfPosition={page:number;zoom:number|'page-width';left:number;top:number};
 export type ReaderTarget={key:string;page:number;position?:PdfPosition;selection?:ReaderSelection};
 
@@ -20,11 +20,22 @@ function region(left:number,top:number,right:number,bottom:number,rotation:numbe
 }
 
 export type Crop={region?:number[];page:number;image:string;strokes?:InkStroke[];selection?:{tool:string;points:number[][]}};
-export function CoursePdf({asset, page, onPage,onReady,onFailure,userKey,onCrop,target,onPosition,onAskSelection,onSaveSelection,onTargetReady}: {
+export function pageSelection(bounds:number[],strokes:InkStroke[],rotation=0):ReaderSelection {
+  // Ink is stored in displayed coordinates. PDF references are always unrotated.
+  const ink:InkStroke[]=strokes.map(({tool,points,width,color})=>{
+    const stride=Math.max(1,Math.ceil((points.length-1)/1023));
+    const path=points.filter((_,i)=>i%stride===0||i===points.length-1).map(([x,y])=>
+      rotation===90?[y,1-x]:rotation===180?[1-x,1-y]:rotation===270?[1-y,x]:[x,y])
+    return {tool,points:path,width,color}
+  });
+  return {kind:'region',rects:[bounds],page_context:true,...(ink.length?{ink}:{})}
+}
+export function CoursePdf({onRegion,onTool,asset, page, onPage,onReady,onFailure,userKey,onCrop,target,onPosition,onAskSelection,onSaveSelection,onTargetReady}: {
+  onRegion?:(page:number,selection?:ReaderSelection)=>void; onTool?:(tool:string)=>void;
   target?:ReaderTarget;onTargetReady?:(key:string)=>void;onPosition?:(position:PdfPosition)=>void;onAskSelection?:()=>void;onSaveSelection?:()=>void;userKey?:string;onCrop?:(crop:Crop)=>void;onFailure?:()=>void;asset:string; page:number; onPage:(page:number)=>void;onReady?:(page:number)=>void}) {
   const frame = useRef<HTMLIFrameElement>(null);
-  const current = useRef({page,onPage,onReady,onFailure,onCrop,onPosition,onAskSelection,onSaveSelection,target,onTargetReady});
-  current.current = {page,onPage,onReady,onFailure,onCrop,onPosition,onAskSelection,onSaveSelection,target,onTargetReady};
+  const current = useRef({onRegion,onTool,page,onPage,onReady,onFailure,onCrop,onPosition,onAskSelection,onSaveSelection,target,onTargetReady});
+  current.current = {onRegion,onTool,page,onPage,onReady,onFailure,onCrop,onPosition,onAskSelection,onSaveSelection,target,onTargetReady};
   const first = useRef({asset,page});
   if(first.current.asset !== asset) first.current = {asset,page};
   function restore(){
@@ -37,6 +48,7 @@ export function CoursePdf({asset, page, onPage,onReady,onFailure,userKey,onCrop,
     function moved(event:MessageEvent) {
       if(event.origin !== location.origin || event.source !== frame.current?.contentWindow) return;
       if(event.data?.type==='course-pdf-error'){current.current.onFailure?.();return}
+      if(event.data?.type==='course-tool'){current.current.onTool?.(event.data.tool);return}
       const next = event.data?.page;
       if(!Number.isInteger(next)||next<=0)return;
       if(event.data.type==='course-pdf-init')restore();
@@ -49,6 +61,11 @@ export function CoursePdf({asset, page, onPage,onReady,onFailure,userKey,onCrop,
         if(Number.isFinite(left)&&Number.isFinite(top)&&(zoom==='page-width'||Number.isFinite(zoom)))
           current.current.onPosition?.({page:next,left,top,zoom});
       }
+      if(event.data.type==='course-region'){
+        const {bounds,strokes,rotation}=event.data;
+        current.current.onRegion?.(next,bounds?pageSelection(region(bounds.x,bounds.y,bounds.x+bounds.w,bounds.y+bounds.h,rotation),strokes,rotation):undefined);
+        return;
+      }
       if(event.data.type==='course-crop' && typeof event.data.image==='string' && event.data.image.startsWith('data:image/png;base64,') && event.data.image.length<=2800000){
         const points=event.data.selection?.points||[];
         const xs=points.map((p:number[])=>p[0]),ys=points.map((p:number[])=>p[1]);
@@ -58,8 +75,13 @@ export function CoursePdf({asset, page, onPage,onReady,onFailure,userKey,onCrop,
       if(event.data.type==='course-pdf-ready')current.current.onReady?.(next);
       if(event.data.type==='course-pdf-page' && next !== current.current.page)current.current.onPage(next);
     }
+    const used=(e:Event)=>{
+      const detail=(e as CustomEvent).detail;
+      if(detail?.asset===asset)frame.current?.contentWindow?.postMessage({type:'course-release-selection',page:detail.page},location.origin)
+    };
+    window.addEventListener('alan:consumed-region',used);
     window.addEventListener('message',moved);
-    return ()=>window.removeEventListener('message',moved);
+    return ()=>{window.removeEventListener('message',moved);window.removeEventListener('alan:consumed-region',used)};
   },[]);
   useEffect(()=>{frame.current?.contentWindow?.postMessage({type:'course-pdf-go',page},location.origin);},[page,asset]);
   return <iframe ref={frame} title="课件原页" src={'/course-pdf.html?asset='+encodeURIComponent(asset)+'&page='+first.current.page+(userKey&&onCrop?'&ink='+encodeURIComponent(userKey):'')}/>;

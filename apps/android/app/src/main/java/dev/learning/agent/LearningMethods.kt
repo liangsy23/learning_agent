@@ -2,12 +2,12 @@ package dev.learning.agent
 
 import java.util.UUID
 
-// A single list drives both the picker and the outgoing turn. Exams never submit a chat turn.
+// Planning stays in the conversation. Only a prepared paper opens the timed workspace.
 internal enum class LearningMode(val label: String, val capability: String, val method: String? = null) {
     Auto("自动选择", "chat"),
     Visual("交互可视化", "visualize", "visual"),
     Research("深度研究", "deep_research", "research"),
-    Exam("模拟考试", ""),
+    Exam("模拟考试", "chat", "exam"),
     Socratic("苏格拉底式引导", "chat", "socratic"),
     Feynman("费曼学习", "chat", "feynman"),
     Solve("深入解题", "deep_solve"),
@@ -16,13 +16,11 @@ internal enum class LearningMode(val label: String, val capability: String, val 
 
     val teaching: Boolean get() = this == Socratic || this == Feynman
     val engine: String get() = when (capability) {
-        "" -> error("Exams use the timed exam workflow")
         "chat" -> "qwenpaw"
         else -> "deeptutor"
     }
 
     fun inputError(researchActive: Boolean, imageOnlySelection: Boolean, quoted: Boolean): String? = when {
-        this == Exam -> "请进入模拟考试设置考查内容和时长。"
         engine != "deeptutor" -> null
         researchActive -> "后台研究还在进行。请切回普通对话，或等研究结束后再使用这项工具。"
         imageOnlySelection -> "这项工具无法读取纯图片选区。请切回普通对话，或重新选取文字。"

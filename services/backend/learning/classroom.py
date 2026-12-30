@@ -252,7 +252,22 @@ def purge_archived(key: UUID, user: Principal, db: Db, confirm: UUID | None = No
             staged.rename(path)
         raise
     staged.unlink(missing_ok=True)
+    release_marker(row).unlink(missing_ok=True)
     return {"deleted": row.id}
+
+
+def release_marker(row):
+    # Only a verified, intentional offload may be skipped by a course export.
+    return audio / (row.id + ".released")
+
+
+def released(row):
+    marker = release_marker(row)
+    try:
+        return (not (audio / row.id).exists() and marker.is_file() and
+                marker.read_text(encoding="ascii").strip() == row.sha256)
+    except (OSError, UnicodeError):
+        return False
 
 
 def readable(row):
@@ -276,7 +291,7 @@ def verify_audio(key: UUID, user: Principal, db: Db):
     return {"sha256": verified(row), "size": row.size}
 
 
-def stream_archive(files):
+def stream_archive(files, omitted=()):
     # zipfile supports writing to a non-seekable sink. Drain between chunks so
     # an entire course never has to fit in RAM or in a second copy on disk.
     from zipfile import ZipFile
@@ -304,6 +319,8 @@ def stream_archive(files):
                 while block := source.read(chunk_limit):
                     dest.write(block)
                     yield sink.drain()
+        if omitted:
+            out.writestr("未包含的课堂原声.txt", "以下课次的云端原声已按要求移除，已有转写和标记保留。\n" + "\n".join(omitted))
     yield sink.drain()
 
 
@@ -316,12 +333,17 @@ def export_course(key: UUID, user: Principal, db: Db):
                              recordings.c.owner == user.id).order_by(lessons.c.starts)).mappings().all()
     if not rows:
         raise HTTPException(404, "这门课尚无已上传原声。")
-    files = []
+    files, omitted = [], []
     for row in rows:
-        verified(row)
         date = datetime.fromtimestamp(row.starts, ZoneInfo("Asia/Shanghai")).strftime("%Y%m%d-%H%M")
+        if released(row):
+            omitted.append(date)
+            continue
+        verified(row)
         files.append((f"{date}-{row.id}.wav", audio / row.id))
-    return StreamingResponse(stream_archive(files), media_type="application/zip", headers={
+    if not files:
+        raise HTTPException(410, "这门课的云端原声已移除。可以在录音设备上查看本机副本。")
+    return StreamingResponse(stream_archive(files, omitted), media_type="application/zip", headers={
         "Content-Disposition": f'attachment; filename="course-{key}.zip"'})
 
 
@@ -475,7 +497,7 @@ async def append(
 def summaries(user: Principal, db: Db):
     from .lesson_links import links
     rows = [
-        dict(row, audio_available=readable(row), archived=row.lesson_id is None)
+        dict(row, audio_available=readable(row), audio_released=released(row), archived=row.lesson_id is None)
         for row in db.execute(
             select(recordings, archived_audio.c.course.label("archived_course"),
                    archived_audio.c.starts.label("archived_starts"))
@@ -513,6 +535,8 @@ def playback(key: UUID, user: Principal, db: Db):
     row = owned(db, recordings, key, user.id)
     if row.received != row.size:
         raise HTTPException(409, "录音上传中")
+    if released(row):
+        raise HTTPException(410, "云端原声已移除，已有转写和标记保留。")
     if not readable(row):
         raise HTTPException(410, "云端仅有记录，原声文件缺失或长度异常。请查找本机副本。")
     return FileResponse(audio / str(key), media_type="audio/wav")
@@ -526,6 +550,8 @@ def process(key: UUID, user: Principal, db: Db):
         raise HTTPException(409, "原声已归档，未关联课次。")
     if row.status in ("queued", "transcribed", "ready"):
         return {"status": row.status}
+    if row.segments is None and released(row):
+        raise HTTPException(410, "云端原声已移除，不能重新转写。")
     if row.status not in ("saved", "failed"):
         raise HTTPException(409, "当前状态无法提交处理")
     status = db.scalar(

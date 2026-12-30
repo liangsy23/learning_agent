@@ -20,7 +20,7 @@ class LearningMethodsTest {
         assertTrue(WaveTrial.terms("负载 100 kΩ，入射电压 3 mV").isEmpty())
     }
 
-    @Test fun routesAreUniqueAndExamIsNeverASubmittedTurn() {
+    @Test fun routesAreUniqueAndPlanningStaysInChat() {
         val modes = LearningMode.entries
         assertEquals(modes.size, modes.distinctBy { it.label }.size)
         assertEquals("deeptutor", LearningMode.Research.engine)
@@ -29,7 +29,9 @@ class LearningMethodsTest {
         assertEquals("visualize", LearningMode.Visual.capability)
         assertEquals(1, modes.count { it.capability == "visualize" })
         assertEquals(1, modes.count { it.capability == "deep_research" })
-        assertThrows(IllegalStateException::class.java) { LearningMode.Exam.engine }
+        assertEquals("qwenpaw", LearningMode.Exam.engine)
+        assertEquals("exam", LearningMode.Exam.method)
+        assertNull(LearningMode.Exam.inputError(false, true, false))
     }
 
     @Test fun unsupportedInputsHaveReasonsAndOrdinaryChatRemainsAvailable() {

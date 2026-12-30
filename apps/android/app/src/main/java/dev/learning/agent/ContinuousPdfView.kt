@@ -116,8 +116,14 @@ internal data class PdfRegion(val page: Int, val x: Float, val y: Float, val w: 
     companion object {
         fun from(snapshot: JSONObject?): PdfRegion? {
             val rect = snapshot?.optJSONObject("selection")?.optJSONArray("rects")?.optJSONArray(0) ?: return null
-            return PdfRegion(snapshot.getJSONObject("target").getInt("page"), rect.getDouble(0).toFloat(),
-                rect.getDouble(1).toFloat(), rect.getDouble(2).toFloat(), rect.getDouble(3).toFloat())
+            val (x,y,w,h)=List(4){rect.getDouble(it).toFloat()}
+            val page=snapshot.getJSONObject("target").getInt("page")
+            return when(snapshot.optInt("rotation")){
+                90->PdfRegion(page,1f-y-h,x,h,w)
+                180->PdfRegion(page,1f-x-w,1f-y-h,w,h)
+                270->PdfRegion(page,y,1f-x-w,h,w)
+                else->PdfRegion(page,x,y,w,h)
+            }
         }
     }
 }
@@ -147,6 +153,8 @@ internal fun ContinuousPdfView(
     modifier: Modifier = Modifier,
     selecting: Boolean = false,
     region: PdfRegion? = null,
+    paper: PaperInk? = null,
+    pen: String = "",
     onSelect: (PdfRegion) -> Unit = {},
     onRevision: (String?) -> Unit = {},
     highlights: List<JSONObject> = emptyList(),
@@ -156,6 +164,7 @@ internal fun ContinuousPdfView(
     var session by remember(assetId) { mutableStateOf<PdfSession?>(null) }
     var loading by remember(assetId) { mutableStateOf(true) }
     var error by remember(assetId) { mutableStateOf("") }
+    val reportSelection by rememberUpdatedState(onSelect)
     var retry by remember(assetId) { mutableIntStateOf(0) }
     var scale by remember(assetId) { mutableFloatStateOf(1f) }
     var offset by remember(assetId) { mutableStateOf(Offset.Zero) }
@@ -263,8 +272,8 @@ internal fun ContinuousPdfView(
             .fillMaxSize()
             .background(Color(0xFFEEF1F5))
             .clipToBounds()
-            .pointerInput(active, jumpRequest, selecting) {
-                if (selecting) return@pointerInput
+            .pointerInput(active, jumpRequest, selecting,pen) {
+                if (selecting||pen.isNotBlank()) return@pointerInput
                 detectTapGestures(onTap = { tap ->
                     if (scale <= 1.05f) {
                         val info = listState.layoutInfo
@@ -281,8 +290,8 @@ internal fun ContinuousPdfView(
                     }
                 })
             }
-            .pointerInput(assetId, selecting) {
-                if (selecting) return@pointerInput
+            .pointerInput(assetId, selecting,pen) {
+                if (selecting||pen.isNotBlank()) return@pointerInput
                 detectTransformGestures { _, pan, zoom, _ ->
                     val nextScale = (scale * zoom).coerceIn(1f, 3.5f)
                     if (nextScale > 1.02f || zoom != 1f) {
@@ -301,7 +310,7 @@ internal fun ContinuousPdfView(
         val renderWidth = maxOf(960, constraints.maxWidth)
         LazyColumn(
             state = listState,
-            userScrollEnabled = scale <= 1.05f && !selecting,
+            userScrollEnabled = scale <= 1.05f && !selecting && pen.isBlank(),
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y),
@@ -356,7 +365,7 @@ internal fun ContinuousPdfView(
                                 onDragStart = { start = it },
                                 onDragCancel = { preview = null },
                                 onDragEnd = {
-                                    preview?.takeIf { it.w >= .01f && it.h >= .01f }?.let { onSelect(it) }
+                                    preview?.takeIf { it.w >= .01f && it.h >= .01f }?.let { reportSelection(it) }
                                     preview = null
                                 },
                             ) { change, _ ->
@@ -370,7 +379,9 @@ internal fun ContinuousPdfView(
                             }
                         }
                         val paint = remember(index,highlights) { highlights.filter { it.optInt("page") == index + 1 } }
-                        Canvas(Modifier.fillMaxSize().then(input)) {
+                        var trail by remember(index,pen){mutableStateOf(emptyList<Offset>())}
+                        val marks=paper?.lines(index+1).orEmpty()
+                        Canvas(Modifier.fillMaxSize().then(input).paperDrag(pen,index+1,paper){trail=it}) {
                             paint.forEach { mark ->
                                 val rects = mark.optJSONArray("rects") ?: return@forEach
                                 repeat(rects.length()) { i ->
@@ -381,6 +392,7 @@ internal fun ContinuousPdfView(
                                         Size(size.width*(rect.getDouble(2).toFloat()-x),size.height*(rect.getDouble(3).toFloat()-y)))
                                 }
                             }
+                            paintInk(marks,pen,trail)
                             if (overlay != null) {
                                 val origin = Offset(size.width * overlay.x, size.height * overlay.y)
                                 val extent = Size(size.width * overlay.w, size.height * overlay.h)

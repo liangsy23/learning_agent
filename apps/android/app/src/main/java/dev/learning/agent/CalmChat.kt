@@ -64,7 +64,7 @@ internal fun studyWriteTarget(receipt:org.json.JSONObject):org.json.JSONObject? 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CalmChat(client: Client, openExam: () -> Unit, record: () -> Unit, upload: () -> Unit, openFile: (org.json.JSONObject) -> Unit, saveFile: (Asset) -> Unit, showGoal: (String) -> Unit = {}, quiet: Boolean = false, camera: () -> Unit = {}, pendingMessage:String="", consumed:()->Unit={}, resumeReader:(()->Unit)?=null, dismissResume:()->Unit={}) {
+internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record: () -> Unit, upload: () -> Unit, openFile: (org.json.JSONObject) -> Unit, saveFile: (Asset) -> Unit, showGoal: (String) -> Unit = {}, quiet: Boolean = false, camera: () -> Unit = {}, pendingMessage:String="", consumed:()->Unit={}, resumeReader:(()->Unit)?=null, dismissResume:()->Unit={}, readingId:String="") {
     val list = key(client.conversationId) { rememberLazyListState() }
     var query by rememberSaveable { mutableStateOf("") }
     var add by remember { mutableStateOf(false) }
@@ -93,11 +93,21 @@ internal fun CalmChat(client: Client, openExam: () -> Unit, record: () -> Unit, 
         !client.chatSearchOpen && !client.chatHistoryOpen && draftEmpty && !quiet &&
         client.mode == LearningMode.Auto && client.chatContext == null && client.chatAttachmentIds.isEmpty() && !speech && !add && selected == null
     val showLoading = !client.chatLoaded && client.chatNotice.isBlank()
-    val showEmpty = client.chatLoaded && client.messages.isEmpty() && contextPage == null
+    val showEmpty = client.chatLoaded && client.messages.isEmpty() && contextPage == null && readingId.isBlank()
+    var allSubjects by rememberSaveable(client.conversationId,readingId){mutableStateOf(false)}
+    val firstForPaper=remember(client.conversationId,readingId,client.chatLoaded){
+        if(readingId.isBlank() || !client.chatLoaded)0 else {
+            val rows=client.messages
+            val index=rows.indexOfLast{it.role=="user"&&it.data.optJSONObject("context")?.
+                optJSONObject("source")?.optString("asset_id")==readingId}
+            if(index>=rows.size-2 && index>=0)index else rows.size
+        }
+    }
+    val filtered=readingId.isNotBlank()&&!allSubjects&&contextPage==null&&!client.chatSearchOpen
     val previewRun = client.chatPreviewRunId.takeIf { showLive && client.chatLoaded && client.chatBusy }
     val showQuestion = showLive && client.chatWaiting
-    val visibleMessages = remember(contextPage, client.messages, showQuestion, client.chatPreviewRunId) {
-        (contextPage ?: client.messages).asReversed().filterNot { message ->
+    val visibleMessages = remember(contextPage,client.messages,showQuestion,client.chatPreviewRunId,filtered,firstForPaper) {
+        (contextPage ?: if(filtered)client.messages.drop(firstForPaper) else client.messages).asReversed().filterNot { message ->
             showQuestion && message.data.optString("kind") == "question" && message.runId == client.chatPreviewRunId
         }
     }
@@ -398,6 +408,17 @@ internal fun CalmChat(client: Client, openExam: () -> Unit, record: () -> Unit, 
                             return@messageContent
                         }
                         CalmBubble(if (message.data.optJSONArray("products")?.objects()?.any { it.has("visualization")||it.has("research_report") } == true) "" else message.text, message.role == "user", highlighted = focused==message.id, extra = {
+                            message.data.optJSONObject("line_plot")?.let { parameters ->
+                                key(message.id) { InlineLinePlot(message.id,parameters){client.lineTrial=it} }
+                            }
+                            message.data.optJSONObject("context")?.optJSONObject("line_state")?.let { parameters ->
+                                TextButton(onClick={followQuote(parameters.optString("message_id"))}){
+                                    Text(lineCaption(parameters),color=CalmBlue)
+                                }
+                            }
+                            message.data.optJSONObject("exam")?.let { card ->
+                                ExamInConversation(client,message,card,openExam)
+                            }
                             if (message.data.has("guide_retry") || message.data.has("guide_options") || message.data.has("guide_material")) {
                                 GuideChoices(client, message.data) { text, hint ->
                                     query = ""; contextPage = null; focused = ""
@@ -555,7 +576,18 @@ internal fun CalmChat(client: Client, openExam: () -> Unit, record: () -> Unit, 
                             }){searchError=it}
                     }
                 }
-                if(contextPage==null&&client.olderChatBefore>0)item(key = "chat-older") {
+                if(filtered && visibleMessages.isEmpty() && !showLoading && previewRun==null)item(key="paper-empty"){
+                    Column(Modifier.fillParentMaxHeight(.95f).padding(vertical=18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                        Text(if(client.chatContext?.optJSONObject("workspace")?.has("selection")==true)"想问框里的哪一步？" else "一起看看？",
+                            fontSize=18.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        if(client.chatDraft.isBlank())OutlinedButton(onClick={
+                            client.extendDraft(if(client.chatContext?.optJSONObject("workspace")?.has("selection")==true)"这里是怎么推出来的？" else "这一页在讲什么？")
+                        }){Text(if(client.chatContext?.optJSONObject("workspace")?.has("selection")==true)"这里是怎么推出来的？" else "这一页在讲什么？")}
+                        if(firstForPaper>0)TextButton(onClick={allSubjects=true}){Text("此前对话",color=CalmMuted)}
+                    }
+                }else if(filtered && firstForPaper>0)item(key="paper-older"){
+                    TextButton(onClick={allSubjects=true}){Text("展开此前对话",color=CalmMuted)}
+                }else if(contextPage==null&&client.olderChatBefore>0)item(key = "chat-older") {
                     TextButton(enabled=!client.olderChatBusy,onClick=client::loadOlderChat){
                         Text(if(client.olderChatBusy)"正在读取…" else "查看更早消息")
                     }
@@ -619,13 +651,20 @@ internal fun CalmChat(client: Client, openExam: () -> Unit, record: () -> Unit, 
             Text(if(client.mode==LearningMode.Research) "深度研究需要支持深度思考的账号。当前输入会保留。" else "当前账号不支持深度思考，请改选自动思考。",
                 modifier=Modifier.padding(horizontal=18.dp),fontSize=13.sp,color=CalmMuted)
         }
-        if (!client.chatWaiting && !(short && typing)) ChatPreferences(client, openExam)
-        ChatComposer(client, add = { add = true }, send = ::send)
+        if(client.mode!=LearningMode.Exam && client.mode!=LearningMode.Research && !client.chatWaiting &&
+            client.chatContext?.optJSONObject("workspace")?.optJSONObject("selection")==null)client.lineTrial?.let { trial ->
+            Row(Modifier.padding(start=14.dp).background(Color(0xffedf4ff),RoundedCornerShape(14.dp)),
+                verticalAlignment=Alignment.CenterVertically) {
+                TextButton(onClick={followQuote(trial.optString("message_id"))}){Text(lineCaption(trial))}
+                CalmIcon("close","本次不带圆图参数"){client.lineTrial=null}
+            }
+        }
+        ChatComposer(client, add={add=true}, dictate={dictation=true},send=::send)
     }
     if (add) ChatAddSheet(client, upload, record, camera, { materials=true;client.loadFiles() },
-        dictate={dictation=true}, speak = { speech = true }, close = { add = false })
+        speak = { speech = true }, close = { add = false })
     if (dictation) SpeechPractice(client, {dictation=false}, dictation=true, submitLabel="放入草稿") { reviewed ->
-        client.chatDraft = if (client.chatDraft.isEmpty()) reviewed else client.chatDraft + "\n" + reviewed
+        client.extendDraft(reviewed)
     }
     if (materials) ChatMaterials(client) { materials=false }
     if (speech) SpeechPractice(client, { speech = false }) { reviewed ->
@@ -648,7 +687,7 @@ internal fun CalmChat(client: Client, openExam: () -> Unit, record: () -> Unit, 
             TextButton(onClick = {
                 val source = org.json.JSONObject().put("note_id","new").put("draft_title","学习笔记")
                     .put("draft_content",selected.orEmpty().take(64000))
-                client.chatContext?.let { ctx -> if(!ctx.isNull("course_id"))source.put("course_id",ctx.getString("course_id")) }
+                client.chatContext?.takeUnless { it.optBoolean("_paper") && it.optJSONObject("workspace")?.has("selection")==true }?.let { ctx -> if(!ctx.isNull("course_id"))source.put("course_id",ctx.getString("course_id")) }
                 selected=null;openFile(source)
             }) { Text("补入笔记") }
             TextButton(onClick = { selected = null }) { Text("关闭") }
@@ -666,8 +705,8 @@ internal fun ChatContextAndFiles(client: Client, openFile: (org.json.JSONObject)
             CalmIcon("close","移除引用"){ client.quote=null }
         }
     }
-    if (client.mode != LearningMode.Auto) MethodPanel(client,openFile)
-    client.chatContext?.let { ctx ->
+    if (client.mode.teaching || client.mode==LearningMode.Research || client.mode==LearningMode.Visual) MethodPanel(client,openFile)
+    client.chatContext?.takeUnless { it.optBoolean("_paper") && it.optJSONObject("workspace")?.has("selection")==true }?.let { ctx ->
         val scope=rememberCoroutineScope()
         var failure by remember(ctx){mutableStateOf("")}
         if (failure.isNotBlank()) Text(failure,color=MaterialTheme.colorScheme.error)
@@ -725,48 +764,45 @@ internal fun ChatContextAndFiles(client: Client, openFile: (org.json.JSONObject)
 }
 
 @Composable
-private fun ChatComposer(client: Client, add: () -> Unit, send: () -> Unit) {
+private fun ChatComposer(client: Client, add: () -> Unit, dictate:()->Unit, send: () -> Unit) {
     val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
-    // A raised, borderless surface works on every supported Android version.
-    // Blur is deliberately not applied to the input or the message text.
     Surface(
-        shape = RoundedCornerShape(28.dp), color = Color.White,
-        shadowElevation = 3.dp, tonalElevation = 0.dp,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if(compact)4.dp else 8.dp),
+        shape = RoundedCornerShape(22.dp), color=Color.White, shadowElevation=2.dp,
+        border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xffdbe3ee)),
+        modifier=Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=if(compact)3.dp else 8.dp)
     ) {
-        Row(Modifier.padding(horizontal = 4.dp, vertical = 5.dp), verticalAlignment = Alignment.Bottom) {
-            if (client.chatLoaded && !client.chatWaiting && !client.chatBusy && !client.chatNeedsRefresh &&
-                !client.chatSubmitting
-            ) {
-                CalmIcon("plus", "添加附件") {
-                    keyboard?.hide()
-                    focus.clearFocus()
-                    add()
-                }
-            }
+        Column(Modifier.padding(horizontal=5.dp,vertical=2.dp)){
             BasicTextField(
                 value = client.chatDraft,
                 onValueChange = { if (it.length <= 16000) client.chatDraft = it },
                 textStyle = LocalTextStyle.current.copy(fontSize = 17.sp, lineHeight = 27.sp),
                 maxLines = if(compact)2 else 4, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { send() }),
-                modifier = Modifier.weight(1f).padding(start = 15.dp, end = 4.dp, top = 11.dp, bottom = 11.dp)
+                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 11.dp, bottom = 1.dp)
                     .semantics { contentDescription = "向阿蓝提问" },
                 decorationBox = { inner ->
                     if (client.chatDraft.isEmpty()) Text(when {
                         client.chatWaiting -> "回复阿蓝…"
+                        client.mode == LearningMode.Exam -> "想怎么考？说说范围或要求…"
+                        client.chatContext?.optJSONObject("workspace")?.optJSONObject("selection")?.optString("kind")=="region" -> "问问框选的内容…"
                         client.mode == LearningMode.Research -> "写下研究问题和范围…"
                         client.mode == LearningMode.Visual -> "描述想交互探索的现象…"
                         client.mode == LearningMode.Socratic -> if (client.teaching?.step == 0) "说说你卡在哪一步…" else "回答刚才的问题…"
                         client.mode == LearningMode.Feynman -> if (client.teaching?.step == 0) "用自己的话讲一个概念…" else "根据反馈再讲一遍…"
-                        else -> "发消息…"
+                        else -> "发消息给阿蓝…"
                     }, color = Color(0xFF969CA5), fontSize = 17.sp, maxLines = 2)
                     inner()
                 },
             )
-            val canSend = client.chatLoaded && !client.chatRunning && !client.chatNeedsRefresh && client.canSendChatDraft && client.methodError == null
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                if(client.chatLoaded&&!client.chatWaiting&&!client.chatBusy&&!client.chatNeedsRefresh&&!client.chatSubmitting)
+                    CalmIcon("plus","添加附件"){keyboard?.hide();focus.clearFocus();add()}
+                if(!client.chatWaiting)PromptOptions(client)
+                Spacer(Modifier.weight(.01f))
+                CalmIcon("mic","语音输入"){keyboard?.hide();focus.clearFocus();dictate()}
+                val canSend = client.chatLoaded && !client.chatRunning && !client.chatNeedsRefresh && client.canSendChatDraft && client.methodError == null
             val action = when {
                 client.chatBusy && client.chatLoaded -> "stop"
                 else -> "up"
@@ -796,6 +832,7 @@ private fun ChatComposer(client: Client, add: () -> Unit, send: () -> Unit) {
             }
 
         }
+        }
     }
 }
 
@@ -807,14 +844,13 @@ private fun ChatAddSheet(
     record: () -> Unit,
     camera: () -> Unit,
     materials: () -> Unit,
-    dictate: () -> Unit,
     speak: () -> Unit,
     close: () -> Unit,
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val tools = listOf(
         Triple("拍照解题", "camera", camera), Triple("添加图片或文件", "file", upload),
-        Triple("已有资料", "book", materials), Triple("语音输入", "mic", dictate),
+        Triple("已有资料", "book", materials),
         Triple("资料组", "book") { client.chatKnowledgeOpen = true },
         Triple("课堂录音", "audio", record), Triple("英语口述", "chat", speak),
     )
@@ -898,48 +934,6 @@ private fun CalmBubble(text: String, mine: Boolean, highlighted:Boolean=false, s
                         extra?.invoke()
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ChatPreferences(client: Client, openExam: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically,
-        horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-        ChatChoice("学习方法", client.mode.name, LearningMode.entries.associate { it.name to it.label },
-            if (client.mode == LearningMode.Auto) "方法" else client.mode.label) {
-            val selected=LearningMode.valueOf(it)
-            if (selected == LearningMode.Exam) openExam() else if (selected != client.mode) client.chooseMode(selected)
-        }
-        val levels = mapOf("auto" to "自动帮助","light" to "轻度 · 提示","medium" to "中度 · 补一步","deep" to "深度 · 讲解")
-        ChatChoice("AI 帮助程度",client.helpLevel,levels,levels[client.helpLevel]?.substringBefore(" · ")?:"自动帮助") {
-            client.changeHelp(level=it)
-        }
-        val efforts=mapOf("auto" to "自动思考","high" to "深度思考")
-        ChatChoice("思考投入",client.reasoningEffort,efforts,efforts.getValue(client.reasoningEffort)) {
-            client.changeHelp(effort=it)
-        }
-    }
-}
-
-@Composable
-private fun RowScope.ChatChoice(label:String, current:String, items:Map<String,String>, title:String, choose:(String)->Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box(Modifier.weight(1f)) {
-        val main = label=="学习方法"
-        val customized = !main && current!="auto"
-        TextButton(onClick={expanded=true},modifier=Modifier.fillMaxWidth().semantics{contentDescription=label},
-            colors=ButtonDefaults.textButtonColors(
-                containerColor=if(main)Color(0xFFF0F3F7) else Color.Transparent,
-                contentColor=if(main||customized)Color(0xFF24344B) else CalmMuted),
-            contentPadding=PaddingValues(horizontal=3.dp,vertical=5.dp)) {
-            Text("$title ▾",fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
-        }
-        DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) {
-            items.forEach { (id,name) ->
-                DropdownMenuItem(text={Text((if(id==current)"✓ " else "")+name)},
-                    onClick={expanded=false;choose(id)})
             }
         }
     }

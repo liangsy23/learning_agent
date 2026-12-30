@@ -46,12 +46,6 @@ tools.addEventListener('click',e=>{if(!e.target.closest('form')&&e.target.closes
 let lastWidth = 0, resizeFrame = 0, fitting = false, autoSize=true;
 function fitReadingArea(){
   viewer.currentScaleValue='page-width';
-  const view=viewer.getPageView(viewer.currentPageNumber-1)?.viewport;
-  // Tall phone screens can fit three tiny landscape slides. Keep manual zoom
-  // and restored positions intact and offer a one-tap width reset.
-  if(autoSize&&view&&container.clientWidth<540&&view.width>view.height&&container.clientHeight>view.height*1.9){
-    viewer.currentScale=viewer.currentScale*Math.min(1.55,container.clientHeight/(1.75*view.height));
-  }
 }
 new ResizeObserver(([entry]) => {
   const width = Math.round(entry.contentRect.width);
@@ -224,6 +218,9 @@ window.addEventListener('message', event => {
   if(event.data?.type==='course-pdf-go')go(event.data.page);
   if(event.data?.type==='course-pdf-restore')restoreTarget(event.data);
 });
+const previousPage=document.querySelector('#previous-page'),nextPage=document.querySelector('#next-page');
+previousPage.onclick=()=>go(Math.max(1,viewer.currentPageNumber-1));
+nextPage.onclick=()=>go(Math.min(viewer.pagesCount,viewer.currentPageNumber+1));
 input.addEventListener('change', () => go(input.valueAsNumber));
 input.addEventListener('keydown', e => {if(e.key === 'Enter') input.blur();});
 document.querySelector('#smaller').onclick = () => {autoSize=false;viewer.decreaseScale()};
@@ -231,6 +228,8 @@ document.querySelector('#larger').onclick = () => {autoSize=false;viewer.increas
 const rendered = new Set();
 const reportReady = page => parent.postMessage({type:'course-pdf-ready',page},location.origin);
 function publishPage(page) {
+  previousPage.disabled=page<=1;
+  nextPage.disabled=page>=viewer.pagesCount;
   input.value = String(page);
   bus.dispatch('coursepagechanged',{pageNumber:page});
   parent.postMessage({type:'course-pdf-page',page},location.origin);

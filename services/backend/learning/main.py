@@ -50,7 +50,7 @@ from .learning_tools import router as tools_router
 from .study_decision import router as study_tools_router
 from .learning_tools import runtime_owner
 
-app = FastAPI(title="Learning Backend", version="0.9.1")
+app = FastAPI(title="Learning Backend", version="0.10.0")
 app.include_router(classroom_router)
 app.include_router(lesson_marks_router)
 app.include_router(lesson_routes_router)

@@ -1,0 +1,197 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 540 224" width="540" height="224" fill="none">
+  <title>传输线上的反射</title>
+  <desc>摊开的电磁学课本、铅笔、反射系数公式和从纸面升起的蓝色波形。</desc>
+  <defs>
+    <linearGradient id="blue" x2=".1" y2="1">
+      <stop stop-color="#71b7ff"/><stop offset=".46" stop-color="#206ae9"/><stop offset="1" stop-color="#244bc7"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#406cff"/><stop offset=".13" stop-color="#3b7ffb"/><stop offset=".42" stop-color="#295edc"/>
+      <stop offset=".49" stop-color="#1c3b9e"/><stop offset=".53" stop-color="#283dad"/><stop offset=".66" stop-color="#2267ec"/><stop offset="1" stop-color="#435ece"/>
+    </linearGradient>
+    <linearGradient id="leftStack" x1="169" y1="180" x2="291" y2="127" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#b4cdf8"/><stop offset=".29" stop-color="#d5e6ff"/><stop offset=".64" stop-color="#eff6ff"/><stop offset=".91" stop-color="#aec6f9"/><stop offset="1" stop-color="#7697e1"/>
+    </linearGradient>
+    <linearGradient id="rightStack" x1="312" y1="178" x2="445" y2="111" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5f83cf"/><stop offset=".22" stop-color="#a1bdf3"/><stop offset=".65" stop-color="#bbd4ff"/><stop offset="1" stop-color="#7fa1ea"/>
+    </linearGradient>
+    <linearGradient id="pageL" x1="146" y1="122" x2="259" y2="62" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#e1eeff"/><stop offset=".18" stop-color="#f7faff"/><stop offset=".44" stop-color="#fff"/><stop offset=".75" stop-color="#fff"/>
+      <stop offset=".88" stop-color="#edf3ff"/><stop offset=".97" stop-color="#ccddff"/><stop offset="1" stop-color="#98b5ea"/>
+    </linearGradient>
+    <linearGradient id="pageR" x1="251" y1="69" x2="371" y2="-6" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#88a9e8"/><stop offset=".055" stop-color="#d3e1ff"/><stop offset=".18" stop-color="#f7faff"/><stop offset=".34" stop-color="#fff"/>
+      <stop offset=".76" stop-color="#fff"/><stop offset="1" stop-color="#f1f9ff"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="420" y1="125" x2="412" y2="113" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a8c9ff"/><stop offset=".43" stop-color="#f5fbff"/><stop offset=".61" stop-color="#fff"/>
+    </linearGradient>
+    <linearGradient id="mark" x2=".12" y2="1">
+      <stop stop-color="#153eb3"/><stop offset=".34" stop-color="#3e88ff"/><stop offset="1" stop-color="#2659ee"/>
+    </linearGradient>
+    <linearGradient id="sine" x1="305" y1="96" x2="498" y2="34" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#55b4ff"/><stop offset=".31" stop-color="#3478fa"/><stop offset=".68" stop-color="#245cff"/><stop offset="1" stop-color="#4cc4ff"/>
+    </linearGradient>
+    <linearGradient id="lead" x2="0" y2="1">
+      <stop stop-color="#fff1c3"/><stop offset=".48" stop-color="#ffda8f"/><stop offset="1" stop-color="#d58945"/>
+    </linearGradient>
+    <linearGradient id="metal" x2="0" y2="1">
+      <stop stop-color="#a4b6d3"/><stop offset=".28" stop-color="#fbfdff"/><stop offset=".53" stop-color="#c8e6ff"/>
+      <stop offset=".75" stop-color="#829bc8"/><stop offset="1" stop-color="#526c9d"/>
+    </linearGradient>
+    <linearGradient id="cap" x2="0" y2="1">
+      <stop stop-color="#ffa26b"/><stop offset=".32" stop-color="#ff9361"/><stop offset=".65" stop-color="#ff7244"/><stop offset="1" stop-color="#df5231"/>
+    </linearGradient>
+    <radialGradient id="fade">
+      <stop stop-color="white"/><stop offset=".61" stop-color="#fff" stop-opacity=".77"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="quadrille" patternUnits="userSpaceOnUse" width="22" height="22" patternTransform="matrix(1 -.24 .54 .76 2 10)">
+      <path d="M22 0H0V22" stroke="#6e9ffc" stroke-width="1.3"/>
+    </pattern>
+    <mask id="frame">
+      <ellipse cx="282" cy="115" rx="268" ry="124" fill="url(#fade)"/>
+    </mask>
+    <filter id="ambient" x="-30%" y="-70%" width="160%" height="250%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="11"/>
+    </filter>
+    <filter id="soft" x="-25%" y="-55%" width="150%" height="220%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+    <filter id="contact" x="-25%" y="-60%" width="150%" height="220%">
+      <feGaussianBlur stdDeviation="1.6"/>
+    </filter>
+    <path id="crest" d="M307 103C321 100 315 65 331 62S361 105 379 101S379 34 402 28S441 92 459 87S459 46 476 41Q484 38 495 52"/>
+    <path id="spark" d="M0-9C1.3-2.5 2.4-1.2 8 0C2.3 1.1 1.2 2.5 0 9C-1.1 2.5-2.4 1.2-8 0C-2.5-1.1-1.3-2.4 0-9Z"/>
+  </defs>
+
+  <rect width="540" height="224" fill="url(#quadrille)" opacity=".32" mask="url(#frame)"/>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#7eabf7" stroke-width="1.3">
+      <path d="M31 160C61 157 111 155 127 126S121 91 152 76M397 170C440 162 474 138 488 117" stroke-dasharray="4 5"/>
+      <path d="m484 119 5-4 1 6m-390-93 2 7m-4-2 7-2M470 108l2 7m-5-2 8-2"/>
+      <circle cx="73" cy="156" r="3.1" fill="#ecf6ff"/>
+      <circle cx="343" cy="192" r="2.5" fill="#ecf6ff"/>
+    </g>
+    <use xlink:href="#spark" transform="translate(187 26) scale(.93)" fill="#699cff"/>
+    <use xlink:href="#spark" transform="translate(114 147) scale(.65)" fill="#6198ff"/>
+    <use xlink:href="#spark" transform="translate(452 25) scale(.78)" fill="#fff"/>
+    <use xlink:href="#spark" transform="translate(500 132) scale(.61)" fill="#6296ff"/>
+    <circle cx="212" cy="36" r="2.2" fill="#8ebaff"/>
+    <circle cx="95" cy="177" r="1.65" fill="#6296ff"/>
+    <circle cx="447" cy="99" r="1.8" fill="#639cff"/>
+    <circle cx="441" cy="31" r="1.8" fill="#fff"/>
+
+    <!-- Reflection at the load, in the margin -->
+    <g transform="translate(31 88) rotate(-13) skewX(-10) scale(.95)" stroke="#397af0" opacity=".78" stroke-width="1.85">
+      <path d="M2 12Q1 6 2-4L13-5m4 6 8-.7m-8 5 8-.8m6-1.9 44-1.2"/>
+      <path d="m35-15 9-1-9 11 9-.6m2-4 .2 5 4-.3m2-5 6-.5m3-6 9-.4L61-7l9-.4m4-4.5c-2 0-3 5 0 5s2.5-5 0-5"/>
+      <path d="m35 11 9-1-9 11 9-.6m2-4 .2 5 4-.3m2-5 6-.4m-3-3v6m6-9 9-.5-9 11 9-.6m4-4.6c-2 0-3 5 0 5s2.5-5 0-5"/>
+      <path d="M46 30Q64 42 87 25m-9 1 10-2-2 9" stroke-width="1.35"/>
+    </g>
+
+    <!-- Cast shadows and cloth binding -->
+    <path d="M130 91 377 46 460 142 320 201 167 192Z" fill="#3262cc" opacity=".25" filter="url(#ambient)"/>
+    <path d="m137 98 245-48 71 88-137 52-152 1Z" fill="#2147a3" opacity=".33" filter="url(#soft)"/>
+    <path d="M116 79Q114 79 114 82L157 188Q158 191 163 190C226 181 266 171 298 190Q310 198 324 188C350 166 407 160 449 139Q454 137 452 132L386 33Z" fill="url(#edge)"/>
+    <path d="M114 79Q113 76 117 75L250 59 381 29Q385 28 387 31L452 132C413 155 348 156 324 183Q310 193 298 185C264 166 215 180 162 186Q158 187 157 183Z" fill="url(#blue)" stroke="#2966ea" stroke-width="1"/>
+    <path d="M160 185C217 179 261 165 298 185Q311 193 324 183C347 157 413 154 451 132" stroke="#6faaff" stroke-width="1.3"/>
+    <path d="M122 77 253 65 382 31 444 132C393 154 338 152 320 181L307 186 298 181C263 159 196 181 164 182Z" fill="#193d99" filter="url(#contact)" opacity=".58"/>
+    <path d="M123 70 253 64 380 28 443 130C395 149 332 150 319 180Q310 186 300 180C263 160 211 175 163 181Z" fill="#d7e7ff"/>
+    <path d="M124 68 166 166 308 167 306 182C267 157 209 175 163 181L122 74Z" fill="url(#leftStack)"/>
+    <path d="M307 168 438 116 443 130C396 152 334 147 318 180Q312 184 306 182Z" fill="url(#rightStack)"/>
+    <g stroke-width=".8" stroke="#f4fbff" opacity=".85">
+      <path d="M164 179C215 172 269 153 306 180M164 175C215 169 266 148 307 176M165 171C216 164 265 144 307 172"/>
+      <path d="M311 180C332 145 394 149 442 128M310 177C331 140 391 146 441 124M309 173C331 136 395 141 439 120"/>
+    </g>
+    <g stroke-width=".65" stroke="#6891d9" opacity=".54">
+      <path d="M165 173C207 168 269 144 306 175M165 177C204 172 265 149 306 179"/>
+      <path d="M313 178C336 144 396 146 442 126M310 175C337 137 394 144 440 122"/>
+      <path d="M124 71 165 173M123 73 164 177"/>
+    </g>
+    <path d="m392 54 17-5q2-1 3 1l7 10q1 2-2 3l-17 5Z" fill="#ffa632"/>
+    <path d="m405 72 16-4q2-1 3 1l7 10q1 2-1 3l-17 5Z" fill="#46abff"/>
+    <path d="M125 69C173 61 218 38 253 68C269 42 314 48 375 25L440 120C388 142 332 137 308 171C267 140 215 162 165 171Z" fill="#abc6ee"/>
+    <path d="M122 68C171 58 219 37 253 68 269 39 313 47 375 24L439 117C385 140 330 136 308 169 266 137 216 159 165 169Z" fill="#f1f8ff"/>
+    <path d="M250 153C264 153 271 186 287 195L274 198 269 208C262 185 252 157 239 155Z" fill="#223c8d" opacity=".24" filter="url(#contact)"/>
+    <path d="M236 151C252 157 250 183 264 206L271 196 285 196C269 174 273 155 254 148Z" fill="url(#mark)"/>
+    <path d="M249 161C254 167 256 184 264 198" stroke="#77bdff"/>
+
+    <!-- Pages -->
+    <path d="M124 66C170 58 218 36 253 68L308 169C269 136 215 157 166 168Z" fill="url(#pageL)" stroke="#fafcff" stroke-width="1"/>
+    <path d="M253 68C270 37 312 46 373 22L438 115C393 139 334 130 308 169Z" fill="url(#pageR)"/>
+    <path d="M167 167C218 155 269 136 307 168M254 68C272 39 315 46 373 23" stroke="white" stroke-width="1.6"/>
+    <path d="M253 68Q279 118 308 169" stroke="#95b7ec"/>
+
+    <!-- Printed matter and standing wave diagram -->
+    <g transform="matrix(1 0 .445 1 140 73)">
+      <path d="M0 0C27-6 76-21 101-5" stroke="#93baf3" stroke-width=".9"/>
+      <g transform="translate(4 5) skewY(-11)" stroke="#326de3" stroke-width="1.25">
+        <path d="M4 4H0L3 0V6M8 1Q8 0 10 0C12 0 12 2 11 3L8 6H12"/>
+        <circle cx="6" cy="5.7" r=".23"/>
+      </g>
+      <path d="M22 4Q30 2 38 1" stroke="#326de3" stroke-width="4.5"/>
+      <path d="M46 0Q57-2 71-2" stroke="#4686fa" stroke-width="4.5"/>
+      <g stroke="#95accc" stroke-width="1.75">
+        <path d="M4 17C32 11 69 0 100 13" stroke-dasharray="12 3 18 3 8 3 27 3 22"/>
+        <path d="M4 22C32 16 69 5 100 18" stroke-dasharray="20 3 6 3 23 3 10 3 25"/>
+        <path d="M4 27Q28 21 49 19" stroke-dasharray="11 3 25"/>
+        <path d="M7 74C36 68 71 59 101 74" stroke-dasharray="17 3 22 3 17 3 8 3 25"/>
+        <path d="M7 79C36 73 71 64 101 79" stroke-dasharray="9 3 28 3 5 3 21 3 22"/>
+        <path d="M7 84Q30 79 52 77" stroke-dasharray="20 3 12 3 8"/>
+      </g>
+      <g transform="matrix(1 -.112 .04 1 6 38)">
+        <rect width="86" height="31" rx="2" fill="#e8f3ff"/>
+        <path d="M4 15H83M9 2V28" stroke="#74a4e5" stroke-width=".85"/>
+        <path d="M19 3V27M29 3V27M39 3V27M49 3V27M59 3V27M69 3V27M79 3V27M4 7H81M4 23H81" stroke="#c3dbfb" stroke-width=".65"/>
+        <path d="M9 15Q17 34 25 15T41 15T57 15T73 15Q76 22 80 22" stroke="#ff9a25" stroke-width="1.6"/>
+        <path d="M9 15Q17-10 25 15T41 15T57 15T73 15Q76 5 80 4" stroke="#2874fb" stroke-width="2"/>
+      </g>
+    </g>
+    <g transform="matrix(1 0 .61 1 265 63)">
+      <path d="M0 2C21-15 55-11 102-28" stroke="#93baf3" stroke-width=".95"/>
+      <path d="M0 10Q12 2 29-1M36-2 54-5" stroke="#4384f8" stroke-width="4.4"/>
+      <g stroke="#9aafd2" stroke-width="1.85">
+        <path d="M1 19C25 2 61 8 103-9" stroke-dasharray="12 3 24 3 11 17 6 3 24"/>
+        <path d="M0 24C24 7 61 13 103-4" stroke-dasharray="17 3 6 3 19 29 11 3 17"/>
+        <path d="M1 29C14 20 23 20 39 17" stroke-dasharray="7 3 26"/>
+        <path d="M0 70C24 51 63 55 102 39" stroke-dasharray="20 3 13 3 16 3 24 3 19"/>
+        <path d="M0 75C24 56 63 60 102 44" stroke-dasharray="14 3 28 3 12 3 8 3 29"/>
+        <path d="M0 80C24 61 63 65 102 49" stroke-dasharray="7 3 9 3 26 3 16 3 28"/>
+        <path d="M0 85C18 72 38 70 68 65" stroke-dasharray="14 3 29 3 13"/>
+      </g>
+      <path d="M15 69Q37 60 61 60" stroke="#ffbe49" stroke-width="5" opacity=".43"/>
+    </g>
+    <path d="M402 124Q425 115 426 98L438 115Q419 122 402 124Z" fill="#709bdd" opacity=".48" filter="url(#contact)"/>
+    <path d="M402 126Q421 117 427 99L438 115Q421 124 402 126Z" fill="url(#fold)"/>
+
+    <!-- Wave lifting out of the diagram -->
+    <path d="M298 105 512 47" stroke="#609cff" stroke-width="1.25" stroke-dasharray="4 4"/>
+    <path d="m506 45 6 2-4 5" stroke="#609cff" stroke-width="1.3"/>
+    <path d="M307 103C321 101 322 115 338 111S358 67 375 62 396 89 415 87 425 47 446 42 463 78 480 74 483 53 495 52" stroke="#80bcff" stroke-width="1.7" stroke-dasharray="3 4"/>
+    <use xlink:href="#crest" transform="translate(2 4)" stroke="#3779ff" stroke-width="5.4" opacity=".22" filter="url(#soft)"/>
+    <use xlink:href="#crest" stroke="#fff" stroke-width="7" opacity=".76"/>
+    <use xlink:href="#crest" stroke="url(#sine)" stroke-width="4.7"/>
+    <use xlink:href="#crest" transform="translate(0 -1.1)" stroke="#b3ecff" stroke-width=".9" opacity=".7"/>
+    <g stroke="#fff" stroke-width="2">
+      <circle cx="331" cy="62" r="4.1" fill="#4397ff"/>
+      <circle cx="402" cy="28" r="4.9" fill="#2c6afa"/>
+      <circle cx="459" cy="87" r="4" fill="#2b7aff"/>
+    </g>
+
+    <!-- Hexagonal pencil -->
+    <g transform="translate(352 193) rotate(-21)">
+      <path d="M0 2 24-4 146-3 147 10 25 11Z" fill="#3b63a6" opacity=".25" filter="url(#soft)" transform="translate(-3 3)"/>
+      <path d="M0 1 22-4 144-4 144 8 22 8Z" fill="#4965a4" opacity=".31" filter="url(#contact)"/>
+      <path d="M.5-.55 22-6.5H32V6.5H22L.5.55Z" fill="url(#lead)"/>
+      <path d="M.3-.65 7-2.35 8 0 7 2.35.3.65Q-.6 0 .3-.65Z" fill="#2a3e70"/>
+      <path d="M22-6.5H129V6.5H22Q19 5 22 2.3 17 0 22-2.5 20-4.7 22-6.5Z" fill="#ed7c18"/>
+      <path d="M22-6.5H129V-2.5H22Q20-4.7 22-6.5Z" fill="#ffdc60"/>
+      <path d="M22-2.5H129V2.3H22Q17 0 22-2.5Z" fill="#ffae20"/>
+      <path d="M25-5.8H121" stroke="#ffedb3" stroke-width=".9"/>
+      <path d="M127-6.6H142Q147-6.6 147-2V2Q147 6.6 142 6.6H127Z" fill="url(#cap)"/>
+      <path d="M122-6.9H133Q135 0 133 6.9H122Q123 1 122-6.9Z" fill="url(#metal)"/>
+      <path d="M124-6Q125 0 124 6M131-6Q132 0 131 6" stroke="#637ca6" opacity=".68"/>
+      <path d="M125.3-6Q126.3 0 125.3 6M129.8-6Q130.8 0 129.8 6" stroke="#fff" opacity=".84"/>
+    </g>
+  </g>
+</svg>

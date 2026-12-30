@@ -4,27 +4,6 @@
 .lh svg,.desktop-app .alan-icon svg,.chat-inline-actions svg{width:18px;height:18px;flex:none}
 .lh small{display:block;font-size:13px;color:#656e79;font-weight:400}
 .lh strong{font-size:17px;line-height:1.45;display:block;font-weight:600}
-.lh-top,.lh-recent{display:grid;grid-template-columns:minmax(0,1.07fr) minmax(0,1fr);align-items:center;gap:38px;padding-bottom:22px}
-.desktop-app .lh .lh-state{min-height:108px;padding:16px 22px 16px 15px;border-radius:15px}
-.lh .lh-state svg{width:56px;height:56px}
-.lh .lh-state span:last-child{margin-left:auto;text-align:right}
-.lh .lh-state strong{font-size:18px}
-.lh .lh-state time{font-size:24px;color:#475265;font-weight:350}
-.lh-state small{margin-top:4px}
-.lh-date{display:flex!important;gap:12px}
-.lh-date span{border-left:1px solid #ced3da;padding-left:12px}
-.lh-slot{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:9px}
-.desktop-app .lh .lh-slot button:first-child{gap:19px;flex:auto}
-.lh-slot time{font-size:32px;font-weight:600;letter-spacing:-1px}
-.lh-slot small{display:flex;align-items:center;gap:4px;margin-top:3px}
-.lh-slot span:first-child small{justify-content:center}
-.desktop-app .lh .lh-open{border:1px solid #dae0e7;border-radius:10px;padding:8px 12px;font-size:14px;gap:6px}
-.lh-recent{border-block:1px solid #e5e7ea;padding:16px 0}
-.lh-recent>div{display:grid;gap:10px;min-width:0;grid-template-columns:minmax(0,1fr)}
-.lh-recent button>span:last-child,.lh-caption span,.lh-read strong{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.lh-recent button{font-size:14px!important;line-height:1.6}
-.lh-paper{width:54px;height:68px;border:1px solid #dae0e7;box-shadow:0 2px 6px #22345610;display:grid;place-items:center;color:#526790;flex:none}
-.lh-paper svg{width:26px;height:26px}
 .lh-heading{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:24px 0 16px}
 .lh .lh-heading h2{font-size:19px;margin:0 auto 0 0}
 .lh-heading h2 small{display:inline;margin-left:7px}
@@ -45,10 +24,6 @@
 .mode-1>div{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @container(max-width:810px){.lh-top{grid-template-columns:1fr;gap:18px}.lh-courses:not(.mode-1){grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container(max-width:590px){
- .lh-top{padding-bottom:15px}.desktop-app .lh .lh-state{min-height:92px;padding:12px;gap:9px}.lh .lh-state svg{width:44px;height:44px}
- .lh .lh-state strong{font-size:16px}.lh .lh-state time{font-size:20px}.lh-slot time{font-size:26px}
- .lh-date{justify-content:space-between}.lh-date span{border:0}
- .lh-recent{grid-template-columns:1fr;gap:14px}.lh-recent>div{grid-template-columns:repeat(2,minmax(0,1fr))}
  .lh-courses{gap:12px}.lh strong{font-size:15px}.desktop-app .lh .mode-0 .lh-cover{height:111px;align-items:start;padding:16px 10px}
  .mode-0 .lh-cover strong{width:100%;-webkit-line-clamp:2;font-size:14px}.lh-cover svg{width:46%;max-height:46px}.lh-cover i{left:11px}
  .lh-heading{display:grid;grid-template-columns:1fr auto;gap:10px}
@@ -110,3 +85,74 @@
 .desktop-app .desktop-dialog[aria-label="对话选项"] .alan-menu-item:hover,.desktop-app .agent-sheet[aria-label="添加"]>button:hover{background:#f4f5f6;border-radius:8px}
 .desktop-app .desktop-dialog[aria-label="对话选项"] svg,.desktop-app .agent-sheet[aria-label="添加"] svg{width:20px;height:20px}
 .desktop-app .desktop-mobile-account{color:#292d32;font-size:19px}
+
+/* The last place to resume and today's classes share the same time source. */
+.alan-desk .desktop-surface>.lh{max-width:none;padding:0 var(--edge) 56px;color:var(--ink)}
+.lh .resume-study{
+ isolation:isolate;position:relative;overflow:hidden;display:flex;align-items:center;
+ background:linear-gradient(105deg,#eff5ff,#e1edff);border-radius:21px;padding:30px 36px;min-height:218px
+}
+.lh .resume-study>img{position:absolute;z-index:-1;right:1.5%;top:0;height:100%;width:51%;object-fit:contain;object-position:center right;pointer-events:none}
+.lh .resume-study>div{width:49%;max-width:510px}
+.lh .resume-study span{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:#245ad9}
+.lh .resume-study h2{margin:14px 0 5px;line-height:1.28;font-size:clamp(22px,2.6cqw,28px);letter-spacing:-.032em;font-weight:685;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.lh .resume-study p{font-size:14px;color:var(--sub);margin:6px 0 23px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.desktop-app .lh .resume-study button{display:inline-flex;justify-content:center;padding:9px 16px;min-height:40px;border-radius:11px;color:white;background:var(--accent);box-shadow:0 3px 6px #204aa61a;font-size:14px;font-weight:550}
+.desktop-app .lh .resume-study button:hover{background:#194fd4}
+.lh .study-today{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:6cqw;margin:30px auto 26px}
+.lh .study-today header{display:flex;justify-content:space-between;align-items:center;margin:0 0 5px;min-height:40px;gap:4px}
+.lh .study-today header h2{margin:0;font-size:18px;font-weight:655;letter-spacing:-.015em}
+.alan-desk .lh .study-today header button{border-radius:7px;min-height:34px;gap:3px;color:var(--sub);font-size:13px;padding:6px}
+.lh .study-today header button svg{width:14px;height:14px}
+.lh .study-recent{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--line)}
+.alan-desk .lh .study-recent>button:first-child{padding:13px 4px 13px 0;min-height:70px;flex:auto;gap:14px;border-radius:8px}
+.lh .study-recent>button>span+span,.lh .agenda-slot>div{min-width:0}
+.alan-desk .lh .study-recent :is(strong,small){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.55}
+.alan-desk .lh .study-recent strong{font-size:15px;font-weight:510}
+.alan-desk .lh .study-today small{font-size:13px;color:#617594;margin-top:3px}
+.lh .study-tile{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:12px;background:#fff1ef;color:#e66155}
+.lh .study-tile svg{width:21px;height:21px}
+.lh .kind-edit{background:#e8f0ff;color:#316ee6}
+.lh .kind-note{background:#fff4da;color:#dc8614}
+.lh .kind-mic{background:#e2f6f1;color:#199b87}
+.alan-desk .lh button.pin-material{flex:none;justify-content:center;width:38px;min-height:42px;color:#8497b4;border-radius:10px}
+.alan-desk .lh button.pin-material[aria-pressed=true]{color:var(--accent)}
+.lh button.pin-material[aria-pressed=true] svg{fill:#d5e4ff}
+.lh .agenda-slot{position:relative;display:grid;grid-template-columns:74px minmax(0,1fr);gap:0;min-height:70px;padding:14px 0 12px}
+.lh .agenda-slot::before,.lh .agenda-slot::after{content:"";position:absolute;left:54px;background:#e1e9f5;top:25px;width:1px;height:100%}
+.lh .agenda-slot:last-child::before{display:none}
+.lh .agenda-slot::after{left:51px;top:21px;width:7px;height:7px;border-radius:50%;background:#ccd8ed;outline:3px solid white}
+.lh .agenda-slot.is-live::after{background:var(--accent);outline:4px solid #e3edff}
+.lh .agenda-slot time{color:var(--sub);font-size:13px;line-height:22px;font-variant-numeric:tabular-nums}
+.alan-desk .lh .agenda-slot button{font-size:15px;line-height:22px;font-weight:580;overflow-wrap:anywhere}
+.alan-desk .lh .agenda-slot.is-live :is(time,small){color:var(--accent)}
+.alan-desk .lh .agenda-record,.alan-desk .lh .study-empty button{gap:7px;margin-top:10px;font-size:13px;border-radius:9px;padding:5px 11px;border:1px solid #d7e4fa;color:var(--accent)}
+.lh .agenda-record svg{width:15px;height:15px}
+.lh .study-empty{color:var(--muted);font-size:14px;line-height:1.8}
+.lh .course-collection{border-top:1px solid var(--line);padding:10px 0 24px}
+.lh .course-collection>summary{list-style:none;display:flex;align-items:center;font-size:15px;gap:10px;cursor:pointer;min-height:48px}
+.lh .course-collection>summary span{color:var(--muted);font-size:13px}
+.lh .course-collection>summary svg{margin-left:auto;color:var(--muted)}
+.lh .course-collection[open]>summary svg{transform:rotate(90deg)}
+@container(max-width:760px){
+ .lh .resume-study{padding:22px;min-height:188px}
+ .lh .resume-study>div{width:56%}
+ .lh .resume-study>img{width:44%;right:1%}
+ .lh .study-today{gap:25px;grid-template-columns:minmax(0,1.22fr) minmax(0,1fr)}
+ .lh .study-today header h2{font-size:16px}
+}
+@container(max-width:590px){
+ .lh .resume-study{padding:18px 17px;min-height:170px;border-radius:16px}
+ .lh .resume-study>div{width:67%}
+ .lh .resume-study h2{font-size:20px;margin:10px 0 4px}
+ .lh .resume-study p{font-size:12px;margin:4px 0 15px}
+ .desktop-app .lh .resume-study button{min-height:38px;padding:7px 12px}
+ .lh .resume-study>img{width:51%;right:-15%;object-position:left center}
+ .lh .study-today{grid-template-columns:minmax(0,1fr);margin:16px 0;gap:20px}
+ .lh .study-today:has(.is-live)>section:last-child{grid-row:1}
+ .alan-desk .lh .study-recent>button:first-child{min-height:65px;padding-block:10px;gap:11px}
+ .alan-desk .lh button.pin-material{width:40px;min-height:44px}
+ .lh .agenda-slot{padding-block:11px;min-height:60px}
+ .lh .agenda-slot::after{top:18px}
+ .lh .agenda-slot::before{top:22px}
+}

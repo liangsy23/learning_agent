@@ -68,7 +68,7 @@ internal fun WeekSchedule(
             try {
                 exportStatus = "正在核验并导出云端原声…"
                 client.exportCourseAudio(target, uri, requestedBy)
-                exportStatus = "已导出全部云端原声。"
+                exportStatus = "已导出可用的云端原声。"
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { exportStatus = "导出未完成。请检查是否已有完整云端原声及可用空间。" }
             finally { exporting = false }

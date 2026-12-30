@@ -110,10 +110,47 @@ nav button:hover,nav button:focus-visible{background:#edf3ff;color:#204fb7;borde
  #reading-toolbar #fit-small{display:inline-flex}
  #reading-toolbar #pdf-more,#reading-toolbar #ink{font-size:11px}
 }
+/* Keep pagination on the paper edge, drawing tools directly by their trigger. */
+html,body{background:#f3f6fa}
+#reader{min-height:0;overflow:hidden}
+#reading-toolbar{order:5;min-height:38px;padding:5px 12px;justify-content:center;gap:7px;border:0;border-top:1px solid #e4ebf4;z-index:10}
+#viewerContainer{scrollbar-width:thin;scrollbar-color:#b9c8d9 transparent}
+#reading-toolbar #ink[hidden],#reading-toolbar #fit-small{display:none}
+#reading-toolbar #page{appearance:textfield;width:3.6ch;min-height:25px;border-color:transparent;text-align:center;background:#f2f6fd;font-size:14px}
+#page::-webkit-inner-spin-button{appearance:none}
+#reading-toolbar :is(#smaller,#larger,#previous-page,#next-page){width:33px;height:34px;padding:0;background:none;color:#405979;font-size:18px;line-height:1;border-radius:9px}
+#reading-toolbar :is(#previous-page,#next-page){font-size:23px}
+#reading-toolbar :is(button,a):hover{background:#eff5ff}
+#reading-toolbar button:disabled{opacity:.35;cursor:default}
+#reading-toolbar #pdf-more{display:inline-flex;padding:6px 9px}
+#reading-toolbar #pdf-extras{
+ display:none;position:absolute;z-index:6;right:7px;top:auto;bottom:calc(100% + 4px);width:min(330px,calc(100% - 36px));max-height:65vh;overflow:auto;background:white;border:1px solid #dde5ec;border-radius:13px;padding:10px;box-shadow:0 6px 24px #22324d1a;gap:6px;flex-wrap:wrap
+}
+#reading-toolbar #pdf-more[aria-expanded=true]+#pdf-extras{display:flex}
+#reading-toolbar #pdf-extras #find{flex-basis:100%}
+#reading-toolbar #pdf-extras #phrase{flex:auto;max-width:none;min-width:0}
+#ink-tools.selecting :is([role=group],#ink-page){display:none}
+#ink-tools.selecting{justify-content:space-between;color:#335ca7;background:#f5f9ff;padding:4px 12px}
+#ink-tools.selecting #ink-tip{display:inline;flex:1;order:-1;font-size:13px;color:inherit;line-height:1.55}
+#ink-tools.selecting #ink-close{background:white;color:inherit}
+#ink-tools:not(.selecting){justify-content:center}
+#ink-tools #ink-tip:empty{display:none}
+@media(max-width:610px){
+ #reading-toolbar{gap:0;padding:3px;flex-wrap:wrap}
+ #reading-toolbar :is(#smaller,#larger,#previous-page,#next-page){min-height:38px}
+ #reading-toolbar #pdf-more{font-size:12px}
+ #reading-toolbar #outline-button:not([hidden]){font-size:12px;padding-inline:3px}
+ #reading-toolbar:has(#outline-button:not([hidden])) #fit-small{display:inline-flex}
+ #ink-tools:not(.selecting) #ink-tip{display:none}
+ #ink-tools.selecting #ink-tip{font-size:12px}
+}
+@media(max-width:375px){#reading-toolbar #fit-small{display:inline-flex}}
 </style>
 <nav id="reading-toolbar" aria-label="阅读选项">
   <button id="outline-button" aria-controls="outline" aria-expanded="false" hidden>目录</button>
-  <label>第 <input id="page" disabled type="number" min="1" aria-label="跳到页码"> / <span id="total">…</span> 页</label>
+  <button id="previous-page" aria-label="上一页">‹</button>
+  <label><input id="page" disabled type="number" min="1" aria-label="跳到页码"> / <span id="total">…</span> 页</label>
+  <button id="next-page" aria-label="下一页">›</button>
   <button id="smaller" aria-label="缩小">−</button><button id="larger" aria-label="放大">＋</button>
   <button id="fit">适合宽度</button>
   <button id="ink" hidden aria-expanded="false">手写与圈选</button>

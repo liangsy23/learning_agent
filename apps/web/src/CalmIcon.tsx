@@ -1,5 +1,13 @@
 export function CalmIcon({name}:{name:string}) {
  const paths:Record<string,React.ReactNode>={
+ note:<><path d="M5 4h14v12l-5 5H5zM14 21v-5h5M8 8h8M8 12h5"/></>,
+ thumbtack:<path d="M16 3l5 5-4 1-4 5v3l-6-6h3l5-4zM10 14l-7 7"/>,
+ forward:<path d="m9 5 7 7-7 7"/>,
+ explore:<><circle cx="12" cy="12" r="9"/><path d="m16 8-2.7 5.3L8 16l2.7-5.3Z"/></>,
+ learn:<><path d="m2 9 10-5 10 5-10 5zM6 11v6c4 3 8 3 12 0v-6m4-2v7"/></>,
+ tick:<path d="m5 12 4 4L19 6"/>,
+ history:<><path d="M3 5v5h5M3.5 10a9 9 0 1 1 1 7M12 7v5l3 2"/></>,
+ box:<><path d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3"/></>,
  user:<><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 5 0 0 1 16 0v2"/></>,
  camera:<><path d="M3 7h5l2-3h4l2 3h5v13H3Z"/><circle cx="12" cy="13" r="4"/></>,
  copy:<><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H4a1 1 0 0 0-1 1v11h2"/></>,

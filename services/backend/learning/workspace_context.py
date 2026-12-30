@@ -19,7 +19,7 @@ from .agent_schema import conversations, events, messages, workspace_snapshots a
 from .db import Asset
 
 _pdf_slots = threading.BoundedSemaphore(2)
-TURN_FIELDS = ("workspace_ref", "quoted_message_id", "help_level", "reasoning_effort", "method", "method_state")
+TURN_FIELDS = ("workspace_ref", "quoted_message_id", "help_level", "reasoning_effort", "method", "method_state", "line_state")
 
 
 class Input(BaseModel):
@@ -33,13 +33,33 @@ class Material(Input):
     revision: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
+class PageStroke(Input):
+    tool: Literal["pen", "arrow", "erase"]
+    color: str = Field(default="#1749ae", pattern=r"^#[0-9A-Fa-f]{6}$")
+    width: float = Field(default=.0034, gt=0, le=.12)
+    points: list[tuple[float, float]] = Field(min_length=1, max_length=4096)
+
+    @model_validator(mode="after")
+    def unit_page(self):
+        if any(min(p) < 0 or max(p) > 1 for p in self.points):
+            raise ValueError("笔迹超出原页范围")
+        return self
+
+
 class Selection(Input):
+    page_context: Literal[True] | None = None
+    display_space: Literal[True] | None = None
+    ink: list[PageStroke] | None = Field(default=None, max_length=600)
     kind: Literal["text", "region"]
     text: str | None = Field(default=None, max_length=2000)
     rects: list[tuple[float, float, float, float]] = Field(default_factory=list, max_length=64)
 
     @model_validator(mode="after")
     def valid(self):
+        if self.page_context and (self.kind != "region" or len(self.rects) != 1):
+            raise ValueError("只能为同一页上的单个框选附带全页")
+        if self.ink and (not self.page_context or sum(len(s.points) for s in self.ink) > 32000):
+            raise ValueError("请减少本页笔迹后重新框选")
         if not self.rects and (self.kind == "region" or not (self.text or "").strip()):
             raise ValueError("请选择文字或框出需要讲解的区域")
         for x, y, w, h in self.rects:
@@ -95,6 +115,10 @@ def _read(db, asset, manifest, visual=False):
             if hashlib.sha256(data).hexdigest() != target["revision"]:
                 raise HTTPException(409, "原件版本已变更，请重新选择")
         options = {"number": target["page"], "rects": rects, "visual": visual, "slides": slides}
+        if selection.get("display_space"):
+            options.update(display_space=True)
+        if visual and selection.get("page_context"):
+            options.update(page_context=True, ink=selection.get("ink") or [])
         result = subprocess.run([sys.executable, "-m", "learning.workspace_pdf"],
             input=json.dumps(options).encode() + b"\n" + data, capture_output=True, timeout=12, check=True)
         detail = json.loads(result.stdout)
@@ -119,8 +143,13 @@ def _excerpt(page, hint):
 
 
 def _public(key, manifest, title):
-    return {"snapshot_id": key, "workspace_ref": key, "title": title,
-            **{k: manifest[k] for k in ("target", "view_id", "focus_epoch", "selection") if k in manifest}}
+    out = {"snapshot_id": key, "workspace_ref": key, "title": title,
+           **{k: manifest[k] for k in ("target", "view_id", "focus_epoch", "rotation") if k in manifest}}
+    if manifest.get("selection"):
+        out["selection"] = {k: v for k, v in manifest["selection"].items() if k != "ink"}
+        if manifest["selection"].get("ink"):
+            out["ink_count"] = len(manifest["selection"]["ink"])
+    return out
 
 
 def capture(db, owner, body):
@@ -136,6 +165,17 @@ def capture(db, owner, body):
     if page.get("page_signature"):
         manifest["page_signature"] = page["page_signature"]
     if selection := manifest.get("selection"):
+        rotation = page.get("rotation", 0)
+        if rotation:
+            manifest["rotation"] = rotation
+        if selection.pop("display_space", None) and "original_rects" in page:
+            selection["rects"] = page["original_rects"]
+            for stroke in selection.get("ink") or ():
+                def transform(x, y):
+                    return {90: (y, 1-x), 180: (1-x, 1-y), 270: (1-y, x)}.get(rotation, (x, y))
+                stroke["points"] = [transform(*point) for point in stroke["points"]]
+                if rotation in (90, 270):
+                    stroke["width"] *= page["aspect"]
         hint = selection.pop("text", None)
         if selection["kind"] == "text" and hint:
             selection["text"] = _excerpt(page["selected"] if selection["rects"] else page["text"], hint)
@@ -210,6 +250,10 @@ def action_for(db, run):
     if not snapshot or snapshot.manifest["course_id"] != snapshot.Asset.course_id:
         return None
     manifest = snapshot.manifest
+    # A student-drawn PDF box is already visible when they ask. Reopening it
+    # after the reply would move their page and look like a second selection.
+    if (manifest.get("selection") or {}).get("page_context") and not run.payload.get("navigation"):
+        return None
     origin = run.payload.get("navigation") or manifest
     return {**({"explicit":True} if run.payload.get("navigation") else {}), "run_id": run.id, "action_id": str(uuid5(NAMESPACE_URL, run.id + ":open:" + ref)),
             "view_id": origin["view_id"], "expected_focus_epoch": origin["focus_epoch"],
@@ -260,7 +304,11 @@ def material_for_turn(db, run):
     info = {"asset_id": asset.id, "name": asset.name, "course_id": asset.course_id,
             "page": target["page"], "revision": target["revision"], "pages": page["pages"]}
     if selection:
-        info["selection"] = selection
+        info["selection"] = {k: v for k, v in selection.items() if k != "ink"}
+        if selection.get("page_context") and page.get("jpeg"):
+            info["selection"]["ink_count"] = len(selection.get("ink") or [])
+            info["image_layout"] = ("左侧是当前整页，品红框圈出学生提问的位置。右侧重复显示框选处及周围的局部放大图。"
+                                    "rects 是原页左上角为原点的框左、顶、宽、高占比。结合坐标轴、刻度、图题及笔迹回答。")
         if not selection.get("text") and not page.get("jpeg"):
             raise HTTPException(422, "所选区域没有可读文字，本入口无法读取图片，请改用图文对话")
     elif not page["text"].strip() and not page.get("jpeg"):

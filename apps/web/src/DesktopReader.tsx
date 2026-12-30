@@ -109,6 +109,10 @@ export function DesktopReader({
   const editRef=useRef(editing);editRef.current=editing;
   const noteRef=useRef(note);noteRef.current=note;
   const scroll=useRef<HTMLDivElement>(null);
+  const [inkMode,setInkMode]=useState('');
+  function setPaperTool(tool:string) {
+    scroll.current?.querySelector('iframe')?.contentWindow?.postMessage({type:'course-tool',tool},location.origin);
+  }
   const [renderedPage,setRenderedPage]=useState(0);
   const editor=useRef<HTMLTextAreaElement>(null);
   const dirty=editing&&(title!==(note?.title||'')||content!==(note?.content||''));
@@ -258,7 +262,7 @@ export function DesktopReader({
           {!editing&&<button onClick={()=>void run(async()=>setHistory(await request('workspace/notes/'+source.note_id+'/history')))} disabled={busy||source.note_id==='new'}>历史版本</button>}
   </>
 
-  return <section ref={panel} className={'desktop-reader study-reader'+(editing?' is-editing':'')}>
+  return <section ref={panel} className={'desktop-reader study-reader'+(pdf&&!source.note_id?' paper-view':'')+(editing?' is-editing':'')}>
     <div className="desktop-reader-toolbar">
       <div className="desktop-reader-title">
         <button className="workspace-back" title={returnLabel} aria-label={returnLabel} onClick={onLibrary}>
@@ -284,11 +288,17 @@ export function DesktopReader({
           {!pdf&&!image&&<><button disabled={page<=1} onClick={()=>onChange({...source,page:page-1})}>上一页</button><span className="desktop-muted">{page}{material?.pages?' / '+material.pages:''}</span><button disabled={!material||page>=material.pages} onClick={()=>onChange({...source,page:page+1})}>下一页</button></>}
 
           {onReturnCrop&&<button className="desktop-outline" type="button" onClick={()=>{setCompanionOpen(false);onReturnCrop()}}>回到圈选</button>}
-          {!image&&<button className="reader-learn" disabled={!ready} onClick={()=>{remember();onLearn({...source,page})}}><CalmIcon name="book"/>学这一页</button>}
-          {wide&&mark.button}
-          {(pdf||textMode)&&<button type="button" className="reader-companion" aria-pressed={companionOpen} onClick={()=>{const next=!companionOpen;setCompanionOpen(next);if(next){setDrawerOpen(false);if(assistant)onCloseAssistant()}}}><CalmIcon name="edit"/>对照笔记</button>}
+          {pdf&&<>
+            <button type="button" className="paper-select" aria-label="框选" title="框选这页的一部分" disabled={!ready} aria-pressed={inkMode==='rect'}
+              onClick={()=>setPaperTool('rect')}><CalmIcon name="box"/><span>框选</span></button>
+            <button type="button" className="paper-pen" title="手写与圈选" aria-label="手写与圈选" disabled={!ready} aria-pressed={!!inkMode&&inkMode!=='rect'}
+              onClick={()=>setPaperTool('pen')}><CalmIcon name="edit"/></button>
+          </>}
+          {!image&&!pdf&&<button className="reader-learn" disabled={!ready} onClick={()=>{remember();onLearn({...source,page})}}><CalmIcon name="book"/>学这一页</button>}
+          {wide&&!pdf&&mark.button}
+          {(pdf||textMode)&&<button type="button" className="reader-companion" title="对照笔记" aria-label="对照笔记" aria-pressed={companionOpen} onClick={()=>{const next=!companionOpen;setCompanionOpen(next);if(next){setDrawerOpen(false);if(assistant)onCloseAssistant()}}}><CalmIcon name="note"/><span>对照笔记</span></button>}
         </>}
-        {!editing&&<button className="reader-ask" onMouseDown={e=>e.preventDefault()} onClick={()=>{assistant?onCloseAssistant():ask()}}><CalmIcon name="chat"/>{assistant?'收起助手':source.note_id?'问这篇笔记':'问这一页'}</button>}
+        {!editing&&<button className="reader-ask" onMouseDown={e=>e.preventDefault()} onClick={()=>{assistant?onCloseAssistant():ask()}} title={assistant?'收起助手':source.note_id?'问这篇笔记':'问这一页'} aria-label={assistant?'收起助手':source.note_id?'问这篇笔记':'问这一页'}><CalmIcon name="sparkles"/><span>{assistant?'收起':'问阿蓝'}</span></button>}
         {(!source.note_id||editing&&explain||!wide&&!editing)&&<StudyMenu label={source.note_id?'更多笔记操作':'更多阅读操作'}>
           {source.note_id?<>{!wide&&noteOptions}
           {editing&&explain&&<button disabled={!content.trim()||storageFailed} onClick={()=>{
@@ -307,7 +317,9 @@ export function DesktopReader({
           {source.recording_id&&<button onClick={()=>onReplay(source)}>回听讲解</button>}
 
           {!pdf&&!image&&<button onMouseDown={e=>e.preventDefault()} onClick={savePassage}>摘录到笔记</button>}
-          {!wide&&mark.button}
+          {pdf&&<button type="button" className="phone-companion" onClick={()=>{setCompanionOpen(true);setDrawerOpen(false);if(assistant)onCloseAssistant()}}>对照笔记</button>}
+          {pdf&&<button className="reader-learn" disabled={!ready} onClick={()=>{remember();onLearn({...source,page})}}><CalmIcon name="book"/>学这一页</button>}
+          {(!wide||pdf)&&mark.button}
 
         {!editing&&book&&source.asset_id&&!source.note_id&&<button className="desktop-link" onMouseDown={e=>e.preventDefault()} onClick={()=>{
           const selected=selectedPassage(scroll.current);
@@ -419,7 +431,12 @@ export function DesktopReader({
           ):<p className="desktop-muted">正在读取笔记…</p>
         ):source.asset_id?(
           image?<article className="desktop-image-preview"><img src={'/api/files/'+source.asset_id+'/image'} alt={source.name||'学习资料'}/></article>:
-          pdf?<CoursePdf userKey={userKey} target={target} onPosition={onPosition} onTargetReady={onTargetReady} onAskSelection={ask} onSaveSelection={savePassage} onCrop={crop=>{setCompanionOpen(false);onCrop(crop)}} onFailure={slides?()=>setTextMode(true):undefined} onReady={setRenderedPage} asset={source.asset_id} page={page} onPage={p=>onChange({...source,page:p})}/>:
+          pdf?<CoursePdf userKey={userKey} onTool={setInkMode} onRegion={(at,selection)=>{
+             if(!selection){if(at===page)onChange({...source,page});return}
+             remember();setCompanionOpen(false);setError('');
+             if(at!==page)onChange({...source,page:at});
+             onAsk({...source,page:at,name:material?.name||source.name},undefined,undefined,selection)
+           }} target={target} onPosition={onPosition} onTargetReady={onTargetReady} onAskSelection={ask} onSaveSelection={savePassage} onCrop={crop=>{setCompanionOpen(false);onCrop(crop)}} onFailure={slides?()=>setTextMode(true):undefined} onReady={setRenderedPage} asset={source.asset_id} page={page} onPage={p=>onChange({...source,page:p})}/>:
           material?.page===page?<article className="desktop-paper"><h1>{material.name}</h1><ChatMarkdown text={(textMode?material.text?.replace(/\n/g,'  \n'):material.text)||'本页没有可读取的文字。'} note/></article>:
           <div className="desktop-empty">{error?<a href={'/api/files/'+source.asset_id} download>下载原文件</a>:'正在打开资料…'}</div>
         ):null}

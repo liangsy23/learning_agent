@@ -327,3 +327,40 @@ def test_background_research_parallel_chat_and_cancel(reader, client):
     assert not final["active_run"] and not final["research_run"]
     assert len([m for m in final["messages"] if m["run_id"]==second["id"] and m["role"]=="assistant"])==1
     assert any(m["data"].get("research_state")=="cancelled" for m in final["messages"])
+
+def test_region_and_neighbouring_ink_are_explicit_private_and_immutable(reader, client):
+    login, conversation, body = reader
+    selection = body["selection"]
+    selection["ink"] = [dict(tool="pen", color="#227550", width=.015, points=[[.2,.2],[.7,.2]])]
+    assert client.post(SNAPSHOTS, json=body).status_code == 422
+    selection["page_context"] = True
+    snap = client.post(SNAPSHOTS, json=body).raise_for_status().json()
+    assert "ink" not in snap["selection"] and snap["ink_count"] == 1
+    assert snap["selection"]["page_context"] is True
+    selection["ink"][0]["points"][0][1] = -1
+    assert client.post(SNAPSHOTS, json=body).status_code == 422
+    selection["ink"][0]["points"][0][1] = .25
+    changed = client.post(SNAPSHOTS, json=body).raise_for_status().json()
+    assert snap["workspace_ref"] != changed["workspace_ref"]
+    turn = dict(id=str(uuid4()), text="框里在讲什么？", workspace_ref=snap["workspace_ref"])
+    assert client.post(conversation + "/turns", json=turn).status_code == 202
+    run = exercise_worker(turn["id"])
+    assert "品红框" in run["prompt"] and "LOAD_18" in run["prompt"]
+    assert run["payload"]["source_info"]["selection"]["ink_count"] == 1
+    page = Image.open(BytesIO(b64decode(run["images"][0]["image_url"].split(",")[1])))
+    assert min(page.size) > 600
+    assert "#227550" not in client.get(conversation).text
+    history = client.get(conversation).json()["messages"]
+    assert history[-1]["data"]["context"]["workspace"]["workspace_ref"] == snap["workspace_ref"]
+    assert all(json.loads(line)["event"] != "workspace_action" for line in client.get(
+        "/api/agent/runs/" + turn["id"] + "/events").raise_for_status().iter_lines())
+
+def test_display_rect_and_pdf_rect_correspond_after_rotation(reader, client):
+    login, conversation, body = reader
+    body["selection"]["page_context"] = True
+    original = client.post(SNAPSHOTS, json=body).raise_for_status().json()
+    body["selection"].update(display_space=True, rects=[[.58,.03,.3,.5]])
+    native = client.post(SNAPSHOTS, json=body).raise_for_status().json()
+    assert native["rotation"] == 90 and "display_space" not in native["selection"]
+    assert original["selection"]["text"] == native["selection"]["text"] == "LOAD_18"
+    assert native["selection"]["rects"][0] == pytest.approx(original["selection"]["rects"][0])

@@ -73,6 +73,19 @@ def test_audio_lifecycle(accounts):
     assert record()["segments"] == transcript and c.get(rec + "/audio").content == raw
     c.delete(rec + "/marks/890").raise_for_status()
     assert record()["marks_ms"] == [123]
+    path = classroom.audio / key
+    path.unlink()
+    # An unexpected loss must still fail loudly. Intentional offload keeps citations.
+    assert c.get(course + "/audio.zip").status_code == 409
+    marker = classroom.audio / (key + ".released")
+    marker.write_text(checksum, encoding="ascii")
+    assert record()["audio_released"] and not record()["audio_available"]
+    assert record()["segments"] == transcript and record()["marks_ms"] == [123]
+    with ZipFile(BytesIO(c.get(course + "/audio.zip").content)) as archive:
+        assert len([p for p in archive.namelist() if p.endswith(".wav")]) == 1
+        assert "已按要求移除" in archive.read("未包含的课堂原声.txt").decode()
+    marker.unlink()
+    path.write_bytes(raw)
     c.post(rec + "/archive").raise_for_status()
     assert record()["archived"] and c.get(rec + "/audio").content == raw
     c.delete(course).raise_for_status()

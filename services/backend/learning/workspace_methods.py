@@ -6,7 +6,7 @@ a course fact. Follow-up cards refer to the canonical student messages.
 import json
 import time
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import Field
@@ -89,6 +89,32 @@ def record(db, row):
                 revision=current.revision+1, updated=now()))
 
 
+class GuidedReply(Input):
+    feedback: str = Field(default="", max_length=140)
+    question: str = Field(min_length=2, max_length=180)
+
+
+def ask_one(run, origin, prompt):
+    from .runtime_json import generate
+    context = ("你在做逐轮苏格拉底式引导。学生希望自己完成推理。第一轮只选一个具体切入点，"
+               "不要提前公布结论、中间结果或把答案放进问句。第二轮起针对学生最后一句判断作短回应，"
+               "已经说清的无需再问，答错就选一个能检验错误前提的条件。"
+               "只输出一个 JSON 对象，feedback 是对刚才推理的简短反馈，首轮可为空，不含问句，"
+               "question 必须是一个具体问题，结尾一个问号。不输出问题的答案。")
+    def call(suffix):
+        answer = generate(origin, run["owner"], "alan-internal-socratic-" + uuid4().hex,
+                          prompt + "\n\n" + context + suffix, GuidedReply, "workspace",
+                          session_thinking="high" if run["payload"].get("reasoning_effort") == "high" else None)
+        reply = "\n\n".join(v.strip() for v in (answer.feedback, answer.question) if v.strip())
+        if sum(reply.count(ch) for ch in "?？") != 1 or not reply.endswith(("?", "？")):
+            raise ValueError("expected one question")
+        return reply
+    try:
+        return call("")
+    except ValueError:
+        return call("只问一件事，使用一个问号。")
+
+
 def method_prompt(run):
     payload = run["payload"]
     method, state = payload.get("method"), payload.get("method_state")
@@ -109,7 +135,7 @@ def method_prompt(run):
                  "分别试 100 Ω 和 25 Ω 负载。修订后必须保留首轮反例及其数值，逐项复验，说明哪一步发生变化。"
                  "没有可核对的依据时只指出待补信息并提问，不评分、不声称已掌握。")
     else:
-        guide = ("每轮先简短回应学生刚才的推理，再就一个尚未解决的关键点只问一个问题。"
+        guide = ("每轮先简短回应学生刚才的推理，再就一个尚未解决的关键点只问一个问题。学生答错就定位他刚才的前提，给一个能核对该前提的具体反例或条件，别直接报答案。已明确的步骤跳过。"
                  "沿用原题已有条件，避免重复追问。若学生明确要求直接讲解，结束追问并按所选帮助程度回答。")
     if not state or state["step"] == 1:
         return guide

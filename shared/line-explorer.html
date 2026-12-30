@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<style>
+*{box-sizing:border-box}body{margin:0;padding:16px 18px;background:#fff;font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif;color:#1b2b46;font-variant-numeric:tabular-nums}
+header,footer,.legend,.plot,.buttons,.values,label{display:flex;align-items:center}
+header,footer,.buttons{justify-content:space-between}strong{font-size:15px}input,button{font:inherit;color:inherit;accent-color:#3863d9}
+input{min-width:0}button{background:transparent;border:0;padding:5px 9px;cursor:pointer;border-radius:8px;color:#4d607f}
+button:is(:hover,[aria-pressed=true]){background:#edf3ff;color:#2457c9}
+.grid{gap:4px;color:#576a84;font-size:13px}.legend{gap:16px;font-size:12px;justify-content:center;color:#536887}
+.legend span:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:#3264df}
+.legend span:first-child:before{background:#ee9134}
+.plot{justify-content:space-around;gap:12px;margin:4px 0 12px}svg{width:min(100%,284px);display:block;margin:auto;touch-action:none;cursor:crosshair}
+.visual{flex:1 1 260px;min-width:0}.controls{flex:1 1 235px;min-width:0;max-width:328px}
+output{display:block;margin-top:2px;font-size:23px;line-height:1.3;font-weight:620;color:#1f4eb6;overflow-wrap:anywhere}
+small{font-size:13px;color:#546781}.slider{display:flex;justify-content:space-between;margin-top:20px;align-items:baseline}
+#len{display:block;width:100%;margin:0;height:32px;cursor:ew-resize}
+.buttons button{font-size:13px;min-width:48px}
+footer{border-top:1px solid #e7edf6;padding-top:12px;font-size:13px;gap:6px;flex-wrap:wrap}
+.values{flex:1;gap:10px;flex-wrap:wrap}label{gap:5px}.values input{background:#fafbfd;border:1px solid #dce4f0;border-radius:8px;width:64px;max-width:100%;padding:5px 2px 5px 6px;font-size:14px}
+.values input:invalid{border-color:#ae471e}#reset{margin-left:auto}
+@media(max-width:490px){body{padding:12px}.plot{display:block}.visual svg{width:min(100%,218px)}.controls{margin:10px auto 0;max-width:none}
+.slider{margin-top:10px}.legend{margin-top:-5px}.values{flex-basis:100%;justify-content:space-between;gap:5px}.values label{display:grid;gap:3px;flex:1;font-size:12px}.values input{font-size:16px;width:100%}
+footer{padding-top:8px}.units{display:none}#reset{font-size:13px;position:absolute;right:12px;top:1px}header{padding-right:48px}header strong{font-size:14px}header .grid{font-size:12px}#reset{top:10px}}
+</style></head>
+<body>
+<header><strong>无损传输线</strong><label class="grid"><input type="checkbox" id="grid" checked>圆图网格</label></header>
+<div class="plot">
+  <div class="visual">
+    <svg id="chart" viewBox="-113 -113 226 226" role="img" aria-label="史密斯圆图。橙点为负载，蓝点为输入。拖动蓝点可调节线长">
+      <defs><clipPath id="rim"><circle r="100"/></clipPath></defs>
+      <circle r="100" fill="#f7faff" stroke="#bbcae3" stroke-width=".85"/>
+      <g id="mesh" clip-path="url(#rim)" fill="none" stroke="#d1ddef" stroke-width=".65"></g>
+      <path d="M-100 0H100" stroke="#adc0de" stroke-width=".7"/>
+      <circle id="swr" fill="none" stroke="#6186d6" stroke-dasharray="2 3"/>
+      <path id="angle" fill="none" stroke="#80a5f8" stroke-width="2"/>
+      <line id="radius" stroke="#3064df" stroke-width="1.4"/>
+      <circle r="2.5" fill="#567494"/>
+      <circle id="load" r="6.8" fill="#ee9134" stroke="white" stroke-width="1.5"/>
+      <circle id="input" r="4.5" fill="#1f59e0" stroke="white" stroke-width="1.5"/>
+    </svg>
+    <div class="legend"><span>负载端</span><span>输入端</span></div>
+  </div>
+  <div class="controls">
+    <small>输入阻抗 Z<sub>in</sub></small><output id="value" aria-live="polite"></output>
+    <div class="slider"><span>向信号源移动</span><b id="length"></b></div>
+    <input id="len" type="range" min="0" max="1" step=".001" aria-label="线长，单位为波长">
+    <div class="buttons"><button data-l="0">0</button><button data-l=".25">λ/4</button><button data-l=".5">λ/2</button><button data-l="1">λ</button></div>
+  </div>
+</div>
+<footer><div class="values">
+<label>特性阻抗<input type="number" id="z0" min="1" max="2000" step="any" required inputmode="decimal" aria-label="特性阻抗，欧姆"><span class="units">Ω</span></label>
+<label>负载电阻<input type="number" id="r" min="0" max="5000" step="any" required inputmode="decimal" aria-label="负载电阻，欧姆"><span class="units">Ω</span></label>
+<label>负载电抗<input type="number" id="x" min="-5000" max="5000" step="any" required aria-label="负载电抗，欧姆"><span class="units">Ω</span></label></div>
+<button id="reset">重置</button></footer>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), controls=['z0','r','x'], tau=2*Math.PI;
+let initial, angle=0, wave=0;
+function send(type,detail){
+  const data={type,...detail};
+  if(window.AlanPlot) window.AlanPlot.event(JSON.stringify(data));
+  else if(window.parent!==window) window.parent.postMessage(data,'*');
+}
+function height(){send('line-size',{height:Math.ceil(document.body.getBoundingClientRect().height)})}
+new ResizeObserver(height).observe(document.body);
+function setValues(p){
+  for(const key of controls)$(key).value=String(p[key]);
+  $('len').value=String(p.length);
+}
+function init(p){initial=p;setValues(p);draw(false);height()}
+function fmt(x){return Number(x.toFixed(3)).toString()}
+function circle(x,y,r){
+  const node=document.createElementNS('http://www.w3.org/2000/svg','circle');
+  node.setAttribute('cx',x);node.setAttribute('cy',y);node.setAttribute('r',r);$('mesh').appendChild(node)
+}
+for(const v of [.1,.2,.4,.6,1,1.5,2,3,5,10]){
+  circle(100*v/(1+v),0,100/(1+v));circle(100,100/v,100/v);circle(100,-100/v,100/v)
+}
+function draw(notify=true){
+  if(controls.some(k=>!$(k).validity.valid)){$('value').textContent='请检查输入';return}
+  const [z0,r,x]=controls.map(k=>Number($(k).value)),length=Number($('len').value);
+  const den=(r+z0)**2+x*x,a=(r*r+x*x-z0*z0)/den,b=2*z0*x/den;
+  angle=Math.atan2(b,a);wave=Math.hypot(a,b);
+  const t=angle-2*tau*length,c=wave*Math.cos(t),d=wave*Math.sin(t);
+  const factor=(1-c)**2+d*d;
+  const real=z0*(1-wave*wave)/factor,imag=2*z0*d/factor;
+  const value=factor<1e-20?'开路 · ∞':fmt(real)+(Math.abs(imag)<.0005?'':(imag>=0?' + j':' − j')+fmt(Math.abs(imag)))+' Ω';
+  $('value').textContent=value;
+  $('length').textContent=({0:'0',.25:'λ/4',.5:'λ/2',.75:'3λ/4',1:'λ'})[length]||fmt(length)+' λ';
+  function mark(id,p,q,xKey='cx',yKey='cy'){$(id).setAttribute(xKey,p*100);$(id).setAttribute(yKey,-q*100)}
+  mark('load',a,b);mark('input',c,d);mark('radius',c,d,'x2','y2');
+  $('swr').setAttribute('r',wave*100);
+  $('angle').setAttribute('d',length>=.5?`M ${-wave*100} 0 a ${wave*100} ${wave*100} 0 1 0 ${wave*200} 0 a ${wave*100} ${wave*100} 0 1 0 ${-wave*200} 0`:
+    `M ${a*100} ${-b*100} A ${wave*100} ${wave*100} 0 ${length>.25?1:0} 1 ${c*100} ${-d*100}`);
+  for(const button of document.querySelectorAll('[data-l]'))button.setAttribute('aria-pressed',Number(button.dataset.l)===length);
+  if(notify)send('line-change',{state:{z0,r,x,length},value})
+}
+$('grid').onchange=()=>{$('mesh').style.display=$('grid').checked?'':'none'};
+$('reset').onclick=()=>{setValues(initial);$('grid').checked=true;$('grid').onchange();draw()};
+for(const k of [...controls,'len'])$(k).addEventListener('input',()=>draw());
+for(const b of document.querySelectorAll('[data-l]'))b.onclick=()=>{$('len').value=b.dataset.l;draw()};
+function move(e){
+  if(!wave)return;
+  const bounds=$('chart').getBoundingClientRect(),dx=e.clientX-bounds.x-bounds.width/2,dy=e.clientY-bounds.y-bounds.height/2;
+  if(Math.hypot(dx,dy)<5)return;
+  const delta=(angle+Math.atan2(dy,dx))/tau/2,current=Number($('len').value);
+  const options=[delta-1,delta-.5,delta,delta+.5,delta+1,delta+1.5].filter(n=>n>=0&&n<=1);
+  $('len').value=options.sort((a,b)=>Math.abs(a-current)-Math.abs(b-current))[0];draw()
+}
+$('chart').onpointerdown=e=>{if(e.isPrimary){$('chart').setPointerCapture(e.pointerId);move(e)}};
+$('chart').onpointermove=e=>{if($('chart').hasPointerCapture(e.pointerId))move(e)};
+window.addEventListener('message',e=>{if(e.source===window.parent&&e.data?.type==='line-init')init(e.data.state)});
+init({z0:50,r:100,x:0,length:.25});
+</script></body></html>

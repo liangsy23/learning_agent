@@ -226,6 +226,8 @@ internal fun RecordingActions(
     val stamp = row.uploadedAt?.let { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)) }
     val remoteState = when {
         !uploaded -> ""
+        cloudChecked && remote?.optBoolean("audio_released") == true ->
+            if (file == null) " · 云端原声已移除，已有转写和标记仍保留" else " · 云端原声已移除，可回听本机副本"
         cloudChecked && (remote == null || !remote.optBoolean("audio_available", true)) ->
             if (file == null) " · 本机和云端都没有可用原声，请查找原设备或导出副本" else " · 云端缺少原声，保留本机副本"
         remote?.optBoolean("archived") == true -> " · 原声已归档，已解除课程关联"

@@ -19,6 +19,7 @@ import "./style.css";
 import './workspaceSurface.css';
 import './studyRefresh.css';
 import './chatSurface.css';
+import './learningDesk.css';
 
 type User = { id: string; name: string; local_model?: string };
 export type Asset = { id: string; name: string; size: number };

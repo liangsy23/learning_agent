@@ -1,3 +1,5 @@
+import {LineExplorer, type LineTrial, lineLabel} from './LineExplorer';
+import {ConversationTools, ExamMessage} from './ConversationTools';
 import {HelpSelect,advice,type Level} from './StudyControls';
 import {createPortal} from 'react-dom';
 import {StudySearch,type SearchScope} from './StudySearch';
@@ -106,7 +108,7 @@ export type AssistantSheet=''|'add'|'history'|'import'|'knowledge'|'speech'|'dic
 type Props = {
   sheetControl?:{value:AssistantSheet;change:(value:AssistantSheet)=>void};
   userId?:string;
-  onExam?:(context:ActiveContext|null|undefined,topic:string)=>void;
+  onExam?:(id:string,start:boolean)=>Promise<void>;
   report?:{id:string;show:(id:string)=>void;close:()=>void};
   preferences?:{help:string;setHelp:(v:string)=>void;reasoning:'auto'|'high';setReasoning:(v:'auto'|'high')=>void};
   chatView?:()=>{view_id:string;focus_epoch:number};
@@ -135,7 +137,9 @@ type Props = {
   onAdviceAction?: (item: ProactiveBrief, action: "seen" | "later" | "ignore") => Promise<void>;
   activeContext?: ActiveContext | null;
   onClearContext?: () => void;
-  externalPrompt?: { seq: number; explain?:boolean; state?:MethodState; context?:ActiveContext; text: string; autoSend?: boolean; conversationId?:string; study?:Record<string,unknown> } | null;
+  onSelectionUsed?: (reading:ActiveContext) => void;
+  suggestionCourse?:string;
+  externalPrompt?: { seq: number; exam?:boolean; explain?:boolean; state?:MethodState; context?:ActiveContext; text: string; autoSend?: boolean; conversationId?:string; study?:Record<string,unknown> } | null;
   onOpenMemory?: () => void;
   onWorkspaceMutated?: (receipts: CoEditReceipt[]) => void;
   onNoteCreated?:(note:{id:string;revision:number})=>void;
@@ -175,18 +179,20 @@ export function Assistant(props: Props) {
   const [fillPages,setFillPages]=useState<Record<string,string>>({});
   const [preview,setPreview]=useState<ChatFile>();
   const [preparing,setPreparing]=useState(false),sending=useRef(false);
+  const [trial,setTrial]=useState<{conversation:string;value:LineTrial}>();
+  const activeTrial=trial&&trial.conversation===client.conversation?.id?trial.value:undefined;
   const [quoted,setQuoted]=useState<{conversation:string;id:string;text:string}|null>(null);
   const quote=quoted?.conversation===client.conversation?.id?quoted:null;
   const [returnTo,setReturnTo]=useState<{top:number;historical:Conversation|null;focus:string}|null>(null);
   const [materialSearch,setMaterialSearch]=useState('');
   const availableMaterials=props.assets?.filter(a=>a.name.toLowerCase().includes(materialSearch.trim().toLowerCase()))||[];
   const addTrigger=useRef<HTMLButtonElement>(null), sheetBox=useRef<HTMLElement>(null);
+  const [expanded,setExpanded]=useState(false);
+  useEffect(()=>{if(!active||!compact)setExpanded(false)},[active,compact]);
   const [previewContext,setPreviewContext]=useState(false);
   const [anchored,setAnchored]=useState<ActiveContext|null>(null);
   const [localHelp,localChange]=useState('');
   const [method,setMethod]=useState<LearningMethod>();
-  const [showPreferences,setShowPreferences]=useState(false);
-  useEffect(()=>{if(!active||!compact)setShowPreferences(false)},[active,compact]);
   const [replay,setReplay]=useState<{state:MethodState}>();
   const stateRef=useRef<MethodState|undefined>(undefined);
   function chooseMethod(value?:LearningMethod,state?:MethodState){
@@ -305,10 +311,13 @@ export function Assistant(props: Props) {
     if(message.data.completed_skip)settled.add(message.data.completed_skip.question_id);
   }
   useEffect(()=>{if(focused)articles.current.get(focused)?.scrollIntoView({block:'center'});},[focused,historical]);
+  // Only manually attached material survives a change of page. A live selection
+  // always comes from the paper, including when it changes during submission.
   const context=anchored||activeContext;
-  const readerPrompt=anchored&&!waiting&&!busy&&!disabled&&!assessment;
-  const passage=anchored?.reader?.selection;
-  const contextLabel=context?.recording_id&&context.segment!=null&&context.start_ms!=null&&!context.note_id
+  const livePaper=compact&&!anchored&&!!context?.reader&&!context.note_id&&context.segment==null;
+  const readerPrompt=context&&!waiting&&!busy&&!disabled&&!assessment;
+  const passage=context?.reader?.selection;
+  const contextLabel=livePaper?'':context?.recording_id&&context.segment!=null&&context.start_ms!=null&&!context.note_id
     ? (context.course||'课堂录音')+' · '+chatClock(context.start_ms)+
       ' · 第 '+(context.segment+1)+' 段'+(context.asset_id&&context.page?' · 第 '+context.page+' 页':'')
     :context?.asset_id&&!context.note_id ? (context.asset_name||'课件')+(context.page?' · 第 '+context.page+' 页':'') : context?.note_title||(context?.note_id?'笔记':context?.recording_id&&context.segment!=null
@@ -324,6 +333,14 @@ export function Assistant(props: Props) {
   const displayed=useRef(''), manualScroll=useRef(false);
   const tail=messages[messages.length-1];
   const tailId=tail?.id;
+  const examSeen=useRef<string|undefined>(undefined);
+  useEffect(()=>{
+    if(!historical&&tail?.role==='assistant'&&method==='socratic'&&tail.data.preferences?.help_level==='deep'&&!tail.data.preferences.method)chooseMethod();
+    if(historical||!tail?.data.exam||tail.id===examSeen.current)return;
+    examSeen.current=tail.id;
+    if(tail.data.exam.state==='clarify'){if(!method)chooseMethod('exam')}
+    else if(method==='exam')chooseMethod();
+  },[tailId,historical]);
   const previousTurn=messages.findLast(m=>m.role==='user');
   const previousSource=previousTurn?.data.context?.source;
   const newPage=!!(compact&&readerPrompt&&context?.asset_id&&
@@ -396,7 +413,7 @@ export function Assistant(props: Props) {
     const host=log.current;
     if(!active||historical||!stick.current||!host||!host.clientHeight)return;
     const el=tailId&&articles.current.get(tailId);
-    const learning=!!(tail?.data.activities?.length||tail?.data.study_pages?.length);
+    const learning=!!(tail?.data.line_plot||tail?.data.activities?.length||tail?.data.study_pages?.length);
     // A refresh of the same activity may update a draft or receipt. Never
     // jump to the end of the answer when re-rendering that same question.
     if(learning&&displayed.current===tailId&&!busy)return;
@@ -410,6 +427,7 @@ export function Assistant(props: Props) {
   useEffect(()=>{
     if(!externalPrompt||!loaded||externalPrompt.seq===handled.current)return;
     handled.current=externalPrompt.seq;
+    if(externalPrompt.exam)chooseMethod('exam');
     if(externalPrompt.explain){
       chooseMethod('feynman');
       setDraft(old=>old&&old!==externalPrompt.text?old+'\n\n'+externalPrompt.text:externalPrompt.text);
@@ -421,14 +439,11 @@ export function Assistant(props: Props) {
     }
     const target=externalPrompt.context||activeContext;
     if(!externalPrompt.conversationId&&target&&(target.asset_id||target.note_id||target.recording_id)){
-      // Opening the assistant on a later page must not silently re-pin a draft.
-      setAnchored(old=>!old||target.reader?.selection||target.excerpt||
-        old.note_id!==target.note_id||old.asset_id!==target.asset_id||
-        old.recording_id!==target.recording_id||old.segment!==target.segment?target:old);
+      setAnchored(compact&&target.reader&&!target.recording_id?null:target);
     }
     if(externalPrompt.conversationId)void client.choose(externalPrompt.conversationId);
     if(externalPrompt.autoSend&&!busy&&!waiting)void sendText(externalPrompt.text,{});
-    else if(externalPrompt.text)setDraft(old=>old||externalPrompt.text);
+    else if(externalPrompt.text)setDraft(old=>old&&old!==externalPrompt.text?old+'\n'+externalPrompt.text:externalPrompt.text);
     field.current?.focus();
   },[externalPrompt,loaded]);
   const fail=(e:unknown)=>client.setError(e instanceof Error?e.message:'暂时无法处理');
@@ -541,17 +556,20 @@ export function Assistant(props: Props) {
           }
         }
       }
+      if(!quick&&!reply&&activeTrial&&!context?.reader?.selection&&chosenMethod!=='exam'&&chosenMethod!=='research')args.line_state=activeTrial;
       if(sendQuote)args.quoted_message_id=sendQuote.id;
       if(files.length)args.attachment_ids=files.map(file=>file.id);
       latest();setReturnTo(null);
       function accepted(){
         if(args.research_from)chooseMethod();
+        if(!reply&&context?.reader?.selection&&args.workspace_ref&&!anchored)props.onSelectionUsed?.(context);
         if(quick)return;
         // The user can continue typing, pin a new source, or attach files while
         // the server validates this turn. Consume only the accepted draft.
         setDraft(old=>old===raw?'':old);
         setDraftFiles(old=>old.filter(item=>!files.some(file=>file.id===item.id)));
         if(!reply){
+          if(args.line_state)setTrial(old=>old?.value===args.line_state?undefined:old);
           setAnchored(old=>old===target?null:old);
           setQuoted(old=>old===sendQuote?null:old);
         }
@@ -610,15 +628,38 @@ export function Assistant(props: Props) {
   const maySuggest=active&&loaded&&!props.quiet&&!nextActions.disabled&&!compact&&!draft&&!searchOpen&&
     rename===null&&!messageMenu&&!historical&&!context&&!sheet&&!attachments.length&&!knowledgeIds.length&&
     !away&&!studyOpen&&mode==='chat'&&!dragging;
-  return <section className={'assistant'+(dragging?' assistant--dragging':'')} aria-label="阿蓝对话" onDragOver={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();setDragging(canAttach);}}} onDragLeave={()=>setDragging(false)} onDrop={drop}>
+  const [earlier,setEarlier]=useState('');
+  const paperId=[client.conversation?.id,context?.asset_id].join('.');
+  const freshPaper=!!(livePaper&&newPage&&previousSource?.asset_id!==context?.asset_id&&earlier!==paperId&&
+    !searchOpen&&!historical&&!focused&&!returnTo&&!activeTrial&&!quote&&!client.partial);
+  const course=props.suggestionCourse;
+  const suggestions:{label:string;text:string;method?:LearningMethod}[]=compact?[
+    passage?{label:'这部分怎么理解？',text:'请讲解我框选的部分。'}:
+    {label:context?.note_id?'帮我检查笔记里的思路':context?.segment!=null?'老师在这里强调了什么？':'帮我理清这一页的思路',
+      text:context?.note_id?'帮我检查笔记里的思路。':context?.segment!=null?'老师在这里强调了什么？':'帮我理清这一页的思路。'}
+  ]:method==='exam'?[
+    {label:'从一门课开始',text:course?'我想做一次'+course+'的模拟考试。':'我想做一次模拟考试。'},
+    {label:'用十分钟检查薄弱点',text:'用十分钟考一考我最近学得不扎实的地方。'}
+  ]:[
+    {label:'打开上次看到的课件，接着读',text:'打开我最近看过的课件，回到上次读到的位置。'},
+    {label:'负载不变，为什么线长改变，输入阻抗也会变？',text:'负载不变，为什么线长改变，输入阻抗也会变？'},
+    {label:'帮我整理'+(course||'一门课的')+'复习提纲',text:'帮我整理'+(course||'一门课的')+'复习提纲，先一起确认范围。',method:'research'},
+    {label:'准备一次模拟考试',text:'我想做一次模拟考试。',method:'exam'}
+  ];
+  const chatTools=<>
+    <button type="button" className="alan-icon" aria-label="对话记录" title="对话记录" onClick={()=>void showHistory()}><CalmIcon name="history"/></button>
+    <button type="button" className="alan-icon" aria-label="新建对话" title="新建对话" disabled={busy||!loaded||!messages.length}
+      onClick={()=>{latest();setReturnTo(null);chooseMethod();setAnchored(null);setQuoted(null);void client.choose()}}><CalmIcon name="edit"/></button>
+  </>
+  return <section className={'assistant'+(compact&&expanded?' is-expanded':'')+(dragging?' assistant--dragging':'')} aria-label="阿蓝对话" onDragOver={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();setDragging(canAttach);}}} onDragLeave={()=>setDragging(false)} onDrop={drop}>
     {props.searchScope&&<StudySearch scope={props.searchScope} conversation={client.conversation?.id} locate={locate}/>}
-    {props.historyHost?<>{createPortal(<button type="button" className="alan-icon" aria-label="对话记录" onClick={()=>void showHistory()}><CalmIcon name="chat"/></button>,props.historyHost)}
-      </>:<header className="assistant-head">{compact&&props.onClosePanel&&<button className="calm-icon" aria-label="收起对话" onClick={props.onClosePanel}><CalmIcon name="back"/></button>}<h1>{compact?'阿蓝伴读':client.conversation?.title||'与阿蓝的对话'}</h1><div className="assistant-tools">
-      {compact&&props.preferences&&!waiting&&mode==='chat'&&<button type="button" className="calm-icon" aria-label="提问偏好" title="提问偏好"
-        aria-expanded={showPreferences} onClick={()=>setShowPreferences(v=>!v)}><CalmIcon name="settings"/></button>}
-      <button type="button" className="calm-icon" aria-label="对话记录" onClick={()=>void showHistory()}><CalmIcon name="chat"/></button>
-      <button type="button" className="calm-icon" aria-label="搜索对话" onClick={()=>setSearchOpen(v=>!v)}><CalmIcon name="search"/></button>
-    </div></header>}
+    {props.historyHost?createPortal(chatTools,props.historyHost):<header className="assistant-head">
+      <h1>{compact&&<img src="/brand/alan-avatar.png" width="26" height="26" alt=""/>}{compact?'阿蓝':client.conversation?.title||'与阿蓝的对话'}</h1>
+      <div className="assistant-tools">{chatTools}
+        {compact&&<button type="button" className="resize-assistant" aria-label={expanded?'缩回下半屏':'展开对话'} onClick={()=>setExpanded(v=>!v)}><CalmIcon name={expanded?'down':'up'}/></button>}
+        {compact&&props.onClosePanel&&<button className="calm-icon" aria-label="收起对话" onClick={props.onClosePanel}><CalmIcon name="close"/></button>}
+      </div>
+    </header>}
     {studyOpen&&<StudyNow placement="manual" close={()=>setStudyOpen(false)} {...nextActions}/>}
     {assessment&&<div className="assessment-banner">
       <span>考核独立作答{assessment.ends_at?' · '+new Date(assessment.ends_at*1000).toLocaleString('zh-CN')+' 结束':''}</span>
@@ -657,17 +698,26 @@ export function Assistant(props: Props) {
     </aside>}
     {returnTo&&<button type="button" className="calm-link" onClick={backToMessage}>返回原位置</button>}
     {historical&&!returnTo&&<button type="button" className="calm-link"  onClick={latest}>回到最新消息</button>}
-    {newPage&&messages.length>0&&<div className="chat-previous">此前对话</div>}
+
     <div className="calm-conversation"><div className="chat-log" ref={log}
       onWheelCapture={()=>{manualScroll.current=true;}}
       onTouchMoveCapture={()=>{manualScroll.current=true;}}
       onPointerDownCapture={e=>{if(e.target===e.currentTarget)manualScroll.current=true;}}
       onKeyDownCapture={e=>{if(['PageUp','PageDown','Home','End','ArrowUp','ArrowDown'].includes(e.key))manualScroll.current=true;}}>
       <div className="chat-reading">
-        {!historical&&client.conversation?.before&&<button type="button" className="calm-link" disabled={olderBusy} onClick={()=>void older()}>{olderBusy?'正在读取…':'查看更早消息'}</button>}
+        {!freshPaper&&!historical&&client.conversation?.before&&<button type="button" className="calm-link" disabled={olderBusy} onClick={()=>void older()}>{olderBusy?'正在读取…':'查看更早消息'}</button>}
         {!loaded&&!client.error&&<p className="calm-muted" role="status">正在载入对话…</p>}
-        {loaded&&!messages.length&&<StudyNow key={client.conversation?.id} placement="welcome" active={maySuggest} {...nextActions}/>}
-        {messages.map(message=>{
+        {loaded&&(!messages.length||freshPaper)&&<div className={'desk-welcome'+(compact?' in-paper':'')}>
+          {!compact&&<img src="/brand/alan-avatar.png" alt="" width="57" height="57"/>}
+          <h2>{compact?'一起看看？':method==='exam'?'这次想怎么考？':'今天想学点什么？'}</h2>
+          {suggestions.map(s=><button type="button" key={s.label} onClick={()=>{
+            if(s.method)chooseMethod(s.method);
+            if(s.text)setDraft(old=>old?old.trimEnd()+' '+s.text:s.text);
+            field.current?.focus()
+          }}><span>{s.label}</span><CalmIcon name={s.method==='exam'?'check':'forward'}/></button>)}
+          {freshPaper&&messages.length>0&&<button className="previous" type="button" onClick={()=>setEarlier(paperId)}><CalmIcon name="history"/>查看此前的对话</button>}
+        </div>}
+        {!freshPaper&&messages.map(message=>{
           const mine=message.role==='user',isCurrentQuestion=message.data.kind==='question'&&message.run_id===client.run?.id&&waiting;
           const cards=message.data.activities?.filter(a=>a.kind in toolNames)||[];
           const together=cards.some(a=>a.kind==='quiz')&&cards.some(a=>a.kind!=='quiz');
@@ -767,6 +817,18 @@ export function Assistant(props: Props) {
             {mine?<p className="chat-user-text">{message.text}</p>:isCurrentQuestion?<Clarification key={client.run!.id} questions={client.run!.waiting?.questions||[]} disabled={client.submitting} onReply={(text,answers)=>void client.command('reply',text,answers).catch(fail)}/>:!interactive&&!message.data.products?.some(p=>p.visualization||p.research_report)&&(message.data.kind==='scheduled_result'?
               <details><summary>{message.data.title||'安排的工作'} · {message.data.state==='error'?'运行未成功':'查看运行结果'}</summary><ChatMarkdown text={message.text}/></details>
               :<ChatMarkdown text={message.text}/>)}
+            {mine&&reference?.line_state&&<button type="button" className="talk-reading" onClick={()=>followMessage(reference.line_state!.message_id)}>{lineLabel(reference.line_state)}</button>}
+            {!mine&&message.data.line_plot&&<LineExplorer key={message.id} id={message.id} initial={message.data.line_plot}
+              change={value=>setTrial({conversation:client.conversation!.id,value})}/>}
+            {!mine&&message.data.exam&&<ExamMessage exam={message.data.exam} open={props.onExam} disabled={busy||waiting||disabled}
+              edit={choice=>{
+                chooseMethod('exam');
+                if(message.data.exam?.state!=='clarify'||tailId!==message.id){
+                  setQuoted({conversation:client.conversation!.id,id:message.id,text:message.data.exam!.requirements});
+                }
+                if(choice)setDraft(old=>old.trim()?old.trimEnd()+' '+choice:choice);
+                requestAnimationFrame(()=>field.current?.focus());
+              }}/>}
             {!!references?.length&&<details className="study-references" key={'ref'+!!pendingGuide}
                 open={!!message.data.page_fallback&&!pendingGuide||undefined}>
               <summary>{pendingGuide?'回看参考原文 · 含解题线索':message.data.page_fallback?'查到的原页':'本次参考 · 查看原文或接着练'}</summary>
@@ -845,15 +907,6 @@ export function Assistant(props: Props) {
       {messages.length>0&&!tail?.data.study_now&&<StudyNow key={client.conversation?.id} placement="strip"
         matchCourse={previousSource?.course_id}
         active={maySuggest&&!studying&&!method&&!!previousSource?.course_id} {...nextActions}/>}
-      {readerPrompt&&<div className="passage-actions" aria-label={passage?'用选段学习':'用当前资料学习'}>
-        <button type="button" onClick={()=>void sendText('请帮我讲解这里的内容。',undefined,true)}>讲解这里</button>
-        <select aria-label="更多提问" value="" onChange={e=>{if(e.target.value)void sendText(e.target.value,undefined,true)}}>
-          <option value="">更多提问</option>
-          <option value="请根据这里考我一道单选题，等我选完再讲。">考我一道</option>
-          <option value="请把这里整理成知识图谱。">画图谱</option>
-          <option value="请根据这里做几张记忆卡。">做记忆卡</option>
-        </select>
-      </div>}
       {method&&method!=='research'&&method!=='exam'&&props.userId&&client.conversation&&
         <WorkspaceMethods courseId={context?.course_id} draft={draft} sourceText={context?.reader?.selection?.text||context?.excerpt} openSource={props.openStudy} key={client.conversation.id+method} user={props.userId} method={method} messages={messages}
           conversationId={client.conversation.id} disabled={busy||disabled||waiting} close={()=>chooseMethod()}
@@ -866,17 +919,6 @@ export function Assistant(props: Props) {
       {!client.error&&client.conversation?.supports_high===false&&(props.preferences?.reasoning==='high'||method==='research')&&
         <p role="status" className="chat-status-line">{method==='research'?'当前账号不支持深度研究，输入会保留。':'当前账号不支持深度思考，请改选自动思考。'}</p>}
       </div>
-      {!waiting&&mode==='chat'&&(props.preferences?<div className="workspace-preferences" hidden={!!compact&&!showPreferences} role="group" aria-label="提问偏好">
-        <select aria-label="学习方法" value={method||''} onChange={e=>e.target.value==='exam'&&props.onExam?props.onExam(context,draft):chooseMethod(e.target.value as LearningMethod||undefined)}>
-          <option value="">方法</option>{Object.entries(learningMethods).map(([key,name])=><option key={key} value={key}>{name}</option>)}
-        </select>
-        <select aria-label="AI 帮助程度" value={help} onChange={e=>setHelp(e.target.value)}>
-          <option value="">自动帮助</option><option value="只给提示">轻度 · 提示</option><option value="补一步">中度 · 补一步</option><option value="完整讲解">深度 · 讲解</option>
-        </select>
-        <select aria-label="思考投入" value={props.preferences.reasoning} onChange={e=>props.preferences?.setReasoning(e.target.value==='high'?'high':'auto')}>
-          <option value="auto">自动思考</option><option value="high">深度思考</option>
-        </select>
-      </div>:<HelpSelect auto value={help} change={setHelp} disabled={busy}/>)}
       {client.error&&<p role="alert" className="chat-status-line">{chatNotice(client.error)} <button type="button" className="plain" disabled={client.submitting} onClick={()=>void client.retry().catch(fail)}>{client.retryable?'核对并重试':'重新加载'}</button></p>}
       {rejectedDraft&&rejectedDraft.conversation===client.conversation?.id&&<div className="chat-status-line">
         上条未发送 · {rejectedDraft.text.slice(0,40)}
@@ -890,6 +932,9 @@ export function Assistant(props: Props) {
       {client.connecting&&<p role="status" className="chat-status-line">正在重新连接，任务记录会保留。</p>}
       <form className="composer-card" onSubmit={(e:FormEvent)=>{e.preventDefault();void sendText(draft);}}>
         {knowledgeIds.length>0&&<div className="composer-context-bar"><button type="button" className="context-chip" onClick={()=>setSheet('knowledge')}>{knowledgeTitles[0]||'资料组'}{knowledgeIds.length>1?' 等 '+knowledgeIds.length+' 组':''}</button><button type="button" aria-label="移除学习资料" onClick={()=>{setKnowledgeIds([]);setKnowledgeTitles([]);}}>×</button></div>}
+        {activeTrial&&!passage&&method!=='exam'&&method!=='research'&&<div className="talk-trial">
+          <button type="button" onClick={()=>followMessage(activeTrial.message_id)}>{lineLabel(activeTrial)}</button>
+          <button type="button" aria-label="本次不带圆图参数" onClick={()=>setTrial(undefined)}><CalmIcon name="close"/></button></div>}
         {quote&&<div className="composer-context-bar"><button type="button" className="context-chip" onClick={()=>followMessage(quote.id)}>“ {quote.text.slice(0,72)}</button><button type="button" aria-label="移除引用消息" onClick={()=>setQuoted(null)}>×</button></div>}
         {(contextLabel||mode!=='chat')&&<div className="composer-context-bar">{contextLabel&&<span className="context-chip"><button type="button" className="reader-chip-label" aria-expanded={previewContext} title={passage?.text||contextLabel} onClick={()=>setPreviewContext(v=>!v)}>{newPage?'提问范围 · ':''}{contextLabel}{passage?.kind==='region'?' · 原页区域':passage?.text?' · '+passage.text.slice(0,60):context?.excerpt?' · '+context.excerpt.slice(0,60):''}</button><button type="button" className="context-chip__close" aria-label="移除当前关联" onClick={()=>{setAnchored(null);onClearContext?.()}}>×</button></span>}{mode!=='chat'&&<span className="context-chip">{modes[mode]}<button type="button" className="context-chip__close" aria-label="返回普通对话" onClick={()=>setMode('chat')}>×</button></span>}</div>}
         {previewContext&&contextLabel&&context&&<div className="desktop-notice" style={{maxHeight:170,overflow:'auto'}}>
@@ -902,9 +947,9 @@ export function Assistant(props: Props) {
             if(ref)props.onReference?.({asset_id:context.asset_id,name:context.asset_name,page:context.page,course_id:context.course_id},ref)
           }).catch(fail)}>在原页查看或重新选择</button>}
         </div>}
-        {anchored&&activeContext?.asset_id&&!activeContext.note_id&&(activeContext.asset_id!==anchored.asset_id||activeContext.page!==anchored.page)&&
+        {compact&&anchored&&activeContext?.asset_id&&!activeContext.note_id&&(activeContext.asset_id!==anchored.asset_id||activeContext.page!==anchored.page)&&
           <button type="button" className="calm-link" onClick={()=>setAnchored(activeContext)}>改用当前第 {activeContext.page||1} 页</button>}
-        {(context?.asset_id||context?.segment!=null)&&<small className="desktop-muted">发送时会与学习服务共享所选内容和校订。</small>}
+
         <input ref={camera} type="file" hidden accept="image/*" capture="environment" onChange={e=>{const files=Array.from(e.currentTarget.files||[]);e.currentTarget.value='';attach(files);}}/>
         <input ref={filePicker} type="file" hidden multiple onChange={e=>{const files=Array.from(e.currentTarget.files||[]);e.currentTarget.value='';attach(files);}}/>
         {attachments.length>0&&<div className="agent-attachment-list" aria-label="本条消息的附件">
@@ -917,7 +962,12 @@ export function Assistant(props: Props) {
         </div>}
         <div className="composer">
         <button type="button" ref={addTrigger} className="agent-attach-button" aria-label="添加" aria-expanded={sheet==='add'} onClick={()=>{field.current?.blur();setSheet('add')}}><CalmIcon name="plus"/></button>
-          <textarea ref={field} onPaste={e=>{if(canAttach&&e.clipboardData.files.length){e.preventDefault();attach(Array.from(e.clipboardData.files));}}} rows={1} maxLength={16000} aria-label="向阿蓝提问" placeholder={waiting?'回复阿蓝…':method==='feynman'?'用自己的话讲一个概念…':method==='visual'?'想观察什么变化？':'发消息…'} value={draft} onChange={e=>{setDraft(e.target.value)}} onKeyDown={key}/><div className="composer-actions">
+          <textarea ref={field} onPaste={e=>{if(canAttach&&e.clipboardData.files.length){e.preventDefault();attach(Array.from(e.clipboardData.files));}}} rows={1} maxLength={16000} aria-label="向阿蓝提问" placeholder={waiting?'回复阿蓝…':method==='feynman'?'用自己的话讲一个概念…':method==='visual'?'想观察什么变化？':method==='exam'?(tail?.data.exam?'补充或修改考试要求…':'想考哪部分？可以直接说…'):context?.reader?.selection?'问问框选的内容…':context?.asset_id?'问问这一页…':'发消息给阿蓝…'} value={draft} onChange={e=>{setDraft(e.target.value)}} onKeyDown={key}/>
+          {!waiting&&mode==='chat'&&(props.preferences?<ConversationTools method={method} choose={chooseMethod} help={help} setHelp={setHelp}
+            reasoning={props.preferences.reasoning} setReasoning={props.preferences.setReasoning} focus={()=>field.current?.focus()}/>:
+            <HelpSelect auto value={help} change={setHelp} disabled={busy}/>)}
+          <div className="composer-actions">
+          <button type="button" className="voice-draft" aria-label="语音输入" title="语音输入，确认后填入草稿" onClick={()=>setSheet('dictate')}><CalmIcon name="mic"/></button>
           {busy?<button type="button" className="composer-send-btn composer-stop-btn" aria-label="停止生成" disabled={client.submitting||client.run?.state==='cancelling'} onClick={()=>void client.command('cancel').catch(fail)}><CalmIcon name="stop"/></button>:<button type="submit" className="composer-send-btn" aria-label="发送" disabled={(!draft.trim()&&!attachments.length)||!loaded||disabled||attachmentsPending||(waiting&&!draft.trim())}><CalmIcon name="up"/></button>}
         </div></div>
       </form>
@@ -926,7 +976,8 @@ export function Assistant(props: Props) {
     {sheet&&<div className={'calm-overlay chat-sheet-overlay'+(sheet==='history'||sheet==='import'?' alan-history':'')} onClick={()=>setSheet('')}>
       <section className={'calm-sheet agent-sheet chat-sheet chat-sheet-'+sheet} ref={sheetBox} tabIndex={-1} role="dialog" aria-modal="true" aria-label={sheetTitle} onClick={e=>e.stopPropagation()}>
       <div className="agent-sheet-head"><h2>{sheetTitle}</h2>
-        {['import','knowledge','speech','dictate','material'].includes(sheet)?<button type="button" aria-label="返回" onClick={()=>setSheet(sheet==='import'?'history':'add')}><CalmIcon name="back"/>返回</button>:<button type="button" aria-label="关闭" onClick={()=>setSheet('')}><CalmIcon name="close"/></button>}</div>
+        {sheet==='history'&&<button type="button" onClick={()=>{setSheet('');setSearchOpen(true)}}><CalmIcon name="search"/>搜索当前对话</button>}
+        {['import','knowledge','speech','material'].includes(sheet)?<button type="button" aria-label="返回" onClick={()=>setSheet(sheet==='import'?'history':'add')}><CalmIcon name="back"/>返回</button>:<button type="button" aria-label="关闭" onClick={()=>setSheet('')}><CalmIcon name="close"/></button>}</div>
       {sheet==='material'&&<>
         <input type="search" placeholder="按文件名查找" value={materialSearch} onChange={e=>setMaterialSearch(e.target.value)}/>
         {!availableMaterials.length&&<p className="chat-sheet-empty" role="status">没有匹配的资料，试试其他文件名。</p>}
@@ -938,7 +989,11 @@ export function Assistant(props: Props) {
       </>}
       {sheet==='add'&&!!props.assets?.length&&<button type="button" disabled={!canAttach||atLimit} onClick={()=>setSheet('material')}><CalmIcon name="folder"/>已有资料</button>}
       {sheet==='dictate'&&<SpeechPractice dictate available={16000-draft.length-(draft?1:0)} onClose={()=>setSheet('')} onSend={text=>{setSheet('');setDraft(old=>old?old+'\n'+text:text);field.current?.focus()}}/>}
-      {sheet==='add'&&<button type="button" onClick={()=>setSheet('dictate')}><CalmIcon name="mic"/>语音输入</button>}
+      {sheet==='add'&&readerPrompt&&context?.asset_id&&<>
+        {['讲解这里','考我一道','画知识图谱','做记忆卡'].map((label,index)=><button type="button" key={label} onClick={()=>{
+          setSheet('');setDraft(old=>[old,['请帮我讲解这里的内容。','请根据这里考我一道单选题，等我选完再讲。','请把这里整理成知识图谱。','请根据这里做几张记忆卡。'][index]].filter(Boolean).join('\n'));field.current?.focus()
+        }}><CalmIcon name={['learn','check','layers','file'][index]}/>{label}</button>)}
+      </>}
       {sheet==='add'&&atLimit&&<p role="status">本条已附 5 件。可先移除一件或分次发送。</p>}
       {sheet==='speech'&&<SpeechPractice onClose={()=>setSheet('')} onSend={text=>{setSheet('');if(method==='feynman'){setDraft(text);return}void sendText(text,{engine:'qwenpaw',capability:'chat',config:{speaking_practice:true}});}}/>}
       {sheet==='add'&&<button type="button" disabled={busy||waiting||!loaded} onClick={()=>setSheet('speech')}><CalmIcon name="chat"/>英语口语</button>}
