@@ -653,7 +653,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         private set
     internal var mode by mutableStateOf(LearningMode.Auto)
         private set
-    internal var researchScope by mutableStateOf("web")
+    internal var researchScope by mutableStateOf("course")
     internal var wave by mutableStateOf<WaveTrial?>(null)
     internal var teaching by mutableStateOf<TeachingSession?>(null)
         private set

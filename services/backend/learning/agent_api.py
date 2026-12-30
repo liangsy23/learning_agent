@@ -171,7 +171,11 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
         if prior.fingerprint != fingerprint:
             raise HTTPException(409, "该提交标识已用于另一条请求")
         return run_view(prior, db)
-    from . import chat_policy
+    from . import chat_policy, semester
+    if body.workspace_ref:
+        workspace_context.source_for(db,user.id,body.workspace_ref,body.source,body.material_scope)
+    if plan := semester.route(db,user.id,key,body):
+        return semester.admit(db,user.id,key,body,plan,fingerprint)
     body = chat_policy.apply(body)
     workspace_methods.validate(body.method, body.method_state)
     if body.line_state:
@@ -188,8 +192,10 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
     if exam_turn:
         body = body.model_copy(update={"method": "exam", "method_state": None,
                                         "config": {**body.config, "auto_route": False}})
-    navigation = None if exam_turn else intent(body)
-    if navigation:
+    from .study_comparison import intent as compare_intent
+    comparison = None if exam_turn else compare_intent(db,key,body)
+    navigation = None if (exam_turn or comparison) else intent(body)
+    if navigation or comparison:
         body = body.model_copy(update={"config":{**body.config, "auto_route":False}})
     # Explicit reader selections and quotes have priority over automatic
     # rerouting to an earlier study card or an unrelated material in history.
@@ -200,7 +206,7 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
     from .study_corrections import eligible, selection
     submitted = selection(body.source) if body.material_scope == "page" else None
     from .study_material import prepare
-    body, material = (body, {}) if exam_turn else prepare(db, user.id, key, body)
+    body, material = (body, {}) if (exam_turn or comparison) else prepare(db, user.id, key, body)
     # Pin an unambiguous file and page before interpreting pronouns or a
     # follow-up action. We never infer a different page over an explicit link.
     if (not material and body.capability == "chat" and body.config.get("auto_route") is True
@@ -217,6 +223,8 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
     from .study_chat import route
     if exam_turn:
         study_fields = {"exam_dialogue": True}
+    elif comparison:
+        study_fields = {"compare":comparison}
     elif material.get("material_clarification"):
         study_fields = material
     else:
@@ -325,7 +333,7 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
             raise HTTPException(422, "请先选择本课材料、课件页或课堂原声")
     if not (source and source.course_id or payload.get("course_hint")) and (course_hint := mentioned_course(db, user.id, body.text)):
         payload["course_hint"] = course_hint
-    if not (body.line_state or exam_turn or payload.get("research_scope") == "course" or navigation or knowledge_ids or note_id or payload.get("attachments") or payload.get("workspace_ref")
+    if not (body.line_state or exam_turn or comparison or payload.get("research_scope") == "course" or navigation or knowledge_ids or note_id or payload.get("attachments") or payload.get("workspace_ref")
             or payload.get("quoted_message_id") or payload.get("method_state") or body.config.get("speaking_practice")
             or payload.get("study_action") or payload.get("guide_request") or payload.get("guide_topic")
             or payload.get("material_clarification")):
@@ -457,6 +465,11 @@ def scan_preview(key: UUID, index: int, user: Principal, db: Db):
     msg = db.execute(select(messages).where(messages.c.conversation_id == run.conversation_id,
         messages.c.role == "assistant", messages.c.run_id == run.id).order_by(messages.c.ordinal.desc())
         .limit(1)).mappings().first()
+    if index==0 and msg and msg.data.get("comparison"):
+        from .study_comparison import preview as locate
+        aid, number = locate(db,user.id,msg)
+        db.commit()
+        return Response(preview(aid,number),media_type="image/png")
     cards = projections(db, user.id, [msg], now_ms() // 1000).get(msg.id, []) if msg else []
     if not (0 <= index < len(cards) and (cards[index].get("ocr") or cards[index].get("preview")) and
             cards[index]["name"].lower().endswith(".pdf")):
@@ -517,6 +530,8 @@ def enqueue_command(db, owner, key, body, kind):
         if kind == "cancel":
             return {"id": str(body.id), "state": row.state}
         raise HTTPException(409, "这项任务已结束")
+    if kind=="cancel" and (row.payload.get("semester") or {}).get("committing"):
+        raise HTTPException(409,"正在保存，写入后可以在笔记中撤销本次添加。")
     if kind == "reply":
         if row.engine != "deeptutor" or row.state != "waiting_input":
             raise HTTPException(409, "当前任务没有等待这项回复")

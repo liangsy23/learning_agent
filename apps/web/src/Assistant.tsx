@@ -9,6 +9,7 @@ import {StudyNow} from './StudyNow';
 import {StudyWeek} from './StudyWeek';
 import {CalmIcon} from "./CalmIcon";
 import ChatMarkdown from "./ChatMarkdown";
+import {ComparisonSources} from "./SourcePeek";
 import {StudyPages, ReadingNow} from "./StudyPages";
 import {StudyLocation} from "./PracticeCard";
 import {TeachingCard} from "./PersonalTeaching";
@@ -261,7 +262,7 @@ export function Assistant(props: Props) {
   const notified=useRef<Set<string>|null>(null);
   const waiting=client.run?.state==='waiting_input',busy=!!client.run&&!terminal(client.run.state)&&!waiting;
   const research=client.conversation?.research_run;
-  const [researchScope,setResearchScope]=useState('web');
+  const [researchScope,setResearchScope]=useState('course');
   const [researchBusy,setResearchBusy]=useState(false);
   const pendingResearch=useRef<{signature:string;id:string}|null>(null);
   async function researchCommand(kind:'cancel'|'reply',text='',answers:{questionId:string;text:string}[]=[]){
@@ -327,7 +328,7 @@ export function Assistant(props: Props) {
     if(!client.conversation)return;
     if(!notified.current){notified.current=new Set(messages.map(m=>m.id));return;}
     for(const message of messages)if(!notified.current.has(message.id)){
-      notified.current.add(message.id);if(message.data.receipts?.length||message.data.activities?.length)knownReceipts?.(message.data.receipts||[]);
+      notified.current.add(message.id);if(message.data.receipts?.length||message.data.activities?.length||message.data.semester?.note_id)knownReceipts?.(message.data.receipts||[]);
     }
   },[client.conversation,knownReceipts]);
   const displayed=useRef(''), manualScroll=useRef(false);
@@ -561,7 +562,7 @@ export function Assistant(props: Props) {
       if(files.length)args.attachment_ids=files.map(file=>file.id);
       latest();setReturnTo(null);
       function accepted(){
-        if(args.research_from)chooseMethod();
+        if(args.research_from||args.method==='research')chooseMethod();
         if(!reply&&context?.reader?.selection&&args.workspace_ref&&!anchored)props.onSelectionUsed?.(context);
         if(quick)return;
         // The user can continue typing, pin a new source, or attach files while
@@ -643,7 +644,7 @@ export function Assistant(props: Props) {
   ]:[
     {label:'打开上次看到的课件，接着读',text:'打开我最近看过的课件，回到上次读到的位置。'},
     {label:'负载不变，为什么线长改变，输入阻抗也会变？',text:'负载不变，为什么线长改变，输入阻抗也会变？'},
-    {label:'帮我整理'+(course||'一门课的')+'复习提纲',text:'帮我整理'+(course||'一门课的')+'复习提纲，先一起确认范围。',method:'research'},
+    {label:'帮我整理'+(course||'一门课的')+'复习提纲',text:'帮我整理'+(course||'一门课的')+'复习提纲，按章节对照课堂记录和我以前问过的问题。',method:'research'},
     {label:'准备一次模拟考试',text:'我想做一次模拟考试。',method:'exam'}
   ];
   const chatTools=<>
@@ -684,8 +685,8 @@ export function Assistant(props: Props) {
       {!matches.length&&<small>暂无匹配消息</small>}
     </div>}
     {research&&<aside className="wm-research" aria-label="后台研究">
-      <div><strong>后台研究</strong><span role="status">{research.state==='waiting_input'?'等待补充':research.state==='cancelling'?'正在停止':research.state==='queued'?'等待开始':research.state==='recovering'?'正在恢复':'进行中，可继续对话'}</span>
-      <button className="calm-link" type="button" disabled={researchBusy||research.state==='cancelling'} onClick={()=>void researchCommand('cancel')}>停止研究</button></div>
+      <div><strong>{research.research_progress?.semester?'整理复习提纲':'后台研究'}</strong><span role="status">{research.state==='waiting_input'?'等待补充':research.state==='cancelling'?'正在停止':research.state==='queued'?'等待开始':research.state==='recovering'?'正在恢复':'进行中，可继续对话'}</span>
+      <button className="calm-link" type="button" disabled={researchBusy||research.state==='cancelling'||research.research_progress?.committing} onClick={()=>void researchCommand('cancel')}>{research.research_progress?.committing?'写入中':research.research_progress?.semester?'停止整理':'停止研究'}</button></div>
       <Progress value={research.research_progress}/>
       {research.state==='waiting_input'&&(research.waiting?.questions?.length
         ? <Clarification key={research.id+research.waiting.text} questions={research.waiting.questions}
@@ -817,10 +818,14 @@ export function Assistant(props: Props) {
             }}>未完成 · 取回原问题</button>}
             {mine?<p className="chat-user-text">{message.text}</p>:isCurrentQuestion?<Clarification key={client.run!.id} questions={client.run!.waiting?.questions||[]} disabled={client.submitting} onReply={(text,answers)=>void client.command('reply',text,answers).catch(fail)}/>:!interactive&&!message.data.products?.some(p=>p.visualization||p.research_report)&&(message.data.kind==='scheduled_result'?
               <details><summary>{message.data.title||'安排的工作'} · {message.data.state==='error'?'运行未成功':'查看运行结果'}</summary><ChatMarkdown text={message.text}/></details>
-              :<ChatMarkdown text={message.text}/>)}
+              :<ChatMarkdown text={message.text} links={message.data.semester?.links} open={props.openStudy}/>)}
+            {!mine&&message.data.semester&&(message.data.semester.state!=='clarify'||tailId===message.id)&&<SemesterReceipt item={message.data.semester} open={props.openStudy}
+              fill={label=>{setDraft(old=>old.trim()?old.trimEnd()+' '+label:label);requestAnimationFrame(()=>field.current?.focus())}}
+              disabled={disabled||busy||waiting}/>}
             {mine&&reference?.line_state&&<button type="button" className="talk-reading" onClick={()=>followMessage(reference.line_state!.message_id)}>{lineLabel(reference.line_state)}</button>}
             {!mine&&message.data.line_plot&&<LineExplorer key={message.id} id={message.id} initial={message.data.line_plot}
               change={value=>setTrial({conversation:client.conversation!.id,value})}/>}
+            {!mine&&message.data.comparison&&<ComparisonSources run={message.run_id} item={message.data.comparison} open={props.openStudy}/>}
             {!mine&&message.data.exam&&<ExamMessage exam={message.data.exam} open={props.onExam} disabled={busy||waiting||disabled}
               edit={choice=>{
                 chooseMethod('exam');
@@ -915,7 +920,7 @@ export function Assistant(props: Props) {
           inputs={method==='feynman'&&<FeynmanInput key={client.conversation?.id} user={props.userId}
             ownQuote={quote&&messages.find(m=>m.id===quote.id&&m.role==='user')?.text||''}
             dictate={()=>setSheet('dictate')} insert={text=>setDraft(old=>old?old+'\n'+text:text)}/>}/>}
-      {method==='research'&&<label className="research-mode">先核对提纲 · 检索范围<select value={researchScope} onChange={e=>setResearchScope(e.target.value)}>
+      {method==='research'&&<label className="research-mode">检索范围<select value={researchScope} onChange={e=>setResearchScope(e.target.value)}>
         <option value="course">只用本课资料</option><option value="web">扩展联网检索</option></select></label>}
       {!client.error&&client.conversation?.supports_high===false&&(props.preferences?.reasoning==='high'||method==='research')&&
         <p role="status" className="chat-status-line">{method==='research'?'当前账号不支持深度研究，输入会保留。':'当前账号不支持深度思考，请改选自动思考。'}</p>}
@@ -1025,4 +1030,24 @@ export function Assistant(props: Props) {
       {sheet==='import'&&<><div className="agent-list-tabs">{[['deeptutor','DeepTutor'],['qwenpaw','QwenPaw']].map(([id,label])=><button type="button" key={id} aria-pressed={nativeEngine===id} disabled={importing} onClick={()=>void showNative(id)}>{label}</button>)}</div>{nativeSources.length>1&&<select aria-label="原程序来源" value={nativeSource} disabled={importing} onChange={e=>void showNative(nativeEngine,0,e.target.value)}>{nativeSources.map(source=><option key={source.id} value={source.id}>{source.title}</option>)}</select>}<p className="calm-muted">读取已授权的原程序记录，保留原会话并继续。</p><div className="agent-history-list">{nativeRows.map(item=><button type="button" key={item.id} disabled={importing} onClick={()=>void importNative(item.id)}>{item.title}</button>)}{!importing&&!nativeRows.length&&<p className="calm-muted">没有可导入的记录。</p>}{nativeEngine==='deeptutor'&&nativeRows.length>=nativeOffset+100&&<button type="button" disabled={importing} onClick={()=>void showNative(nativeEngine,nativeOffset+100,nativeSource)}>更多记录</button>}</div>{importing&&<p role="status">正在读取…</p>}</>}
     </section></div>}
   </section>;
+}
+
+function SemesterReceipt({item,open,fill,disabled}:{item:import('./AgentClient').SemesterPlan;
+  open:(s:StudySource)=>void;fill:(v:string)=>void;disabled:boolean}){
+  const [more,expand]=useState(false)
+  if(item.state==='clarify'){
+    const choices=item.labels||[]
+    return <div className="talk-choices">{choices.slice(0,more?choices.length:4).map(name=>
+      <button key={name} type="button" disabled={disabled} onClick={()=>fill(name)}>{name}</button>)}
+      {choices.length>4&&<button onClick={()=>expand(!more)}>{more?'收起':'其他课程'}</button>}</div>
+  }
+  if(item.state==='empty'||item.state==='undone')return null
+  return <div className="semester-receipt">
+    {item.note_id&&<button type="button" onClick={()=>open({course_id:item.course_id,note_id:item.note_id})}>
+      <CalmIcon name="edit"/><span>{item.title||'打开课程笔记'}</span><CalmIcon name="forward"/></button>}
+    {!!item.coverage?.length&&<details><summary>查看整理范围{item.gaps?.length?` · ${item.gaps.length} 项需核对`:''}</summary>
+      <ul>{item.coverage.map((s,i)=><li key={i}>{s}</li>)}</ul>
+      {!!item.gaps?.length&&<><strong>未覆盖或需核对</strong><ul>{item.gaps.map((s,i)=><li key={i}>{s}</li>)}</ul></>}
+    </details>}
+  </div>
 }

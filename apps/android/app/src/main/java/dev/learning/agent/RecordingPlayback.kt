@@ -386,6 +386,7 @@ internal fun RecordingActions(
 // A recording can cross a slide boundary while the player remains open.
 // Only attach the recording to a note when this sentence actually links to the page.
 internal class PlaybackPages(recording: JSONObject, lesson: JSONObject?) {
+    val released=recording.optBoolean("audio_released")
     private val segments = recording.optJSONArray("segments")?.objects().orEmpty()
     private val links = recording.optJSONArray("evidence")?.objects().orEmpty().filter {
         it.optionalText("material_id") != null && it.optInt("page") > 0
@@ -471,15 +472,16 @@ internal fun WorkbookAudio(client: Client, source: JSONObject, returnLabel: Stri
         Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
             .padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text("课堂原声 · " + clock(at), style=MaterialTheme.typography.titleLarge)
-            if (failed) Text("原声暂时不可用，请检查网络或文件是否还在。")
+            if(pages?.released==true)Text("原声已清理，保留课堂转写。",color=CalmMuted)
+            else if (failed) Text("原声暂时不可用，请检查网络或文件是否还在。")
             else Text(clock(position) + if (duration > 0) " / " + clock(duration) else "",color=CalmMuted)
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(Modifier.fillMaxWidth()){
-                FilledTonalButton(onClick={
+                if(pages?.released!=true)FilledTonalButton(onClick={
                     if (playing) stop()
                     else { if (duration > 0 && position >= duration) position=at; start() }
                 }) { Text(if (playing) "暂停" else "播放") }
-                TextButton(onClick={ position=at; start() }) { Text("重听这句") }
+                if(pages?.released!=true)TextButton(onClick={ position=at; start() }) { Text("重听这句") }
                 TextButton(onClick=close,colors=ButtonDefaults.textButtonColors(contentColor=CalmMuted)){ Text("返回$returnLabel") }
             }
             pages?.sentence(position)?.let { text->Text(text,style=MaterialTheme.typography.bodyLarge) }

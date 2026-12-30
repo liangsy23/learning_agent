@@ -167,3 +167,14 @@ def undo(key: UUID, user: Principal, db: Db):
         ws.edit(db, user.id, row.note_id, ws.EditNote(title=doc["title"], revision=doc["revision"],
                                                      content=text[:start] + text[end:]))
     return ws.get_note(UUID(row.note_id), user, db)
+
+
+def applied_ids(db, owner, keys=None):
+    """Only link to a student's own, still-live writing in the current notebook."""
+    from . import workspace as ws
+    e, n = entries.c, ws.notes.c
+    query = sa.select(e.id).join_from(entries, ws.notes, sa.and_(e.note_id==n.id, e.owner==n.owner))
+    query = query.where(e.owner==owner, n.origin==ws.binding(db,owner).deeptutor, e.state=="applied")
+    if keys is not None:
+        query = query.where(e.id.in_(keys))
+    return set(db.scalars(query))

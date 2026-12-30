@@ -6,6 +6,7 @@ import ChatMarkdown from "./ChatMarkdown";
 
 export type StudySource = {
   snapshot_id?:string;
+  message_id?:string;conversation_id?:string;book_id?:string;page_id?:string;
   selection?:import('./CoursePdf').ReaderSelection;status?:string;
   folder?: string;
   tags?: string[];

@@ -8,13 +8,17 @@ export type StudyPage = StudySource & {index?:number; marks?:string[]; role?:'to
 export type Question = {id:string; prompt:string; header?:string; multi_select?:boolean; options?:{label:string; description?:string}[]};
 export type MasteryCard = {question_id:string; prompt:string; question_type?:string; objective?:{name?:string}; options?:{label:string; body:string}[]; questions?:MasteryCard[]};
 export type MasteryGrade = {question_id:string; is_correct:boolean|null; final?:boolean; needs_clarification?:boolean; feedback?:string; explanation?:string; correct_label?:string; correct_body?:string; learner_answer?:string};
-export type ResearchProgress={scope:'web'|'course';stage:string;effort:string;materials:string[];tools:{name:string;status:string;host?:string}[]};
+export type SemesterPlan={state:string;course_id?:string;title?:string;note_id?:string;addition_id?:string;
+  labels?:string[];coverage?:string[];gaps?:string[];chapters?:string[];links?:import('./ChatMarkdown').EvidenceLink[]};
+export type ResearchProgress={semester?:boolean;title?:string;status?:string;committing?:boolean;scope:'web'|'course';stage:string;effort:string;materials:string[];tools:{name:string;status:string;host?:string}[]};
 export type ResearchOutline = {progress?:ResearchProgress;topic:string;sub_topics:{title:string;overview?:string}[];research_config?:Record<string,unknown>};
 export type Visualization = {schema_version:string;render_type:string;payload:{format:string;data:unknown};presentation?:{title?:string;description?:string;alt_text?:string}};
 export type Product = {mastery_question?:MasteryCard; mastery_grade?:MasteryGrade; mastery_closed?:{question_id:string}; research_outline?:ResearchOutline;visualization?:Visualization;research_report?:{partial?:boolean;failed_block_titles?:string[]}; [key:string]:unknown};
 export type ChatFile = {id:string; name:string; size:number; preparation?:string; coverage?:{missing:string;included:string;count:number;first:number}};
 export type AgentMessage = {id:string; ordinal?:number; role:string; text:string; run_id?:string; data:{
+  semester?:SemesterPlan;
   line_plot?:import("./LineExplorer").LineParameters;
+  comparison?:StudySource & {note_id:string;revision:number;title:string;image_id?:string;old_label:string;new_label?:string;old_course:string};
   exam?:import("./ConversationTools").ExamCard;
   research_progress?:ResearchProgress;research_from?:string;research_state?:string;research_origin?:StudySource;research_outline_items?:ResearchOutline['sub_topics'];
   products?:Product[]; kind?:string;schedule_id?:string;title?:string;state?:string;action_text?:string;

@@ -60,7 +60,7 @@ export function ConversationTools({method,choose,help,setHelp,reasoning,setReaso
 }
 
 export type ExamCard={state:string;id?:string;requirements:string;minutes?:number;material_name?:string;
-  question_count?:number;covered_pages?:number[];choices?:string[]}
+  ends_at?:number;server_now?:number;question_count?:number;covered_pages?:number[];choices?:string[]}
 
 export function ExamMessage({exam,edit,open,disabled}:{
   exam:ExamCard;edit:(value:string)=>void;open?:(id:string,start:boolean)=>Promise<void>;disabled:boolean
@@ -68,18 +68,28 @@ export function ExamMessage({exam,edit,open,disabled}:{
   const [pending,setPending]=useState(false)
   const [error,setError]=useState('')
   const ready=exam.state==='ready'
+  const [seconds,remaining]=useState((exam.ends_at||0)-(exam.server_now||0))
+  useEffect(()=>{
+    if(exam.state!=='active'||!exam.ends_at||!exam.server_now)return
+    const until=performance.now()+(exam.ends_at-exam.server_now)*1000
+    const tick=()=>remaining(Math.max(0,Math.ceil((until-performance.now())/1000)))
+    tick()
+    const handle=setInterval(()=>{tick();if(performance.now()>=until)clearInterval(handle)},1000)
+    return()=>clearInterval(handle)
+  },[exam.state,exam.ends_at,exam.server_now])
   if(exam.state==='clarify')return <div className="talk-choices">
     {exam.choices?.map(choice=><button type="button" key={choice} disabled={disabled} onClick={()=>edit(choice)}>{choice}</button>)}
   </div>
   if(!exam.id||exam.state==='unavailable')return <small>这份试卷已不在作业本中。</small>
   return <section className="talk-exam-card">
     <small>{exam.material_name||'模拟考试'} · {exam.question_count} 题 · {exam.minutes} 分钟</small>
+    {exam.state==='active'&&exam.ends_at&&<span>{seconds>0?'剩余 '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'):'作答时间已到'}</span>}
     <p>{exam.requirements}</p>
     <div><button type="button" disabled={pending||!open} onClick={async()=>{
       setPending(true);setError('')
       try{await open?.(exam.id!,ready)}catch(e){setError((e as Error).message)}finally{setPending(false)}
     }}>{pending?'正在打开…':ready?'开始考试':exam.state==='graded'?'查看批改':exam.state==='active'?'继续作答':'查看试卷'}</button>
-    {ready&&<button type="button" disabled={disabled||pending} onClick={()=>edit('')}>修改要求</button>}</div>
+    {ready&&<button type="button" disabled={disabled||pending} onClick={()=>edit(exam.requirements)}>修改要求</button>}</div>
     {error&&<small role="alert">{error}</small>}
   </section>
 }

@@ -119,12 +119,17 @@ def conversation_view(db, owner, key, limit=None, before=None, at=None):
     if reminder_ids:
         from .advice_api import reminder_views
         reminders = reminder_views(db, owner, reminder_ids)
+    additions={s["addition_id"] for m in items if (s:=m.data.get("semester")) and s.get("addition_id")}
+    if additions:
+        from .note_additions import applied_ids
+        additions -= applied_ids(db,owner,additions)
     exam_ids = {m.data["exam"]["id"] for m in items if (m.data.get("exam") or {}).get("id")}
     exam_states = {}
     if exam_ids:
         from .exam_schema import exams
         stamp = now_ms() // 1000
-        exam_states = {s.id: "expired" if s.state == "active" and s.ends_at <= stamp else s.state
+        exam_states = {s.id: {"state": "expired" if s.state == "active" and s.ends_at <= stamp else s.state,
+                              "ends_at": s.ends_at, "server_now": stamp}
                        for s in db.execute(select(exams.c.id, exams.c.state, exams.c.ends_at)
                            .where(exams.c.owner == owner, exams.c.id.in_(exam_ids)))}
     for message in items:
@@ -148,6 +153,9 @@ def conversation_view(db, owner, key, limit=None, before=None, at=None):
         elif message.id in page_cards:
             field = "study_pages" if message.data.get("study_pages") else "reference_pages"
             value["data"] = {**value["data"], field: page_cards[message.id]}
+        if message.data.get("semester"):
+            from .semester import public
+            value["data"]={**value["data"],"semester":public(message.data["semester"])}
         if message.run_id in waiting and message.data.get("page_wait"):
             value["data"] = {k: v for k, v in message.data.items() if k != "page_wait"}
             value["text"] = "这次原页查找已结束。可以在当前课程资料里重新查找。"
@@ -213,9 +221,19 @@ def conversation_view(db, owner, key, limit=None, before=None, at=None):
                 value["data"] = {**value["data"], "activities": cards}
         if value["role"] == "user" and value["run_id"] and value["data"].get("mastery_answer"):
             submissions[value["run_id"]] = value["data"]["mastery_answer"]
+        if (value["data"].get("semester") or {}).get("addition_id") in additions:
+            value["data"]={**value["data"],"semester":{"state":"undone"}}
+            value["text"]="这次整理已撤销，或原笔记已移除。"
         if exam_id := (value["data"].get("exam") or {}).get("id"):
-            value["data"] = {**value["data"], "exam": {**value["data"]["exam"],
-                                                       "state": exam_states.get(exam_id, "unavailable")}}
+            live = exam_states.get(exam_id, {"state": "unavailable"})
+            value["data"] = {**value["data"], "exam": {**value["data"]["exam"], **live}}
+            value["text"] = {
+                "active": "考试还在计时，回到试卷就能接着写。",
+                "expired": "作答时间已到。可以打开试卷，按限时内保存的答案批改。",
+                "submitted": "已交卷，等待批改。",
+                "graded": "试卷已批改，可以逐题回看。",
+                "unavailable": "",
+            }.get(live["state"], value["text"])
         if value["data"].get("products"):
             value["data"] = {**value["data"], "products": public_products(
                 [{"metadata": p} for p in value["data"]["products"]], submissions.get(value["run_id"]))}
@@ -225,6 +243,8 @@ def conversation_view(db, owner, key, limit=None, before=None, at=None):
         projected.append(value)
     from .experiment_api import add_to_messages
     workspace_context.project(db, owner, projected)
+    from .study_comparison import project as project_comparisons
+    project_comparisons(db, owner, projected)
     from .chat_navigation import project as followup_actions
     followup_actions(db,owner,projected)
     add_to_messages(db, owner, projected)
@@ -410,7 +430,7 @@ def persist(key, lease_token, kind=None, data=None, native_seq=None, *, attachme
         db.execute(update(runs).where(runs.c.id == key, runs.c.lease == lease_token).values(**changes))
 
 
-def finish(key, lease, state, answer="", error="", *, local_action=False, retry_skill=False, guided=None, exam=None, located=None):
+def finish(key, lease, state, answer="", error="", *, local_action=False, retry_skill=False, guided=None, exam=None, located=None, comparison=None, semester=None):
     with sessions.begin() as db:
         row = db.execute(select(runs).where(runs.c.id == key, runs.c.lease == lease).with_for_update()).mappings().first()
         if not row:
@@ -475,6 +495,16 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
             from .study_execution import commit_step
             answer, fields = commit_step(db, row, answer, guided, now_ms())
             data.update(fields)
+        if semester and state=="completed":
+            from .semester import public
+            data["semester"]=semester if semester.get("state")=="clarify" else public(semester)
+        if comparison and state=="completed":
+            if row.cancel_requested:
+                state,answer="cancelled",""
+            else:
+                from .study_comparison import publish
+                answer, fields = publish(db,row,comparison)
+                data.update(fields)
         if located and state == "completed":
             from .study_evidence import publish
             answer, fields = publish(db, row, located)
@@ -560,7 +590,7 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
                 answer = confirmation(row.text, answer, goals.values())
         if receipts:
             data["receipts"] = receipts
-        if row.payload.get("background_research"):
+        if row.payload.get("background_research") and not row.payload.get("semester"):
             from .research_policy import visible_progress
             data["research_state"] = state
             data["research_progress"] = visible_progress(db, row)
@@ -588,7 +618,7 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
         if answer or products or receipts:
             assistant_id = append_message(db, row.conversation_id, uuid5(NAMESPACE_URL, key + ":assistant"), "assistant", answer,
                            data, run=key)
-            if state == "completed" and answer and not exam and not data.get("line_plot"):
+            if state == "completed" and answer and not exam and not semester and not comparison and not data.get("line_plot"):
                 from .experiment_worker import after_reply
                 after_reply(db, row, assistant_id, data)
         # DeepTutor persists the grade before generating tutor prose. A later
@@ -611,7 +641,7 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
         local_assessment_reply = row.payload.get("assessment_rule") and not row.dispatched
         # An isolated JSON call has no presence in the native agent session.
         # Advance the cursor only over messages that session has really seen.
-        local_study = (private_quiz or skill or exam or
+        local_study = (private_quiz or skill or exam or row.payload.get("semester") or comparison or
                        (row.payload.get("method") == "socratic" and not row.dispatched) or
                        row.payload.get("navigation") or row.payload.get("study_action")
                        or row.payload.get("material_pending") or row.payload.get("guide_retry_parent")

@@ -162,12 +162,24 @@ private class PlotView(context:android.content.Context):WebView(context) {
         Surface(color=Color(0xfff4f7fc),shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()){
             Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Text((card.optionalText("material_name")?:"模拟考试")+" · "+card.optInt("question_count")+" 题 · "+card.optInt("minutes")+" 分钟",color=CalmMuted,fontSize=14.sp)
+                if(state=="active" && card.optLong("ends_at")>0){
+                    val received=remember(card){android.os.SystemClock.elapsedRealtime()}
+                    var seconds by remember(card){mutableLongStateOf((card.optLong("ends_at")-card.optLong("server_now")).coerceAtLeast(0L))}
+                    LaunchedEffect(card){
+                        while(seconds>0){
+                            kotlinx.coroutines.delay(1000)
+                            seconds=(card.optLong("ends_at")-card.optLong("server_now")-
+                                (android.os.SystemClock.elapsedRealtime()-received)/1000).coerceAtLeast(0L)
+                        }
+                    }
+                    Text(if(seconds>0)String.format(java.util.Locale.ROOT,"剩余 %02d:%02d",seconds/60,seconds%60) else "作答时间已到",color=CalmBlue)
+                }
                 Text(card.optString("requirements"),fontSize=16.sp,lineHeight=24.sp)
                 FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     Button(onClick={open(card.getString("id"),ready)},colors=ButtonDefaults.buttonColors(containerColor=CalmBlue)){
                         Text(when(state){"ready"->"开始考试";"graded"->"查看批改";"active"->"继续作答";else->"查看试卷"})
                     }
-                    if(ready)TextButton(onClick={fill("")},enabled=canPlan){Text("修改要求")}
+                    if(ready)TextButton(onClick={fill(card.optString("requirements"))},enabled=canPlan){Text("修改要求")}
                 }
             }
         }

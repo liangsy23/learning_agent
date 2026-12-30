@@ -5,7 +5,7 @@ export type Term = {id:string; name:string; starts_on:string|null; teaching_week
 export type Course = {category?:string;cover?:string;id:string; name:string; term_id:string; term:string; teacher:string; location:string};
 export type Lesson = {id:string;course_id:string;course:string;term:string;starts:number;ends:number;cancelled:boolean;teacher:string;location:string;teaching_week:number|null;week_pattern:string;material_id:string|null;chapter:string};
 export type NoteAddition = {id:string;title:string;intact:boolean;source:{
- kind:string;name?:string;number?:number;book_id?:string;page_id?:string;links?:Array<{label:string;source:StudySource}>
+ kind:string;name?:string;number?:number;book_id?:string;page_id?:string;links?:Array<{id?:string;label:string;source:StudySource}>
 }};
 export type Note = {
   additions?:NoteAddition[];

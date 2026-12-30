@@ -513,6 +513,10 @@ async def execute(key, lease, *, local_turn=None):
             if held:
                 store.finish(key, lease, "completed", held)
                 return
+        if run["payload"].get("semester"):
+            from .semester import execute as semester_job
+            await semester_job(run,lease,interrupted)
+            return
         if run["payload"].get("exam_dialogue"):
             from .exam_dialogue import prepare as prepare_exam
             def plan_exam():
@@ -671,6 +675,20 @@ async def execute(key, lease, *, local_turn=None):
             if run["payload"].get("attachments"):
                 store.persist(key, lease, attachment_labels=preparation_labels(run["attachment_context"]),
                               attachment_coverage=page_coverage(run["attachment_context"]))
+        if run["payload"].get("compare") and not recover:
+            from .study_comparison import solve
+            def compare_sources():
+                with sessions() as db:
+                    return solve(db,run,ref["origin"])
+            label = "核对原作业和订正" if run["payload"]["compare"].get("homework") else "对照当前页和以前的笔记"
+            store.persist(key,lease,"status",{"label":label})
+            try:
+                result = await study_calls.run(compare_sources,cancelled=interrupted,timeout=175)
+            except study_calls.Interrupted:
+                store.finish(key,lease,"cancelled" if interrupted() else "failed",error="这次核对用时过长，请重试。")
+                return
+            store.finish(key,lease,"completed",comparison=result)
+            return
         if skill and not recover:
             from .study_skills import activity_key, generate_for_chat
             payload = run["payload"]

@@ -250,7 +250,8 @@ internal fun CalmReader(
                 revision = d?.original?.revision?.takeIf { it >= 0 } ?: n.getInt("revision")
                 if (d != null) editing = true
                 val last = runCatching { client.apiCall("workspace/reading-state") as? JSONObject }.getOrNull()
-                if (last?.optJSONObject("source")?.optString("note_id") == noteKey) {
+                if(noteScrollY>0)noteInitialScrollY=noteScrollY
+                else if (last?.optJSONObject("source")?.optString("note_id") == noteKey) {
                     noteInitialScrollY = last.optInt("position", 0)
                 }
             } catch (e: CancellationException) {
@@ -501,42 +502,14 @@ internal fun CalmReader(
             LinkedStudy(client, src, open = { savePosition(); open(it) }, ask = { text, hint -> savePosition(); studyAsk(text, hint) })
         }
 
-        if (!editing) note?.optJSONArray("additions")?.objects()?.takeIf{it.isNotEmpty()}?.let{ entries->
-            var selected by remember(noteKey,revision){mutableIntStateOf(0)}
-            var showList by remember{mutableStateOf(false)}
-            var showLinks by remember{mutableStateOf(false)}
-            val item=entries.getOrElse(selected){entries.first()}
-            val from=item.getJSONObject("source")
-            val links=from.optJSONArray("links")?.objects().orEmpty()
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically){
-                if(entries.size>1)Box{
-                    TextButton(onClick={showList=true}){Text("添加记录 ↓")}
-                    DropdownMenu(expanded=showList,onDismissRequest={showList=false}){
-                        entries.forEachIndexed{i,entry->
-                            val ref=entry.getJSONObject("source")
-                            DropdownMenuItem(text={ Text((if(i==0)"最近 · " else "")+ref.optString("name",entry.optString("title"))+
-                                if(ref.has("number"))" 第 "+ref.optInt("number")+" 页" else "") },
-                                onClick={selected=i;showList=false})
-                        }
-                    }
-                }
-                if(book!=null && from.has("book_id"))TextButton(onClick={
-                    savePosition()
-                    book(JSONObject().put("id",from.getString("book_id")).put("pageId",from.getString("page_id")))
-                }){Text("原作业 · "+from.optString("name").take(16)+" · 第 "+from.optInt("number")+" 页")}
-                if(links.isNotEmpty())Box{
-                    TextButton(onClick={showLinks=true}){Text("查看依据 · "+links.size)}
-                    DropdownMenu(expanded=showLinks,onDismissRequest={showLinks=false}){
-                        links.forEach{l->DropdownMenuItem(text={Text(l.getString("label"))},
-                            onClick={showLinks=false;savePosition();open(l.getJSONObject("source"))})}
-                    }
-                }
-                if(item.optBoolean("intact"))TextButton(enabled=!busy,onClick={update{
-                    val n=client.apiCall("workspace/note-additions/"+item.getString("id")+"/undo","POST",JSONObject()) as JSONObject
-                    check(n.optString("id")==noteKey)
-                    note=n;revision=n.getInt("revision");title=n.getString("title");content=n.getString("content")
-                }}){Text("撤销这次添加",color=CalmMuted)}
-                else Text("内容已变动，请在原文核对",color=CalmMuted,fontSize=13.sp)
+        if(!editing && initial.has("note_revision") && revision>=0 && revision!=initial.optInt("note_revision")){
+            Text("这篇笔记之后有过改动，当前显示最新内容。",Modifier.padding(horizontal=16.dp),color=CalmMuted,fontSize=13.sp)
+        }
+        if(!editing && note!=null) NoteReceipts(note!!,busy,savePosition,book,open){id->
+            update{
+                val n=client.apiCall("workspace/note-additions/$id/undo","POST",JSONObject()) as JSONObject
+                check(n.optString("id")==noteKey)
+                note=n;revision=n.getInt("revision");title=n.getString("title");content=n.getString("content")
             }
         }
 
@@ -579,19 +552,10 @@ internal fun CalmReader(
                     TextButton(enabled = !savingNote, onClick = { if (dirty) confirm = true else editing = false }) { Text("取消编辑") }
                 }
             } else if (note != null) {
-                // Zero-ANR single-WebView NoteDocumentView!
-                NoteDocumentView(
-                    title = note!!.getString("title"),
-                    course = note?.optJSONObject("source")?.optString("course")?.takeIf { it.isNotBlank() } ?: initial.optString("course"),
-                    content = note!!.getString("content"),
-                    fontSize = noteFontSize,
-                    initialScrollY = noteInitialScrollY,
-                    jumpToHeading = jumpHeading,
-                    client = client,
-                    onOutline = { outline = it },
-                    onScroll = { noteScrollY = it },
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                )
+                SavedNotePage(client,note!!,initial,noteFontSize,noteInitialScrollY,jumpHeading,
+                    { outline=it },{ noteScrollY=it }){item->
+                    if(item!=null){savePosition();open(item)}else error="这条出处已变动，无法定位。"
+                }
             } else {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Text(if (noteLoading) "正在读取笔记…" else "", fontSize = 14.sp, color = CalmMuted)

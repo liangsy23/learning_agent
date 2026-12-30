@@ -137,12 +137,18 @@ import org.json.JSONObject
     if(data==null)return
     var expanded by remember{mutableStateOf(false)}
     TextButton(onClick={expanded=!expanded}){
-        Text("材料与进度 · "+data.optString("stage")+" · "+(data.optJSONArray("tools")?.length()?:0)+" 条记录")
+        Text(if(data.optBoolean("semester")) data.optString("status","整理课程资料") else "材料与进度 · "+data.optString("stage")+" · "+(data.optJSONArray("tools")?.length()?:0)+" 条记录")
     }
     if(expanded)ResearchProgressDetails(data)
 }
 
 @Composable internal fun ResearchProgressDetails(data:JSONObject){
+        if(data.optBoolean("semester")){
+            Text(data.optString("title"))
+            data.optJSONArray("materials")?.let { arr -> repeat(arr.length()){Text(arr.getString(it))} }
+            Text("离开后可在「跟进」查看。")
+            return
+        }
         val list=data.optJSONArray("tools")?.objects().orEmpty()
         Text(if(data.optString("scope")=="course")"只用本课资料" else "允许联网检索")
         Text("已选材料 · "+data.optJSONArray("materials")?.let{v->List(v.length()){v.optString(it)}.joinToString("、")}.orEmpty().ifBlank{"无"})

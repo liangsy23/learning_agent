@@ -576,7 +576,8 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
   function navigate(v:View,activity=''){setActivityId(activity);setCourseAdd(false);setSource(null);setAssistant(false);setManage(false);setView(v);setModal(null);setNotice('');setCourseMenuOpen(false);push(url(v,activity?{activity_id:activity}:null));}
   function chooseCourse(c:Course){setWeekOpen(false);setCourseId(c.id);setTermId(c.term_id);setCourseTab('notes');setCourseFilter('');setCourseMenuOpen(false);setView('course');setAssistant(false);setContext({course:c.name,course_id:c.id});setModal(null);push(url('course',null,c.id));}
   function openStudy(s:StudySource){
-    if(s.preview&&s.asset_id&&/\.pdf$/i.test(s.name||'')){
+    if(s.book_id){setBookJump({id:s.book_id,pageId:s.page_id});navigate("workbook");return;}
+    if(s.message_id||s.preview&&(s.recording_id||s.note_id||(s.asset_id&&/\.pdf$/i.test(s.name||'')))){
       navigation.pushLayer();setPeek(s);return;
     }
     open(s);
@@ -1365,7 +1366,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
       <div data-panel={view} className={'desktop-body'+(view==='chat'?' desktop-body-chat':'')+(assistant&&view!=='chat'?' desktop-with-assistant':'')}>
         <div ref={surface} className={'desktop-surface'+(view==='work'?' desktop-surface-reader':'')} hidden={view==='chat'}>
           {examSetup&&<div className="desktop-page workspace-exam" hidden={view!=='exam'}>
-            <TimedExam key={examId||"list"} initialId={examId} onPlan={planExam} request={request} source={examSetup.source} initialTopic={examSetup.topic} onOpen={open} onAsk={ask}/>
+            <TimedExam key={examId||"list"} initialId={examId} onPlan={planExam} request={request} source={examSetup.source} initialTopic={examSetup.topic} onOpen={s=>openStudy({...s,preview:true,name:s.name||data.assets.find(a=>a.id===s.asset_id)?.name})} onAsk={ask}/>
           </div>}
           {(showWorkbook||view==='workbook')&&<Workbook openBinding={()=>{if(view==='workbook'&&writing&&!binding){navigation.push(location.href);setBinding(true)}}} jump={bookJump} courses={data.courses} user={user.id} request={request} visible={view==='workbook'} onWriting={workbookView}
             binding={binding} close={goBack} open={(s,archive)=>{fromArchive.current=!!archive;open(s);if(s.selection)setTarget({key:crypto.randomUUID(),page:s.page||1,selection:s.selection})}} assets={data.assets} recordings={data.recordings} lessons={data.lessons}/>}
@@ -1379,7 +1380,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
              const rec=data.recordings.find(r=>r.id===s.recording_id);
              const lesson=rec&&data.lessons.find(l=>l.id===rec.lesson_id);
              return {name:lesson?.course||s.course||courseName(s.course_id),date:lesson?when(lesson.starts):'',courseId:lesson?.course_id||s.course_id}
-           }} showReport={showReport} requestedGoal={requestedGoal} onGoalOpened={()=>requestGoal(undefined)} goBook={(id,pageId)=>{setBookJump({id,pageId});navigate('workbook')}} goExam={id=>{void openExam(id)}} adding={addingTask} added={()=>setAddingTask(false)} request={request} openStudy={open} onMenu={()=>{navigation.pushLayer();setSettings(true)}} onAsk={(text,conversationId,state?:import('./WorkspaceMethods').MethodState)=>{navigate('chat');setPrompt({seq:++sequence.current,text,conversationId,state})}}/>:
+           }} showReport={showReport} requestedGoal={requestedGoal} onGoalOpened={()=>requestGoal(undefined)} goBook={(id,pageId)=>{setBookJump({id,pageId});navigate('workbook')}} goExam={id=>{void openExam(id)}} adding={addingTask} added={()=>setAddingTask(false)} request={request} openStudy={openStudy} onMenu={()=>{navigation.pushLayer();setSettings(true)}} onAsk={(text,conversationId,state?:import('./WorkspaceMethods').MethodState)=>{navigate('chat');setPrompt({seq:++sequence.current,text,conversationId,state})}}/>:
            view==='work'&&source?<div className="desktop-workbench">
              <DesktopReader original={(id,pageId)=>{setBookJump({id,pageId});navigate('workbook')}} book={s=>{
                const crop=!s.selection&&showingCrop?.asset===s.asset_id?showingCrop:null;
@@ -1387,7 +1388,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
                setBookJump({source:origin,text:s.selection?.text,image:crop?.image});
                navigate('workbook')
              }} returnLabel={returnLabel} target={target} onTargetReady={targetReady}
-               onOpenSource={s=>s.snapshot_id?void openReference(s,s.snapshot_id):open(s)}
+               onOpenSource={s=>s.snapshot_id?void openReference(s,s.snapshot_id):openStudy(s)}
                explain={text=>{setSnapshot(null);showAssistant();setPrompt({seq:++sequence.current,text,explain:true})}}
                onPosition={p=>{pdfPosition.current=p}}
                onCrop={crop=>{
@@ -1519,7 +1520,10 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
     {view==='schedule'&&!manage&&weekOpen&&<QuickWeek week={week} change={setWeek} lessons={data.lessons.filter(l=>!termId||currentCourses.some(c=>c.id===l.course_id))} courses={data.courses}
       choose={chooseCourse} close={goBack} manage={calendar}/>}
     <BrowserRecording requestedLesson={requestedLesson} liveHost={recordingHost} openCloud={id=>{setRecordingOpen(false);open({recording_id:id});void refresh()}} marker={marker} request={request} lessons={data.lessons} owner={user.id} visible={recordingOpen} close={()=>{if(recordingOpen)goBack();else showRecordings();void refresh()}}/>
-    {peek&&<SourcePeek source={peek} close={goBack} study={open}/>}
+    {peek&&<SourcePeek request={request} source={peek} close={goBack}
+      origin={view==='exam'?'试卷':view==='tasks'?'跟进':view==='work'?(source?.note_id?'笔记':'课件'):'对话'}
+      recording={peek.recording_id?data.recordings.find(r=>r.id===peek.recording_id):undefined}
+      study={s=>{setPeek(undefined);open(s)}}/>}
     <MemoryModal open={memory} onClose={goBack} request={request} openStudy={open}/>
     {settings&&<CalmFollowups request={request} settingsOnly onMenu={goBack} onAsk={()=>{}}/>}
     <input ref={fileInput} type="file" hidden multiple onChange={async e=>{const files=Array.from(e.target.files||[]);e.target.value='';for(const file of files)await upload(file)}}/>

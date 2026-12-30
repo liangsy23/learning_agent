@@ -413,7 +413,16 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
                             }){searchError=it}
                             return@messageContent
                         }
-                        CalmBubble(if (message.data.optJSONArray("products")?.objects()?.any { it.has("visualization")||it.has("research_report") } == true) "" else message.text, message.role == "user", highlighted = focused==message.id, extra = {
+                        val semester=message.data.optJSONObject("semester")
+                        val mainText=when{
+                            semester?.optString("state")=="ready"->"按能核对到的材料整理了复习提纲。"
+                            message.data.optJSONArray("products")?.objects()?.any { it.has("visualization")||it.has("research_report") } == true->""
+                            else->message.text
+                        }
+                        CalmBubble(mainText, message.role == "user", highlighted = focused==message.id, extra = {
+                            message.data.optJSONObject("comparison")?.let { pair ->
+                                ComparisonSources(client,message,pair,openFile)
+                            }
                             message.data.optJSONObject("line_plot")?.let { parameters ->
                                 key(message.id) { InlineLinePlot(message.id,parameters){client.lineTrial=it} }
                             }
@@ -422,6 +431,7 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
                                     Text(lineCaption(parameters),color=CalmBlue)
                                 }
                             }
+                            if(semester!=null)SemesterReceipt(client,message,semester,openFile)
                             message.data.optJSONObject("exam")?.let { card ->
                                 ExamInConversation(client,message,card,openExam)
                             }
@@ -566,7 +576,7 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
                             TextButton(onClick={openFile(org.json.JSONObject().put("note_id",note))}) {Text("查看笔记")}
                         }
                         val snapshot = reference?.optJSONObject("workspace")
-                        if (snapshot != null) {
+                        if (snapshot != null && !message.data.has("comparison")) {
                             val target = snapshot.optJSONObject("target")
                             TextButton(onClick = { scope.launch {
                                 try { openFile(client.openSnapshot(snapshot.getString("workspace_ref"))) }

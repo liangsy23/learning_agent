@@ -129,6 +129,7 @@ export function TimedExam({request,source,onOpen,onAsk,initialTopic,initialId,on
       source:{course_id:exam.source?.course_id},content:marked+'\n\n下一步\n'+exam.result.next_step}));
     onOpen?.({...value.source,note_id:value.id});
   }
+  const provisional=exam?.result?.items.some(g=>g.pending);
   return <section className="timed-exam">
     {error&&<p role="alert">{error}</p>}
     {pending?<div className="exam-recent">
@@ -144,9 +145,9 @@ export function TimedExam({request,source,onOpen,onAsk,initialTopic,initialId,on
       {recent.map(x=><button key={x.id} disabled={busy} onClick={()=>void action(()=>open(x.id))}>
         <strong>{x.topic}</strong><small>{x.minutes} 分钟 · {x.state==='ready'?'待开始':x.state==='graded'?'查看批改':x.state==='active'?'继续考试':'查看试卷'}</small>
       </button>)}</section>:<>
-      <header><h3>{exam.topic}</h3><span>{editing?'剩余 '+Math.floor(remaining/60)+' 分 '+remaining%60+' 秒':exam.result?'已批改':'已封卷'}</span></header>
-      <div className="exam-index">{exam.questions.map((_,i)=><button key={i} onClick={()=>document.getElementById('exam-q-'+i)?.scrollIntoView({block:'start'})}>
-        {i+1}{missing.includes(i+1)?' 未答':' 已答'}</button>)}</div>
+      <header><h3>{exam.topic}</h3></header>
+      <div className="exam-index"><span>{editing?'剩余 '+Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0'):exam.result?(provisional?'暂定 ':'得分 ')+exam.result.total+' / '+exam.result.max_points:'已封卷'}</span><nav aria-label="跳到题目">{exam.questions.map((_,i)=><button key={i} onClick={()=>document.getElementById('exam-q-'+i)?.scrollIntoView({block:'start'})}>
+        {i+1}{missing.includes(i+1)?' 未答':' 已答'}</button>)}</nav></div>
       {exam.questions.map((q,i)=>{
         const data=exam.question_data?.[i],source=data?.source||exam.source,grade=exam.result?.items[i];
         const selected=answers[i]?.split('、')||[];
@@ -192,7 +193,7 @@ export function TimedExam({request,source,onOpen,onAsk,initialTopic,initialId,on
         <button type="button" disabled={busy||conflict||savingInk} onClick={()=>void action(submit)}>仍然交卷</button>
       </div>}
       {!exam.result?<button className="desktop-primary" disabled={busy||((conflict||savingInk)&&editing)} onClick={()=>editing&&missing.length?setWarnMissing(true):void action(submit)}>{busy?'正在处理…':editing?'交卷并批改':'批改已封存的作答'}</button>:
-        <><h3>{exam.result.total} / {exam.result.max_points} 分</h3><ChatMarkdown text={exam.result.next_step}/>
+        <><h3>{provisional?'暂定总分 ':''}{exam.result.total} / {exam.result.max_points} 分</h3><ChatMarkdown text={exam.result.next_step}/>
         <div className="desktop-actions">
           {marked&&onOpen&&<button className="desktop-outline" disabled={busy} onClick={()=>void action(saveReview)}>保存错题到笔记</button>}
           {onAsk&&<button className="desktop-link" onClick={()=>onAsk(exam.source||{},('请帮我复盘这次「'+exam.topic+'」自测。\n'+(marked||exam.result!.next_step)).slice(0,8000))}>带着试卷问阿蓝</button>}

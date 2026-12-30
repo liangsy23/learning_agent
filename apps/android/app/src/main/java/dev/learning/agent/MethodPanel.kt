@@ -169,7 +169,9 @@ internal fun BackgroundResearch(client: Client, run: JSONObject) {
             finally { busy = false }
         }
     }
-    ResearchProgress(run.optJSONObject("research_progress"))
+    val info=run.optJSONObject("research_progress")
+    val courseTask=info?.optBoolean("semester")==true
+    ResearchProgress(info)
     val status = when (state) {
         "queued" -> "排队中"
         "waiting_input" -> "等待补充"
@@ -178,9 +180,9 @@ internal fun BackgroundResearch(client: Client, run: JSONObject) {
         else -> "进行中，可继续对话"
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("后台研究 · " + status, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, fontSize = 13.sp)
+        Text((if(courseTask)"整理提纲 · " else "后台研究 · ") + status, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, fontSize = 13.sp)
         if (state == "waiting_input") TextButton(onClick = { open = true }, enabled = !busy) { Text("补充") }
-        TextButton(onClick = { command("cancel") }, enabled = !busy && state != "cancelling") { Text("停止研究") }
+        TextButton(onClick = { command("cancel") }, enabled = !busy && state != "cancelling" && info?.optBoolean("committing")!=true) { Text(when{info?.optBoolean("committing")==true->"写入中";courseTask->"停止整理";else->"停止研究"}) }
     }
     if (error.isNotEmpty() && !open) Text(error, color = MaterialTheme.colorScheme.error)
     if (open) ModalBottomSheet(onDismissRequest = { open = false }) {

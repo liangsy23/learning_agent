@@ -448,12 +448,12 @@ export function DesktopReader({
                 {entry.source.book_id&&original&&<button onClick={()=>original(entry.source.book_id!,entry.source.page_id)}>
                   原作业 · {entry.source.name} · 第 {entry.source.number} 页 ↗</button>}
                 {entry.source.links?.length?<details><summary>查看依据 · {entry.source.links.length}</summary>
-                  {entry.source.links.map((link,i)=><button key={i} onClick={()=>onOpenSource(link.source)}>{link.label}</button>)}
+                  {entry.source.links.map((link,i)=><button key={i} onClick={()=>onOpenSource({...link.source,preview:true})}>{link.label}</button>)}
                 </details>:null}
                 {entry.intact?<button className="addition-undo" disabled={busy} onClick={()=>void undoAddition(entry.id)}>撤销这次添加</button>:
                   <small>这段内容已变动，请在原文核对。</small>}
               </div>}
-              <ChatMarkdown text={renderedNoteBody} note/>
+              <ChatMarkdown text={renderedNoteBody} note links={note.additions?.flatMap(e=>e.source.links||[])} open={onOpenSource}/>
             </article>
           ):<p className="desktop-muted">正在读取笔记…</p>
         ):source.asset_id?(

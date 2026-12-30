@@ -23,6 +23,9 @@ def visible_progress(db, row):
     from .terra import enabled
     from urllib.parse import urlsplit
     payload = row["payload"]
+    if payload.get("semester"):
+        from .semester import progress
+        return progress(row)
     state = dict(scope=payload.get("research_scope", "web"), stage=row["state"],
                  effort="high" if enabled(row["owner"]) else "inherit",
                  materials=[], tools=[], partial=bool(row.get("cancel_requested")))

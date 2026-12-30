@@ -10,12 +10,12 @@ type Problem={prompt:string;choices:string[]}
 type Response={pick:number;reason:string}
 type Graded=Response & {correct:boolean;answer:string;explanation:string}
 type Card={
- key:string;kind:'question'|'change'|'check'|'research'|'exam'|'practice';title:string;reason:string;status:string;
- book?:string;pageId?:string;source?:StudySource;conversation?:string;report?:string;exam?:string;
+ key:string;kind:'semester'|'question'|'change'|'check'|'research'|'exam'|'practice';title:string;reason:string;status:string;
+ book?:string;pageId?:string;course_id?:string;message_id?:string;note_id?:string;committing?:boolean;source?:StudySource;conversation?:string;report?:string;exam?:string;
  state?:string;run?:string;updated?:number;ends?:number;questions?:Problem[];result?:{answers:Graded[]}
 }
 const route='workspace/continuations'
-const labels={question:'课堂标记',change:'课堂更正',check:'作业要求',research:'深度研究',exam:'模拟考试',practice:'自愿复练'}
+const labels={semester:'复习提纲',question:'课堂标记',change:'课堂更正',check:'作业要求',research:'深度研究',exam:'模拟考试',practice:'自愿复练'}
 const handled:Record<string,string>={later:'已稍后',ignored:'已忽略',done:'已完成'}
 
 function ResearchProgress({id,updated}:{id:string;updated?:number}){
@@ -73,9 +73,10 @@ export function FollowQueue({onQuestionRecordings,originFor,request,open,goBook,
   try{const data=await request(route);if(seq.current===n){set(Array.isArray(data)?data:[]);warn('')}}
   catch{if(seq.current===n)warn('跟进记录未刷新，请检查网络。')}
  }
- useEffect(()=>{void load();const h=setInterval(()=>{if(!document.hidden&&!inFlight.current)void load()},20000)
+ const preparing=items.some(c=>c.kind==='semester'&&['running','recovering','cancelling','queued'].includes(c.state||''))
+ useEffect(()=>{if(!preparing)void load();const h=setInterval(()=>{if(!document.hidden&&!inFlight.current)void load()},preparing?3000:20000)
   return()=>{clearInterval(h);++seq.current}
- },[request])
+ },[request,preparing])
  async function action(c:Card,op:string){
   if(inFlight.current)return
   ++seq.current; inFlight.current=true
@@ -96,6 +97,7 @@ export function FollowQueue({onQuestionRecordings,originFor,request,open,goBook,
   finally{inFlight.current=false;mark('')}
  }
  function view(c:Card){
+  const activeJob=c.kind==='semester'&&['queued','running','cancelling','recovering'].includes(c.state||'')
   const old=c.status!=='active',isOpen=expanded===c.key,lock=!!busy
   const values=answers.current[c.key]??(answers.current[c.key]=[{pick:-1,reason:''},{pick:-1,reason:''}])
   const command=(op:string,name:string,disabled=false)=><button type="button" disabled={lock||disabled} onClick={()=>void action(c,op)}>{name}</button>
@@ -108,7 +110,7 @@ export function FollowQueue({onQuestionRecordings,originFor,request,open,goBook,
    <h3>{question||c.title}</h3>
    {c.kind==='check'?<details><summary>核对记录</summary><ChatMarkdown text={c.reason}/></details>:question?(context?<p><span className="fq-source">可能相关的讲解</span>{context}</p>:null):<p>{c.reason}</p>}
    {c.ends&&<p>结束时间 {new Date(c.ends*1000).toLocaleString('zh-CN')}</p>}
-   {c.kind==='research'&&c.run&&<ResearchProgress key={c.run} id={c.run} updated={c.updated}/>}
+   {(c.kind==='research'||c.kind==='semester')&&c.run&&<ResearchProgress key={c.run} id={c.run} updated={c.updated}/>}
    <div className="fq-actions">
     {c.book&&<button onClick={()=>goBook(c.book!,c.pageId)}>回到原稿</button>}
     {c.source?.recording_id&&<button onClick={()=>{
@@ -120,13 +122,17 @@ export function FollowQueue({onQuestionRecordings,originFor,request,open,goBook,
      open({asset_id,course_id,name,page})
     }}>打开课件</button>}
 
+    {c.kind==='semester'&&(c.note_id?<button onClick={()=>open({note_id:c.note_id,course_id:c.course_id})}>打开课程笔记</button>:
+      c.message_id?<button onClick={()=>open({conversation_id:c.conversation,message_id:c.message_id})}>查看整理结果</button>:
+      ['failed','interrupted','cancelled'].includes(c.state||'')?command('retry','重新整理'):
+      !c.committing&&['queued','running','recovering'].includes(c.state||'')?command('cancel','停止整理'):null)}
     {c.exam&&<button onClick={()=>goExam(c.exam!)}>回到考试</button>}
     {c.kind==='research'&&(['failed','interrupted','cancelled'].includes(c.state||'')?command('retry','重试研究'):
       ['running','recovering','waiting_input','queued'].includes(c.state||'')?command('cancel','取消研究'):null)}
     {c.kind==='practice'&&(!c.questions?command('start',busy===c.key?'正在出题…':'试两道新题'):
       <button onClick={()=>select(isOpen?'':c.key)}>{isOpen?'收起':c.result?'查看作答':'继续作答'}</button>)}
-    {c.kind!=='exam'&&!c.result&&(old?command('active','撤销'):command('done','完成'))}
-    {c.kind!=='exam'&&!c.result&&(!old||c.kind==='question')&&<div className="fq-menu">
+    {!activeJob&&c.kind!=='exam'&&!c.result&&(old?command('active','撤销'):command('done','完成'))}
+    {!activeJob&&c.kind!=='exam'&&!c.result&&(!old||c.kind==='question')&&<div className="fq-menu">
      <button aria-expanded={menu===c.key} aria-label="更多操作" onClick={()=>setMenu(menu===c.key?'':c.key)}><CalmIcon name="more"/></button>
      {menu===c.key&&<div className="fq-options" onClick={()=>setMenu('')}>
       {c.kind==='question'&&command('note',saved===c.key?'已存入笔记':'存为笔记',saved===c.key)}

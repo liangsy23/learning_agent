@@ -64,11 +64,15 @@ export function Clarification({questions,disabled,onReply}:{questions:Question[]
 
 export function Progress({value}:{value?:import('./AgentClient').ResearchProgress}){
  if(!value)return null;
+ if(value.semester)return <details className="research-progress"><summary>{value.status||'查找课程资料'}</summary>
+   <ProgressDetails value={value}/>
+ </details>
  return <details className="research-progress"><summary>材料与进度 · {value.tools.length} 条工具记录</summary>
   <ProgressDetails value={value}/>
  </details>
 }
 export function ProgressDetails({value}:{value:import('./AgentClient').ResearchProgress}){
+ if(value.semester)return <><strong>{value.title}</strong>{value.materials?.map((line,i)=><p key={i}>{line}</p>)}<p>离开后可在「跟进」查看。</p></>
  return <>
   <p>{value.scope==='course'?'只用本课资料':'允许扩展联网'} · {value.stage}</p>
   <p>{value.materials?.join('、')||'未附课程材料'}</p>

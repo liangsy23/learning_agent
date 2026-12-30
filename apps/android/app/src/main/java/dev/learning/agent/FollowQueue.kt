@@ -105,7 +105,7 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
             try {items=(client.apiCall(QUEUE) as JSONArray).objects();loaded=true}
             catch (e:CancellationException){throw e}
             catch(_:Exception){error="跟进记录暂时未能刷新";loaded=true}
-            delay(20_000)
+            delay(if(items.any{it.optString("kind")=="semester" && it.optString("state") in listOf("running","queued","cancelling","recovering")})3_000L else 20_000L)
         }
     }
     LaunchedEffect(items,loaded) {
@@ -175,7 +175,7 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
                 if(kind=="check"){
                     if(expanded==id)LearningText(reason)
                 }else if(explanation.isNotBlank())Text(explanation,color=CalmMuted,fontSize=14.sp,lineHeight=22.sp)
-                if(kind=="research")card.optionalText("run")?.let { run ->
+                if(kind=="research"||kind=="semester")card.optionalText("run")?.let { run ->
                     key(run){FollowResearchProgress(client,run,card.optString("updated"))}
                 }
                 val actions=buildList {
@@ -189,6 +189,23 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
                         })
                     }
                     if(kind=="exam")add(QueueAction("回到考试"){exam(card.getString("exam"))})
+                    if(kind=="semester"){
+                        when(card.optString("state")){
+                            "failed","cancelled","interrupted"->add(QueueAction("重新整理",!locked){act(card,"retry")})
+                            "running","recovering","queued"->if(!card.optBoolean("committing"))add(QueueAction("停止整理",!locked){act(card,"cancel")})
+                            "completed"->{
+                                val note=card.optionalText("note_id")
+                                if(note!=null)add(QueueAction("打开课程笔记"){
+                                    read(JSONObject().put("note_id",note).put("course_id",card.optString("course_id")))
+                                })
+                                else card.optionalText("message_id")?.let { msg->
+                                    add(QueueAction("查看整理结果"){
+                                        read(JSONObject().put("message_id",msg).put("conversation_id",card.optString("conversation")))
+                                    })
+                                }
+                            }
+                        }
+                    }
                     if(kind=="research"){
                         when(card.optString("state")){
                             "failed","cancelled","interrupted" -> add(QueueAction("重试研究",!locked){act(card,"retry")})
@@ -212,7 +229,7 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
                     if(kind=="question")add(QueueAction(if(applied==id)"已存入笔记" else "存为笔记",!locked&&applied!=id){act(card,"note")})
                     if(kind!="exam" && result==null && completed)add(QueueAction("撤销",!locked){act(card,"active")})
                 }
-                val decisions=if(kind!="exam" && result==null && !completed)
+                val decisions=if(kind!="exam" && result==null && !completed && (kind!="semester"||card.optString("state") in listOf("completed","failed","interrupted","cancelled")))
                     listOf("done" to "完成","later" to "明天再看","ignored" to "忽略").map{(op,label)->
                         QueueAction(label,!locked){act(card,op)}
                     } else emptyList()

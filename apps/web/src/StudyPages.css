@@ -168,3 +168,25 @@ dialog.source-peek::backdrop{background:#15243a2b}
 .peek-header svg{width:18px;height:18px}
 .peek-error{padding:20px}
 @media(max-width:990px){dialog.source-peek{width:100vw}.peek-header{padding:5px;gap:6px}.peek-header button{padding:0 5px}.peek-header strong{font-size:14px}}
+
+.peek-note{padding:16px clamp(18px,4vw,52px) 64px;max-width:820px;align-self:center;overflow:auto;line-height:1.8;overflow-wrap:anywhere;width:100%;overscroll-behavior:contain}
+.peek-note h2{font-size:21px;line-height:1.5}
+.peek-note p[role=status]{color:#755522;font-size:14px}
+.assistant .comparison-sources{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px;margin:16px 0 4px;align-items:stretch;max-width:680px}
+.assistant .comparison-sources button{padding:10px 12px;display:flex;flex-direction:column;align-items:stretch;gap:8px;text-align:left;width:100%;min-width:0;max-width:350px;white-space:normal;background:white;border:1px solid #dfe5ee;border-radius:14px;cursor:pointer;transition:background .14s;color:#182b42;line-height:1.45;font:inherit;font-size:14px}
+.assistant .comparison-sources button:hover{background:#f6f9fe;border-color:#c2d0ed}
+.assistant .comparison-sources span{display:flex;align-items:center;gap:4px;justify-content:space-between;font-weight:600}
+.assistant .comparison-sources svg{flex:none;width:15px;height:15px;color:#687689}
+.assistant .comparison-sources small{margin-top:auto;font:inherit;font-size:13px;line-height:1.55;color:#526279}
+.assistant .comparison-sources img{display:block;width:100%;aspect-ratio:1.5;object-fit:contain;border-radius:5px}
+@media(max-width:520px){.assistant .comparison-sources{gap:6px}.assistant .comparison-sources button{padding:9px}}
+
+.chat-markdown .evidence-link,.peek-note .evidence-link{display:inline;font:inherit;font-size:.91em;line-height:1.65;padding:2px 1px;color:#32619c;border-radius:4px;background:transparent;text-decoration:underline;text-decoration-thickness:1px;text-decoration-color:#bacde5;text-underline-offset:3px;cursor:pointer;word-break:normal}
+.evidence-link:hover:not(:disabled){background:#edf4fb}
+.peek-context{width:100%;padding:0 clamp(16px,4vw,48px) 56px;overscroll-behavior:contain}
+.peek-context section{padding:14px 18px;margin:12px 0;scroll-margin:15px}
+.peek-context section[data-focus=true]{background:#eef5ff;border-radius:16px}
+.peek-context small{color:#54637b}
+.peek-context p{margin:6px 0;line-height:1.8}
+.peek-player{position:sticky;top:0;padding:16px 0 12px;background:white}
+.peek-player audio{width:100%}

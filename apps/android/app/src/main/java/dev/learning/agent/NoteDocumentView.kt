@@ -27,7 +27,13 @@ private class NoteBridge(
     private val view: NoteWebView,
     private val onOutline: (List<NoteHeading>) -> Unit,
     private val onScroll: (Int) -> Unit,
+    private val evidence: (String) -> Unit,
 ) {
+    @JavascriptInterface
+    fun openSource(key:String, position:Int) {
+        if(key.length>48 || !Regex("[a-f0-9]{10}-[0-9]{1,5}").matches(key)) return
+        view.post { if(!view.released){onScroll(position.coerceAtLeast(0));evidence(key)} }
+    }
     @JavascriptInterface
     fun outline(raw: String) {
         val parsed = runCatching {
@@ -59,9 +65,11 @@ internal fun NoteDocumentView(
     onOutline: (List<NoteHeading>) -> Unit,
     onScroll: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    onEvidence: (String) -> Unit = {},
 ) {
     val latestOutline by rememberUpdatedState(onOutline)
     val latestScroll by rememberUpdatedState(onScroll)
+    val latestEvidence by rememberUpdatedState(onEvidence)
     val webRef = remember { mutableStateOf<NoteWebView?>(null) }
 
     val payload = remember(title, course, content, fontSize, initialScrollY) {
@@ -94,7 +102,7 @@ internal fun NoteDocumentView(
                 settings.allowContentAccess = false
                 settings.blockNetworkLoads = true
                 settings.domStorageEnabled = false
-                addJavascriptInterface(NoteBridge(this, { latestOutline(it) }, { latestScroll(it) }), "AlanNote")
+                addJavascriptInterface(NoteBridge(this, { latestOutline(it) }, { latestScroll(it) }, { latestEvidence(it) }), "AlanNote")
                 webViewClient = object : WebViewClient() {
                     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
                         val uri = request.url
@@ -216,7 +224,7 @@ function decodeEntities(s) {
 }
 
 function renderInline(parent, text) {
-  const re = /!\[([^\]]*)\]\((\/api\/files\/([0-9a-f-]{36})(?:\/image)?)(?:#[^)]*)?\)|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|\*\*([^*\n]+)\*\*|`([^`\n]+)`|\$(?!\$)([^$\n]+)\$|\\\(([^\n]+?)\\\)/g;
+  const re = /!\[([^\]]*)\]\((\/api\/files\/([0-9a-f-]{36})(?:\/image)?)(?:#[^)]*)?\)|\[([^\]]+)\]\((https?:\/\/[^)\s]+|#alan-[a-f0-9]{10}-\d{1,5})\)|\*\*([^*\n]+)\*\*|`([^`\n]+)`|\$(?!\$)([^$\n]+)\$|\\\(([^\n]+?)\\\)/g;
   let last = 0;
   for (const m of text.matchAll(re)) {
     if (m.index > last) parent.append(document.createTextNode(decodeEntities(text.slice(last, m.index))));
@@ -245,6 +253,13 @@ function renderInline(parent, text) {
     } else if (m[4]) {
       const a = document.createElement('a');
       a.href = m[5];
+      if(m[5].startsWith('#alan-')){
+        a.addEventListener('click',e=>{
+          e.preventDefault();
+          window.AlanNote.openSource(m[5].slice(6),Math.round(window.scrollY||0));
+        });
+        a.style.cssText='font-size:.92em;line-height:1.9;color:#356395;text-decoration:underline;text-underline-offset:3px';
+      }
       a.textContent = m[4];
       parent.append(a);
     } else if (m[6]) {

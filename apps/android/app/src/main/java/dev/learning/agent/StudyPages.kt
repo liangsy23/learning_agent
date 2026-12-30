@@ -217,3 +217,55 @@ private fun PageExcerpt(page: JSONObject) {
         Text(if (full) "收起" else "展开摘录", color = CalmBlue)
     }
 }
+
+
+/** Use the same route back to the question for both originals. Never make a viewed
+ * comparison the selection for a new question. */
+@Composable
+internal fun ComparisonSources(client:Client, message:ChatMessage, pair:JSONObject, open:(JSONObject)->Unit){
+    val note=JSONObject().put("note_id",pair.getString("note_id")).put("name",pair.optString("title"))
+        .put("note_revision",pair.optInt("revision")).put("preview",true)
+    val material=JSONObject()
+    listOf("asset_id","course_id","course","page","name","selection","rotation").forEach {
+        if(!pair.isNull(it))material.put(it,pair.get(it))
+    }
+    material.put("preview",true)
+    Row(Modifier.fillMaxWidth().padding(top=10.dp).testTag("comparison-sources"),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        Original(client,message.runId,note,pair.optString("old_course").ifBlank{"个人笔记"},
+            pair.optString("old_label"),pair.optionalText("image_id"),open)
+        if (material.has("asset_id")) Original(client,message.runId,material,pair.optString("course").ifBlank{"当前课件"},
+            pair.optString("new_label"),null,open)
+    }
+}
+
+@Composable
+private fun RowScope.Original(client:Client,run:String?,target:JSONObject,label:String,
+                             caption:String,image:String?,open:(JSONObject)->Unit){
+    val page=target.has("asset_id")
+    val preview by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, run, page, image){
+        value = try {
+            when {
+                image!=null -> client.noteImage(image).asImageBitmap()
+                page && run!=null && target.optString("name").endsWith(".pdf",true) -> client.scanPreview(run,0).asImageBitmap()
+                else -> null
+            }
+        }catch (e:kotlinx.coroutines.CancellationException){throw e}
+        catch (_:Exception){ null }
+    }
+    Surface(onClick={open(target)},modifier=Modifier.weight(1f),color=Color.White,shape=RoundedCornerShape(12.dp),
+        border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xffdee5f0))){
+        Column(Modifier.padding(9.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Text(label,Modifier.weight(1f),fontSize=14.sp,maxLines=2,fontWeight=FontWeight.SemiBold,
+                    overflow=TextOverflow.Ellipsis)
+                Text("›",color=CalmMuted)
+            }
+            preview?.let {
+                Image(it,"打开"+label+"原图",modifier=Modifier.fillMaxWidth().aspectRatio(1.5f))
+            }?:Box(Modifier.fillMaxWidth().aspectRatio(1.5f),contentAlignment=Alignment.Center){
+                Text(target.optString("name"),color=CalmMuted,fontSize=13.sp,maxLines=3,overflow=TextOverflow.Ellipsis)
+            }
+            Text(caption,color=CalmMuted,fontSize=13.sp,lineHeight=19.sp)
+        }
+    }
+}

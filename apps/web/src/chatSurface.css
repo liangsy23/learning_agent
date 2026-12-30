@@ -340,3 +340,16 @@
 .alan-desk .desktop-assistant .calm-jump{width:36px;height:36px;left:auto;right:max(14px,calc(50% - 430px));transform:none}
 .alan-desk .desktop-assistant:has(.talk-trial) .calm-jump{bottom:-41px;right:max(14px,calc(50% - 358px));z-index:5}
 .alan-desk .desktop-assistant:has(.talk-trial) .talk-trial{max-width:calc(100% - 42px);flex-wrap:nowrap}
+
+.semester-receipt{margin:10px 0;font-size:14px;line-height:1.7}
+.semester-receipt>button{display:flex;align-items:center;gap:11px;max-width:100%;padding:12px 15px;background:#f2f6fb;color:#254467;border-radius:14px;font-size:15px;text-align:left}
+.semester-receipt>button:hover{background:#e7f0fb}
+.semester-receipt>button svg{width:18px;height:18px;flex:none}
+.semester-receipt details{color:#5c6c80;padding-top:8px}
+.semester-receipt summary{cursor:pointer}
+.semester-receipt ul{padding-inline-start:1.45em}
+
+.wm-research:has(>.research-progress){background:white;padding:6px 14px}
+.wm-research>.research-progress{width:min(100%,740px);margin:0 auto;padding:0 12px 6px;font-size:13px}
+.wm-research>.research-progress summary{cursor:pointer;padding:6px}
+.wm-research>.research-progress p{margin:6px 0}

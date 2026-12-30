@@ -143,7 +143,38 @@ def jobs(db,owner):
         a.owner==owner,conversations.c.owner==owner,~conversations.c.archived,
         a.capability=="deep_research").order_by(a.updated.desc())
     known=set()
+    semester_entries=None
     for row in db.execute(q).mappings():
+        if plan:=row.payload.get("semester"):
+            if plan.get("state")=="clarify":
+                continue
+            msg=db.execute(sa.select(messages.c.id,messages.c.data).where(messages.c.run_id==row.id,
+                   messages.c.conversation_id==row.conversation_id,messages.c.role=="assistant")
+                   .order_by(messages.c.ordinal.desc()).limit(1)).first()
+            result=(msg.data.get("semester") or {}) if msg else {}
+            if result.get("addition_id"):
+                from .note_additions import applied_ids
+                if semester_entries is None:
+                    semester_entries=applied_ids(db,owner)
+                if result["addition_id"] not in semester_entries:
+                    continue
+            if row.state=="completed" and not msg:
+                continue
+            group=("outline",plan.get("course_id"),plan.get("title"))
+            if group in known and row.state in ("interrupted","cancelled","failed"):
+                continue
+            known.add(group)
+            if result.get("note_id"):
+                saved=("note",result["note_id"])
+                if saved in known:
+                    continue
+                known.add(saved)
+            status={"completed":"课程笔记已整理" if result.get("note_id") else "已返回整理结果",
+                    "failed":"未能完成整理","cancelled":"已停止整理","interrupted":"整理已中断","cancelling":"正在停止"}
+            yield item("semester",row.id,plan["title"],status.get(row.state,plan.get("status","正在核对资料")),
+                       state=row.state,run=row.id,updated=row.updated,conversation=row.conversation_id,
+                       committing=plan.get("committing",False),note_id=result.get("note_id"),message_id=msg.id if msg else None,course_id=plan["course_id"])
+            continue
         original=row.payload.get("research_from")
         if not original or original in known:
             continue
@@ -246,13 +277,18 @@ def make_pair(user_id, card):
 
 def research_action(db,user,card,op):
     from .agent_api import CommandInput,TurnInput,cancel_run,send_turn
-    if card["kind"]!="research":
+    if card["kind"] not in ("research","semester"):
         raise HTTPException(422,"仅研究任务支持此操作")
     if op=="cancel":
         return cancel_run(UUID(card["run"]), CommandInput(id=uuid4()), user,db)
     record=db.execute(sa.select(runs).where(runs.c.id==card["run"],runs.c.owner==user.id)).mappings().one()
     if record.state not in ("failed","cancelled","interrupted"):
         raise HTTPException(409,"研究状态有变化，请刷新")
+    if card["kind"]=="semester":
+        plan=record.payload["semester"]
+        return send_turn(UUID(record.conversation_id),TurnInput(id=uuid4(),text=plan["request"],
+            engine="deeptutor",method="research",capability="deep_research",config={"research_scope":"course"},
+            source={"course_id":plan["course_id"]}),user,db)
     return send_turn(UUID(record.conversation_id), TurnInput(
         id=uuid4(),text=record.text,engine="deeptutor",capability="deep_research",
         research_from=record.payload["research_from"],config={**record.payload["config"],"background_research":True,
@@ -268,6 +304,8 @@ def act(key:str, body:Operation, user: Principal, db:Db):
         raise HTTPException(404,"原记录已变更或移除，请返回刷新")
     if body.op in ("retry","cancel"):
         return research_action(db,user,card,body.op)
+    if card["kind"]=="semester" and card["state"] in ("queued","running","cancelling","recovering"):
+        raise HTTPException(409,"提纲还在整理中，可以继续等待或停止。")
     if body.op in ("start","submit") and card["kind"]!="practice":
         raise HTTPException(422,"这不是一道复练题")
     c=decisions.c
