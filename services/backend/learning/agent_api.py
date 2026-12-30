@@ -192,14 +192,18 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
     if exam_turn:
         body = body.model_copy(update={"method": "exam", "method_state": None,
                                         "config": {**body.config, "auto_route": False}})
+    from .classroom_changes import requested as wants_change, epoch as calendar_stamp
+    change = not exam_turn and wants_change(body)
+    if change:
+        body=body.model_copy(update={"engine":"qwenpaw","line_state":None,"config":{**body.config,"auto_route":False}})
     from .study_comparison import intent as compare_intent
-    comparison = None if exam_turn else compare_intent(db,key,body)
+    comparison = None if (exam_turn or change) else compare_intent(db,key,body)
     from .classroom_exchange import intent as clip_intent
-    classroom_question = None if (exam_turn or comparison) else clip_intent(db,key,body)
+    classroom_question = None if (change or exam_turn or comparison) else clip_intent(db,key,body)
     if classroom_question and not (body.source and body.source.recording_id):
         body = body.model_copy(update={"source": Source(recording_id=classroom_question["recording_id"],
                                                          segment=classroom_question["segment"])})
-    navigation = None if (exam_turn or comparison or classroom_question) else intent(body)
+    navigation = None if (change or exam_turn or comparison or classroom_question) else intent(body)
     if navigation or comparison or classroom_question:
         body = body.model_copy(update={"config":{**body.config, "auto_route":False}})
     # Explicit reader selections and quotes have priority over automatic
@@ -211,7 +215,7 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
     from .study_corrections import eligible, selection
     submitted = selection(body.source) if body.material_scope == "page" else None
     from .study_material import prepare
-    body, material = (body, {}) if (exam_turn or comparison or classroom_question) else prepare(db, user.id, key, body)
+    body, material = (body, {}) if (change or exam_turn or comparison or classroom_question) else prepare(db, user.id, key, body)
     # Pin an unambiguous file and page before interpreting pronouns or a
     # follow-up action. We never infer a different page over an explicit link.
     if (not material and body.capability == "chat" and body.config.get("auto_route") is True
@@ -228,6 +232,8 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
     from .study_chat import route
     if exam_turn:
         study_fields = {"exam_dialogue": True}
+    elif change:
+        study_fields = {"change_lesson":calendar_stamp()}
     elif comparison:
         study_fields = {"compare":comparison}
     elif classroom_question:
@@ -340,7 +346,7 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
             raise HTTPException(422, "请先选择本课材料、课件页或课堂原声")
     if not (source and source.course_id or payload.get("course_hint")) and (course_hint := mentioned_course(db, user.id, body.text)):
         payload["course_hint"] = course_hint
-    if not (body.line_state or exam_turn or comparison or classroom_question or payload.get("research_scope") == "course" or navigation or knowledge_ids or note_id or payload.get("attachments") or payload.get("workspace_ref")
+    if not (body.line_state or change or exam_turn or comparison or classroom_question or payload.get("research_scope") == "course" or navigation or knowledge_ids or note_id or payload.get("attachments") or payload.get("workspace_ref")
             or payload.get("quoted_message_id") or payload.get("method_state") or body.config.get("speaking_practice")
             or payload.get("study_action") or payload.get("guide_request") or payload.get("guide_topic")
             or payload.get("material_clarification")):
@@ -451,7 +457,7 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
         if body.engine=="deeptutor" and any(f["name"].lower().endswith((".png",".jpg",".jpeg",".webp",".bmp",".gif"))
                                             for f in payload.get("attachments",[])):
             raise HTTPException(422, "本入口只能读取文字。请改用普通对话看图，或移除图片后继续。")
-    if body.capability == "chat" and not navigation and not classroom_question and not body.config.get("speaking_practice"):
+    if body.capability == "chat" and not navigation and not change and not classroom_question and not body.config.get("speaking_practice"):
         if plot := line_explorer.plot(body.text, payload):
             payload["line_plot"] = plot
     row, created = enqueue(db, user.id, key, body.id, body.text, body.engine, body.capability, payload, fingerprint)

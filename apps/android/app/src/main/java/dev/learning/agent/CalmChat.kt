@@ -426,6 +426,7 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
                             else->message.text
                         }
                         CalmBubble(mainText, message.role == "user", highlighted = focused==message.id, extra = {
+                            message.data.optJSONObject("lesson_change")?.let{ change -> LessonChange(client,change) }
                             message.data.optJSONObject("classroom_clip")?.let { clip -> ClassroomReplay(clip,openFile) }
                             message.data.optJSONObject("comparison")?.let { pair ->
                                 ComparisonSources(client,message,pair,openFile)

@@ -245,6 +245,8 @@ def conversation_view(db, owner, key, limit=None, before=None, at=None):
     workspace_context.project(db, owner, projected)
     from .study_comparison import project as project_comparisons
     project_comparisons(db, owner, projected)
+    from .classroom_changes import project as project_lessons
+    project_lessons(db,owner,projected)
     from .chat_navigation import project as followup_actions
     followup_actions(db,owner,projected)
     add_to_messages(db, owner, projected)
@@ -430,7 +432,7 @@ def persist(key, lease_token, kind=None, data=None, native_seq=None, *, attachme
         db.execute(update(runs).where(runs.c.id == key, runs.c.lease == lease_token).values(**changes))
 
 
-def finish(key, lease, state, answer="", error="", *, local_action=False, retry_skill=False, guided=None, exam=None, located=None, comparison=None, semester=None, clip=None):
+def finish(key, lease, state, answer="", error="", *, local_action=False, retry_skill=False, guided=None, exam=None, located=None, comparison=None, semester=None, clip=None, lesson_change=None):
     with sessions.begin() as db:
         row = db.execute(select(runs).where(runs.c.id == key, runs.c.lease == lease).with_for_update()).mappings().first()
         if not row:
@@ -495,6 +497,12 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
             from .study_execution import commit_step
             answer, fields = commit_step(db, row, answer, guided, now_ms())
             data.update(fields)
+        if lesson_change and state=="completed":
+            if row.cancel_requested:
+                state,answer="cancelled",""
+            else:
+                from .classroom_changes import apply
+                answer,data["lesson_change"]=apply(db,row.owner,row.text,lesson_change)
         if semester and state=="completed":
             from .semester import public
             data["semester"]=semester if semester.get("state")=="clarify" else public(semester)
@@ -625,7 +633,7 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
         if answer or products or receipts:
             assistant_id = append_message(db, row.conversation_id, uuid5(NAMESPACE_URL, key + ":assistant"), "assistant", answer,
                            data, run=key)
-            if state == "completed" and answer and not exam and not semester and not comparison and not row.payload.get("classroom_question") and not data.get("line_plot"):
+            if state == "completed" and answer and not lesson_change and not exam and not semester and not comparison and not row.payload.get("classroom_question") and not data.get("line_plot"):
                 from .experiment_worker import after_reply
                 after_reply(db, row, assistant_id, data)
         # DeepTutor persists the grade before generating tutor prose. A later
@@ -648,7 +656,7 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
         local_assessment_reply = row.payload.get("assessment_rule") and not row.dispatched
         # An isolated JSON call has no presence in the native agent session.
         # Advance the cursor only over messages that session has really seen.
-        local_study = (private_quiz or skill or exam or row.payload.get("semester") or comparison or row.payload.get("classroom_question") or
+        local_study = (private_quiz or skill or exam or lesson_change or row.payload.get("semester") or comparison or row.payload.get("classroom_question") or
                        (row.payload.get("method") == "socratic" and not row.dispatched) or
                        row.payload.get("navigation") or row.payload.get("study_action")
                        or row.payload.get("material_pending") or row.payload.get("guide_retry_parent")

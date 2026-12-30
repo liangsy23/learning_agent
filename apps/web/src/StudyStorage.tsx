@@ -10,24 +10,32 @@ export const covers:Record<string,string>={
  science:'理科',bio:'生命科学',code:'计算机',finance:'财经',ball:'体育',wave:'电磁场',
  network:'网络',orbit:'信息论',sample:'数字信号',model:'建模',circuit:'电路',radio:'无线通信',signal:'信号'
 };
-export function QuickWeek({week,change,lessons,courses,choose,manage,close}:{
- week:Date;change:(v:Date)=>void;lessons:Lesson[];courses:Course[];choose:(c:Course)=>void;manage:()=>void;close:()=>void
+import {studyDate} from './LessonChange'
+export function QuickWeek({timezone,target,week,change,lessons,courses,choose,manage,close}:{
+ timezone:string;target?:string;week:Date;change:(v:Date)=>void;lessons:Lesson[];courses:Course[];choose:(c:Course)=>void;manage:()=>void;close:()=>void
 }){
  const shift=(days:number)=>{const d=new Date(week);d.setDate(d.getDate()+days);return d};
- const items=lessons.filter(l=>!l.cancelled&&l.starts>=+week/1000&&l.starts<+shift(7)/1000).sort((a,b)=>a.starts-b.starts);
+ const first=+week,last=+shift(7);
+ const items=lessons.filter(l=>{const d=+studyDate(l.starts,timezone);return !l.cancelled&&d>=first&&d<last}).sort((a,b)=>a.starts-b.starts);
+ const focused=items.find(row=>row.id===target)?.id;
+ useEffect(()=>{if(focused)document.querySelector('.study-week-sheet [aria-current="true"]')?.scrollIntoView({block:'center'})},[focused])
+ const zoneTime=(value:number,date=false)=>new Intl.DateTimeFormat('zh-CN',{timeZone:timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23',
+   ...(date?{month:'long',day:'numeric',weekday:'short'}:{})}).format(value*1000);
  useEffect(()=>{const key=(e:KeyboardEvent)=>{if(e.key==='Escape')close()};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)},[close]);
  return <div className="calm-overlay" onClick={close}>
   <section className="calm-sheet calm-record-sheet study-week-sheet" role="dialog" aria-label="周课表" onClick={e=>e.stopPropagation()}>
    <div className="study-sticky"><header className="calm-head"><h1>周课表</h1><button onClick={close}>收起</button></header>
    <div className="week-range">{localDate(week)} — {localDate(shift(6))}</div>
    <div className="desktop-actions"><button onClick={()=>change(shift(-7))}>上一周</button>
-    <button onClick={()=>change(monday(new Date()))}>本周</button><button onClick={()=>change(shift(7))}>下一周</button>
+    <button onClick={()=>change(monday(studyDate(Date.now()/1000,timezone)))}>本周</button><button onClick={()=>change(shift(7))}>下一周</button>
     <button className="desktop-outline" onClick={manage}>管理课程与课表</button>
    </div></div>
    {!items.length&&<p>本周没有课次</p>}
-   {items.map(l=><button className="desktop-row" key={l.id} style={{width:'100%',textAlign:'left'}} onClick={()=>{
+   {items.map(l=><button className={'desktop-row'+(l.change?' changed-class':'')} aria-current={l.id===target?'true':undefined} key={l.id} style={{width:'100%',textAlign:'left'}} onClick={()=>{
      const c=courses.find(c=>c.id===l.course_id);if(c)choose(c);else manage()
-   }}><span className="desktop-row-main"><strong>{l.course}</strong><small>{when(l.starts)} · {clock(l.starts)}–{clock(l.ends)} · {l.location||'地点待定'}</small></span></button>)}
+   }}><span className="desktop-row-main"><strong>{l.course}</strong><small>{zoneTime(l.starts,true)}–{zoneTime(l.ends)} · {l.location||'地点待定'}</small>
+      {l.change&&<small className="class-reminder">本次调课 · 原定 {l.change.old_when} · {zoneTime(l.change.remind_at)} 提醒</small>}
+      </span></button>)}
   </section>
  </div>
 }

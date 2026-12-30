@@ -17,6 +17,7 @@ export type Product = {mastery_question?:MasteryCard; mastery_grade?:MasteryGrad
 export type ChatFile = {id:string; name:string; size:number; preparation?:string; coverage?:{missing:string;included:string;count:number;first:number}};
 export type AgentMessage = {id:string; ordinal?:number; role:string; text:string; run_id?:string; data:{
   semester?:SemesterPlan;
+  lesson_change?:import("./LessonChange").Change;
   classroom_clip?:StudySource & {start_ms:number;end_ms:number;lesson_starts:number};
   line_plot?:import("./LineExplorer").LineParameters;
   comparison?:StudySource & {note_id:string;revision:number;title:string;image_id?:string;old_label:string;new_label?:string;old_course:string};

@@ -1,4 +1,5 @@
 import {LineExplorer, type LineTrial, lineLabel} from './LineExplorer';
+import {ChangeReceipt,type LessonActions} from './LessonChange';
 import {ConversationTools, ExamMessage} from './ConversationTools';
 import {HelpSelect,advice,type Level} from './StudyControls';
 import {createPortal} from 'react-dom';
@@ -109,6 +110,7 @@ export type AssistantSheet=''|'add'|'history'|'import'|'knowledge'|'speech'|'dic
 type Props = {
   sheetControl?:{value:AssistantSheet;change:(value:AssistantSheet)=>void};
   userId?:string;
+  lessonActions?:LessonActions;
   onExam?:(id:string,start:boolean)=>Promise<void>;
   report?:{id:string;show:(id:string)=>void;close:()=>void};
   preferences?:{help:string;setHelp:(v:string)=>void;reasoning:'auto'|'high';setReasoning:(v:'auto'|'high')=>void};
@@ -328,7 +330,7 @@ export function Assistant(props: Props) {
     if(!client.conversation)return;
     if(!notified.current){notified.current=new Set(messages.map(m=>m.id));return;}
     for(const message of messages)if(!notified.current.has(message.id)){
-      notified.current.add(message.id);if(message.data.receipts?.length||message.data.activities?.length||message.data.semester?.note_id)knownReceipts?.(message.data.receipts||[]);
+      notified.current.add(message.id);if(message.data.receipts?.length||message.data.activities?.length||message.data.semester?.note_id||message.data.lesson_change?.id)knownReceipts?.(message.data.receipts||[]);
     }
   },[client.conversation,knownReceipts]);
   const displayed=useRef(''), manualScroll=useRef(false);
@@ -346,6 +348,15 @@ export function Assistant(props: Props) {
   const previousSource=previousTurn?.data.context?.source;
   const newPage=!!(compact&&readerPrompt&&context?.asset_id&&
     (previousSource?.asset_id!==context.asset_id||previousSource?.page!==context.page));
+  const [earlier,setEarlier]=useState('');
+  const classroom=!!context?.recording_id&&context.segment!=null&&!context.note_id;
+  const paperId=[client.conversation?.id,context?.asset_id,...(classroom?[context?.recording_id,context?.segment]:[])].join('.');
+  const changedSource=classroom
+    ? previousSource?.recording_id!==context?.recording_id||previousSource?.segment!==context?.segment
+    : livePaper&&newPage&&previousSource?.asset_id!==context?.asset_id;
+  const freshPaper=!!(changedSource&&earlier!==paperId&&
+    !searchOpen&&!historical&&!focused&&!returnTo&&(classroom||!activeTrial)&&!quote&&!client.partial&&!waiting);
+  const welcoming=loaded&&(!messages.length||freshPaper);
   const pendingGuide=tail?.data.activities?.some(a=>a.kind==='quiz'&&!a.answer&&!a.draft?.skipped)
     ? tail.data.study_guide : undefined;
   const studying=tail?.data.page_wait||tail?.data.study_pages?.length||tail?.data.reference_pages?.length||tail?.data.study_guide?.status==='active'||tail?.data.guide_material||tail?.data.guide_retry||
@@ -397,7 +408,7 @@ export function Assistant(props: Props) {
       if(!changed){remember();return;}
       const last=tailId&&articles.current.get(tailId);
       const longExercise=last&&(tail?.data.activities?.length||tail?.data.study_pages?.length)&&last.offsetHeight>height*.86;
-      if(stick.current&&!historical&&!longExercise)host.scrollTop=host.scrollHeight;
+      if(stick.current&&!historical&&!longExercise)host.scrollTop=welcoming?0:host.scrollHeight;
       // Adding the return link changes only height. In that case preserve
       // the explicit quote/search target chosen by scrollIntoView.
       else if(rewrapped&&anchor?.el.isConnected){
@@ -409,10 +420,18 @@ export function Assistant(props: Props) {
     observer.observe(host);
     host.addEventListener('scroll',position);
     return ()=>{observer.disconnect();host.removeEventListener('scroll',position)};
-  },[active,historical,tailId,tail?.data.activities?.length,tail?.data.study_pages?.length]);
+  },[active,historical,tailId,tail?.data.activities?.length,tail?.data.study_pages?.length,welcoming]);
   useLayoutEffect(()=>{
     const host=log.current;
-    if(!active||historical||!stick.current||!host||!host.clientHeight)return;
+    if(!active||historical||!host||!host.clientHeight)return;
+    if(welcoming){
+      host.scrollTop=0;
+      stick.current=true;
+      manualScroll.current=false;
+      setAway(false);
+      return;
+    }
+    if(!stick.current)return;
     const el=tailId&&articles.current.get(tailId);
     const learning=!!(tail?.data.line_plot||tail?.data.activities?.length||tail?.data.study_pages?.length);
     // A refresh of the same activity may update a draft or receipt. Never
@@ -423,7 +442,7 @@ export function Assistant(props: Props) {
     }else host.scrollTop=host.scrollHeight;
     displayed.current=tailId||'';
     setAway(false);
-  },[active,historical,tailId,tail?.data.activities?.length,client.partial,client.run?.waiting,client.readingPages.length,busy,compact]);
+  },[active,historical,tailId,tail?.data.activities?.length,client.partial,client.run?.waiting,client.readingPages.length,busy,compact,welcoming]);
   useEffect(()=>{const el=field.current;if(el){el.style.height='auto';el.style.height=Math.min(el.scrollHeight,130)+'px';}},[draft,compact]);
   useEffect(()=>{
     if(!externalPrompt||!loaded||externalPrompt.seq===handled.current)return;
@@ -629,14 +648,6 @@ export function Assistant(props: Props) {
   const maySuggest=active&&loaded&&!props.quiet&&!nextActions.disabled&&!compact&&!draft&&!searchOpen&&
     rename===null&&!messageMenu&&!historical&&!context&&!sheet&&!attachments.length&&!knowledgeIds.length&&
     !away&&!studyOpen&&mode==='chat'&&!dragging;
-  const [earlier,setEarlier]=useState('');
-  const classroom=!!context?.recording_id&&context.segment!=null&&!context.note_id;
-  const paperId=[client.conversation?.id,context?.asset_id,...(classroom?[context?.recording_id,context?.segment]:[])].join('.');
-  const changedSource=classroom
-    ? previousSource?.recording_id!==context?.recording_id||previousSource?.segment!==context?.segment
-    : livePaper&&newPage&&previousSource?.asset_id!==context?.asset_id;
-  const freshPaper=!!(changedSource&&earlier!==paperId&&
-    !searchOpen&&!historical&&!focused&&!returnTo&&(classroom||!activeTrial)&&!quote&&!client.partial&&!waiting);
   const course=props.suggestionCourse;
   const suggestions:{label:string;text:string;method?:LearningMethod}[]=compact||classroom?[
     passage?{label:'这部分怎么理解？',text:'请讲解我框选的部分。'}:
@@ -712,7 +723,7 @@ export function Assistant(props: Props) {
       <div className="chat-reading">
         {!freshPaper&&!historical&&client.conversation?.before&&<button type="button" className="calm-link" disabled={olderBusy} onClick={()=>void older()}>{olderBusy?'正在读取…':'查看更早消息'}</button>}
         {!loaded&&!client.error&&<p className="calm-muted" role="status">正在载入对话…</p>}
-        {loaded&&(!messages.length||freshPaper)&&<div className={'desk-welcome'+(compact?' in-paper':'')}>
+        {welcoming&&<div className={'desk-welcome'+(compact?' in-paper':'')}>
           {!compact&&<img src="/brand/alan-avatar.png" alt="" width="57" height="57"/>}
           <h2>{classroom?'关于这段课堂原声':compact?'一起看看？':method==='exam'?'这次想怎么考？':'今天想学点什么？'}</h2>
           {suggestions.map(s=><button type="button" key={s.label} onClick={()=>{
@@ -829,6 +840,8 @@ export function Assistant(props: Props) {
             {mine&&reference?.line_state&&<button type="button" className="talk-reading" onClick={()=>followMessage(reference.line_state!.message_id)}>{lineLabel(reference.line_state)}</button>}
             {!mine&&message.data.line_plot&&<LineExplorer key={message.id} id={message.id} initial={message.data.line_plot}
               change={value=>setTrial({conversation:client.conversation!.id,value})}/>}
+            {!mine&&message.data.lesson_change?.id&&props.lessonActions&&<ChangeReceipt
+              item={message.data.lesson_change} actions={props.lessonActions} updated={()=>void client.reload()}/>}
             {!mine&&message.data.classroom_clip&&<button className="classroom-clip" type="button" onClick={()=>props.openStudy(message.data.classroom_clip!)}>
               <span><CalmIcon name="play"/></span><span>{message.data.classroom_clip.course} · {new Date(message.data.classroom_clip.lesson_starts*1000).toLocaleDateString("zh-CN",{month:'long',day:'numeric'})}
               <small>回听原声　{chatClock(message.data.classroom_clip.start_ms)}–{chatClock(message.data.classroom_clip.end_ms)}</small></span>

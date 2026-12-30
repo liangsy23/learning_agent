@@ -322,6 +322,14 @@
 .alan-desk .desktop-with-assistant .desktop-assistant .composer .talk-settings>button{padding-inline:5px;gap:4px}
 .alan-desk .desktop-with-assistant .desktop-assistant .chat-surface .composer-card .composer{padding-inline:8px;column-gap:0}
 .alan-desk .desktop-with-assistant .desktop-assistant .composer .talk-popover{max-height:min(440px,calc(100dvh - 228px))}
+@media(max-width:385px){
+ .alan-desk .desktop-assistant .chat-reading .chat-markdown .katex-display .katex{font-size:1em}
+}
+@media(max-width:760px),(max-height:620px){
+ .alan-desk .desk-welcome.in-paper{gap:4px;padding:0}
+ .alan-desk .desk-welcome.in-paper h2{margin:3px 6px 5px}
+ .alan-desk .desk-welcome.in-paper button{min-height:44px;padding-block:8px}
+}
 @media(max-width:385px),(min-width:761px) and (max-width:980px){
  .alan-desk .desktop-assistant .composer .talk-settings>button svg{display:none}
  .alan-desk .desktop-assistant .composer .talk-settings>button{font-size:13px;gap:3px}

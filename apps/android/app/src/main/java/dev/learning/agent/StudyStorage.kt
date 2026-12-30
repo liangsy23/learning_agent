@@ -16,8 +16,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable internal fun QuickWeek(client:Client, shift:Int, move:(Int)->Unit, choose:(String)->Unit,
-                                  manage:()->Unit, close:()->Unit) {
-    val zone = ZoneId.systemDefault()
+                                  manage:()->Unit, close:()->Unit,target:String="") {
+    val zone = client.studyZone
     val monday = LocalDate.now(zone).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).plusWeeks(shift.toLong())
     val start = monday.atStartOfDay(zone).toEpochSecond()
     val end = monday.plusDays(7).atStartOfDay(zone).toEpochSecond()
@@ -33,13 +33,27 @@ import java.util.Locale
                 TextButton(onClick={ move(0) }) { Text("本周") }
                 TextButton(onClick={ move(shift+1) }) { Text("下一周") }
             }
-            LazyColumn(Modifier.weight(1f)) {
+            val list=androidx.compose.foundation.lazy.rememberLazyListState()
+            val index=entries.indexOfFirst{it.optString("id")==target}
+            LaunchedEffect(shift,index){if(entries.isNotEmpty())list.scrollToItem(index.coerceAtLeast(0))}
+            LazyColumn(Modifier.weight(1f),state=list) {
                 if (entries.isEmpty()) item { Text("本周没有课次") }
                 items(entries) { lesson ->
                     val at = Instant.ofEpochSecond(lesson.getLong("starts")).atZone(zone)
-                    CalmRow(lesson.optString("course"), formatter.format(at) + " · " + lesson.optString("location"), "calendar") {
-                        choose(lesson.getString("course_id"))
-                    }
+                    val edited=lesson.optJSONObject("change")
+                    val detail=formatter.format(at)+"–"+lesson.classTime("ends")+" · "+(lesson.optionalText("location")?:"地点待定")
+                    val chooseCourse={choose(lesson.getString(if(target.isBlank())"course_id" else "id"))}
+                    if(edited!=null){
+                        Surface(onClick=chooseCourse,color=androidx.compose.ui.graphics.Color(0xfff2f6ff),
+                            shape=androidx.compose.foundation.shape.RoundedCornerShape(14.dp)){
+                            Column(Modifier.fillMaxWidth().padding(15.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                                Text(lesson.getString("course"),style=MaterialTheme.typography.titleMedium)
+                                Text(detail)
+                                Text("本次调课 · 原定 "+edited.optString("old_when")+" · "+reminderDescription(edited),
+                                    color=CalmBlue,style=MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }else CalmRow(lesson.optString("course"),detail,"calendar",chooseCourse)
                 }
             }
             TextButton(onClick=manage) { Text("管理课程与课表") }

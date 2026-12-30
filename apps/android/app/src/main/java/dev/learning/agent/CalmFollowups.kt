@@ -33,8 +33,8 @@ import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
 
-internal fun showReminderPicker(context: Context, seconds: Long, onTime: (Long) -> Unit) {
-    val selected = Calendar.getInstance().apply { if (seconds > 0) timeInMillis = seconds * 1000 }
+internal fun showReminderPicker(context: Context, seconds: Long, zone:java.util.TimeZone=java.util.TimeZone.getDefault(), onTime: (Long) -> Unit) {
+    val selected = Calendar.getInstance(zone).apply { if (seconds > 0) timeInMillis = seconds * 1000 }
     DatePickerDialog(context, { _, year, month, day ->
         selected.set(year, month, day)
         TimePickerDialog(context, { _, hour, minute ->
@@ -46,10 +46,6 @@ internal fun showReminderPicker(context: Context, seconds: Long, onTime: (Long) 
         }, selected.get(Calendar.HOUR_OF_DAY), selected.get(Calendar.MINUTE), true).show()
     }, selected.get(Calendar.YEAR), selected.get(Calendar.MONTH), selected.get(Calendar.DAY_OF_MONTH)).show()
 }
-
-private fun reminderTime(seconds: Long): String = DateFormat.getDateTimeInstance(
-    DateFormat.SHORT, DateFormat.SHORT,
-).format(Date(seconds * 1000))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -66,6 +62,9 @@ internal fun CalmFollowups(
     task?.let { id -> TaskResult(client,id,schedule){ task=null } }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val zone=java.util.TimeZone.getTimeZone(client.studyZone)
+    fun reminderTime(seconds: Long)=java.text.SimpleDateFormat("M 月 d 日 HH:mm",java.util.Locale.CHINA)
+        .apply{timeZone=zone}.format(Date(seconds*1000))
     var goals by remember { mutableStateOf(emptyList<JSONObject>()) }
     var sentence by remember { mutableStateOf(false) }
     var recommendations by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -117,7 +116,7 @@ internal fun CalmFollowups(
     fun beginSchedule(item: JSONObject) {
         actionError = ""
         scheduledReview = item
-        due = Calendar.getInstance().apply {
+        due = Calendar.getInstance(zone).apply {
             add(Calendar.DAY_OF_MONTH, 1)
             set(Calendar.HOUR_OF_DAY, 19)
             set(Calendar.MINUTE, 0)
@@ -195,7 +194,7 @@ internal fun CalmFollowups(
             state=visibleList,contentPadding=PaddingValues(horizontal=16.dp,vertical=10.dp)) {
             item(key="continuations"){
                 Column {
-                    Text(if(historyMode)"历史记录" else java.text.SimpleDateFormat("M 月 d 日　EEEE",java.util.Locale.CHINA).format(Date()),
+                    Text(if(historyMode)"历史记录" else java.text.SimpleDateFormat("M 月 d 日　EEEE",java.util.Locale.CHINA).apply{timeZone=zone}.format(Date()),
                         fontSize=if(historyMode)18.sp else 13.sp,color=if(historyMode)Color(0xff142a4a) else CalmMuted,
                         modifier=Modifier.padding(bottom=13.dp))
                     FollowQueue(client,openStudy,openExam,openReport,recordings,historyMode,askMarked,remind={name->
@@ -315,7 +314,7 @@ internal fun CalmFollowups(
                     scheduledReview?.let { Text(it.getString("title"), fontSize = 16.sp) }
                     if (scheduledReview == null) OutlinedTextField(title, { if (it.length <= 160) title = it },
                         label = { Text("要做什么") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
-                    TextButton(enabled = !busy, onClick = { showReminderPicker(context, due) { due = it } }) {
+                    TextButton(enabled = !busy, onClick = { showReminderPicker(context, due, zone) { due = it } }) {
                         Text(if (due > 0) reminderTime(due) else "选择提醒时间")
                     }
                     Button(enabled = !busy && (scheduledReview != null || title.isNotBlank()) && due > System.currentTimeMillis() / 1000,

@@ -147,7 +147,20 @@ def list_lessons(user: Principal, db: Db):
         .where(lessons.c.owner == user.id)
         .order_by(lessons.c.starts)
     )
-    return [dict(row) for row in db.execute(stmt).mappings()]
+    from .classroom_changes import card, current
+    from .advice_policy import settings
+    zone=settings(db,user.id).timezone
+    changed=current(db,user.id)
+    return [dict(row, timezone=zone, **({"change":card(changed[row.id])} if row.id in changed else {}))
+            for row in db.execute(stmt).mappings()]
+
+
+@router.post("/changes/{change}/undo")
+def undo_change(change: UUID, user: Principal, db: Db):
+    from .classroom_changes import undo
+    value=undo(db,user.id,change)
+    db.commit()
+    return value
 
 
 @router.post("/school/preview")

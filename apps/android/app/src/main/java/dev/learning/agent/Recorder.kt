@@ -52,57 +52,58 @@ internal data class CaptureState(
     val elapsedMs: Long = 0L,
 )
 
+// Only the non-exported activity behind the explicit “开始录音” action can request the microphone.
 class ConfirmLesson : Activity() {
-    private fun lesson() = Classes(this).lesson(intent.data?.schemeSpecificPart)
+    private fun lesson() = Classes(this).lesson(intent.data?.schemeSpecificPart)?.takeIf { it.matchesIntent(intent) }
+    private var handled = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        val row =
-            lesson()
-                ?: run {
-                    finish()
-                    return
-                }
-        val title = row.getString("course")
-        val time =
-            java.text.DateFormat.getDateTimeInstance()
-                .format(java.util.Date(row.getLong("starts") * 1000))
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setMessage("$time\n现在开始本次课堂录音？")
-            .setNegativeButton("跳过") { _, _ -> finish() }
-            .setPositiveButton("开始录音") { _, _ ->
-                if (
-                    checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
-                        PackageManager.PERMISSION_GRANTED
-                )
-                    start()
-                else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 42)
-            }
-            .setOnCancelListener { finish() }
-            .show()
+        handled=state?.getBoolean("asking")?:false
     }
 
-    override fun onRequestPermissionsResult(
-        code: Int,
-        permissions: Array<String>,
-        grants: IntArray,
-    ) {
-        super.onRequestPermissionsResult(code, permissions, grants)
-        if (code == 42 && grants.firstOrNull() == PackageManager.PERMISSION_GRANTED) start()
+    override fun onSaveInstanceState(out:Bundle) {
+        out.putBoolean("asking",handled)
+        super.onSaveInstanceState(out)
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        if(handled)return
+        handled=true
+        val item=lesson()
+        if(item==null||intent.action!=RECORD_CLASS){
+            Toast.makeText(this,"这节课已变化，请查看最新课表。",Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
+        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)start()
+        else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),42)
+    }
+
+    override fun onRequestPermissionsResult(code:Int,permissions:Array<String>,grants:IntArray) {
+        super.onRequestPermissionsResult(code,permissions,grants)
+        if(code==42 && grants.firstOrNull()==PackageManager.PERMISSION_GRANTED) start()
         else {
-            Toast.makeText(this, "未授权麦克风，未开始录音。可在系统设置中重新开启。", Toast.LENGTH_LONG).show()
+            Toast.makeText(this,"未授权麦克风，未开始录音。",Toast.LENGTH_LONG).show()
+            lesson()?.let { startActivity(lessonAction(this,it,false)) }
             finish()
         }
     }
 
-    private fun start() {
-        lesson()?.let {
+    private fun start(){
+        val item=lesson()
+        if(item==null) Toast.makeText(this,"上课安排有变，未开始录音。",Toast.LENGTH_LONG).show()
+        else {
             try {
-                startForegroundService(Intent(this, Recorder::class.java).setData(intent.data))
-            } catch (_: RuntimeException) {
-                Toast.makeText(this, "无法开始录音，请在应用内重试", Toast.LENGTH_SHORT).show()
+                if(Recorder.captureState.value.phase==CapturePhase.IDLE){
+                    startForegroundService(Intent(this,Recorder::class.java).setData(intent.data)
+                        .setAction(RECORD_CLASS).putExtra(LESSON_VERSION,item.classVersion()))
+                }else Toast.makeText(this,"已有录音，未启动第二段。",Toast.LENGTH_SHORT).show()
+            }catch(_:RuntimeException){
+                Toast.makeText(this,"无法开始录音，请在课程中重试。",Toast.LENGTH_LONG).show()
             }
+            startActivity(lessonAction(this,item,false))
         }
         finish()
     }
@@ -224,7 +225,7 @@ class Recorder : Service() {
         val manual = intent?.action == MANUAL_START
         val automatic = intent?.action == AUTO_START
         val (identity, lesson) = synchronized(Classes::class.java) {
-            c.identity to if (manual) c.activeLesson() else c.lesson(intent?.data?.schemeSpecificPart)
+            c.identity to if (manual) c.activeLesson() else c.lesson(intent?.data?.schemeSpecificPart)?.takeIf{intent!=null && it.matchesIntent(intent)}
         }
         if (identity.isEmpty() || (!manual && lesson == null) || (automatic && !c.automaticRecording)) {
             capture.value = CaptureState(notice = "无法开始录音，请检查登录和课表")
@@ -279,6 +280,7 @@ class Recorder : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
+        if(lesson!=null)c.manager.cancel(lesson.getString("id"),1)
         running = true
         Thread {
                 val recorded = runCatching { record(f) }

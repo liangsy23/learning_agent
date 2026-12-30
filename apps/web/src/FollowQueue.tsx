@@ -6,6 +6,7 @@ import ChatMarkdown from './ChatMarkdown'
 import {ProgressDetails} from './AgentProducts'
 import {agentCall,type AgentRun} from './AgentClient'
 
+import {ChangeReceipt,type LessonActions,type Change} from './LessonChange'
 import {FollowDate,type Notice} from './FollowDate'
 import './followDesk.css'
 type Problem={prompt:string;choices:string[]}
@@ -13,12 +14,12 @@ type Response={pick:number;reason:string}
 type Graded=Response & {correct:boolean;answer:string;explanation:string}
 type Card=Notice & {
  mark?:StudySource;related?:StudySource;
- key:string;kind:'notice'|'semester'|'question'|'change'|'check'|'research'|'exam'|'practice';title:string;reason:string;status:string;
+ change?:Change;key:string;kind:'lesson_change'|'notice'|'semester'|'question'|'change'|'check'|'research'|'exam'|'practice';title:string;reason:string;status:string;
  book?:string;pageId?:string;course_id?:string;message_id?:string;note_id?:string;committing?:boolean;source?:StudySource;conversation?:string;report?:string;exam?:string;
  state?:string;run?:string;updated?:number;ends?:number;questions?:Problem[];result?:{answers:Graded[]}
 }
 const route='workspace/continuations'
-const labels={notice:'课堂安排',semester:'复习提纲',question:'课堂标记',change:'课堂更正',check:'作业要求',research:'深度研究',exam:'模拟考试',practice:'自愿复练'}
+const labels={lesson_change:'调课',notice:'课堂安排',semester:'复习提纲',question:'课堂标记',change:'课堂更正',check:'作业要求',research:'深度研究',exam:'模拟考试',practice:'自愿复练'}
 const handled:Record<string,string>={passed:'已过期',unconfirmed:'未确认',filed:'已归档',quiet:'暂时收起',later:'已稍后',ignored:'已忽略',done:'已完成'}
 
 function ResearchProgress({id,updated}:{id:string;updated?:number}){
@@ -48,7 +49,7 @@ function elapsed(ms:number){
  const pad=(val:number)=>String(val).padStart(2,'0')
  return (t>=3600?Math.floor(t/3600)+':':'')+pad(Math.floor(t/60)%60)+':'+pad(t%60)
 }
-export function FollowQueue({history,ask,remind,onQuestionRecordings,originFor,request,open,goBook,goExam,showReport}: {history?:boolean;ask?:(s:StudySource)=>void;remind:(title:string)=>void;onQuestionRecordings?:(ids:string[])=>void;originFor?:OriginFor;request:Api;open:(s:StudySource)=>void;
+export function FollowQueue({lessonActions,history,ask,remind,onQuestionRecordings,originFor,request,open,goBook,goExam,showReport}: {lessonActions?:LessonActions;history?:boolean;ask?:(s:StudySource)=>void;remind:(title:string)=>void;onQuestionRecordings?:(ids:string[])=>void;originFor?:OriginFor;request:Api;open:(s:StudySource)=>void;
  showReport?:(id:string,conversation:string)=>void;
  goBook:(id:string,pageId?:string)=>void;goExam:(id:string)=>void}){
  const [items,set]=useState<Card[]>([]),[error,warn]=useState(''),[busy,mark]=useState('')
@@ -122,6 +123,8 @@ export function FollowQueue({history,ask,remind,onQuestionRecordings,originFor,r
      {menu===c.key&&<div className="fq-options">{c.anchors?.map(a=><button key={a.start_ms} onClick={()=>{setMenu('');open(a)}}>回听 {elapsed(a.start_ms||0)}</button>)}</div>}</div>
     {c.status==='unconfirmed'?command('done','已交作业'):c.status!=='passed'&&command('active','撤销')}
   </article>
+  if(c.kind==='lesson_change'&&c.change&&lessonActions)return <ChangeReceipt key={c.key} item={c.change}
+    actions={lessonActions} updated={()=>void load()} short/>
   if(c.kind==='question'&&source)return <article key={c.key} className="follow-line">
     <span className="follow-glyph"><CalmIcon name="sound"/></span>
     <button type="button" className="follow-info" onClick={()=>open({...source,preview:true})}>

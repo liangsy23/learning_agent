@@ -277,7 +277,9 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
  LaunchedEffect(adviceTarget) {
   if(adviceTarget!=null){
    reader=false
-   if(adviceTarget.isEmpty())navigate("advice") else {requestedGoal=adviceTarget;home("follow")}
+   if(adviceTarget.startsWith("lesson:")){
+     client.weekTarget=null;client.courseLesson=adviceTarget.removePrefix("lesson:");quickWeek=false;home("learn")
+   } else if(adviceTarget.isEmpty())navigate("advice") else {requestedGoal=adviceTarget;home("follow")}
    onAdviceOpened()
   }
  }
@@ -454,6 +456,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
  }
  if(showStudy)StudyNow(client,NextPlace.Manual,::read,compose={client.chatDraft=it;home("chat")},
     ask={text,hint->home("chat");client.askStudy(text,hint)},close={showStudy=false})
+ LessonNavigation(client,open={id->client.courseLesson=id;quickWeek=false;home("learn")},manage={navigate("calendar")})
  BackHandler(menu){menu=false;menuPage=""}
  if(menu)androidx.compose.ui.window.Popup(
      alignment=if(wide)Alignment.BottomStart else Alignment.TopEnd,

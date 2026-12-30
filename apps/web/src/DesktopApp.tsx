@@ -39,6 +39,7 @@ import {
 } from './desktopData';
 import './desktop.css';
 import './workspace.css';
+import {studyDate,type Change,type LessonActions} from './LessonChange';
 import {LearningHome} from './LearningHome';
 
 type View='exam'|'workbook'|'chat'|'schedule'|'course'|'library'|'work'|'record'|'tools'|'tasks';
@@ -154,6 +155,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
   const [batchMode,setBatchMode]=useState(false),[selectedKeys,setSelectedKeys]=useState<string[]>([]),[batchTargetCourse,setBatchTargetCourse]=useState('');
   const [recordId,setRecordId]=useState(first.current.source.recording_id||''),[recordTab,setRecordTab]=useState('transcript'),[activityId,setActivityId]=useState(first.current.source.activity_id||'');
   const [uploading,setUploading]=useState(false);
+  const [weekTarget,setWeekTarget]=useState('');
   const [weekOpen,setWeekOpen]=useState(false),[played,setPlayed]=useState(0),[seekVersion,setSeekVersion]=useState(0);
   const [retryFiles,setRetryFiles]=useState<{file:File;id:string;course?:string;message:string}[]>([]);
   const [uploadName,setUploadName]=useState('');
@@ -389,7 +391,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
     const account=modal?.type==='account';
     const label=account?'账号菜单':recordingOpen?'录音列表':weekOpen?'周课表':reportId?'研究报告':binding?'历次核对':searching?'搜索结果':view==='work'&&!source?.note_id?'第 '+(source?.page||1)+' 页':view==='record'?'课堂原声':title;
     const log=document.querySelector('.desktop-assistant .chat-log');
-    return {label,peek,reportId,source,view,writing,binding,weekOpen,week,courseId,termId,assistant,recordId,recordTab,activityId,manage,courseTab,tab,openCompanion,
+    return {label,peek,reportId,source,view,writing,binding,weekOpen,week,weekTarget,courseId,termId,assistant,recordId,recordTab,activityId,manage,courseTab,tab,openCompanion,
       account,recordingOpen,sheet,memory,settings,followReport,followHistory,
       followTop:surface.current?.querySelector<HTMLElement>('.follow-page .calm-scroll')?.scrollTop,
       browsing:surface.current?.querySelector<HTMLDetailsElement>('.course-collection')?.open,
@@ -414,7 +416,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
     setPeek(saved?.peek);
     setModal(saved?.account?{type:'account'}:null);setRecordingOpen(!!saved?.recordingOpen);
     setMemory(!!saved?.memory);setSettings(!!saved?.settings);setSheet(saved?.sheet||'');
-    setAssistant(!!saved?.assistant);setWeekOpen(!!saved?.weekOpen);
+    setAssistant(!!saved?.assistant);setWeekOpen(!!saved?.weekOpen);setWeekTarget(saved?.weekTarget||'');
     const listTop=saved?.listTop;
     if(listTop!=null)requestAnimationFrame(()=>{
       const list=sideList();
@@ -534,7 +536,17 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
   }
   function showAccount(){navigation.pushLayer();setModal({type:'account'})}
   function showRecordings(){setRequestedLesson(null);navigation.pushLayer();setSheet('');setModal(null);setRecordingOpen(true)}
-  function showWeek(){navigation.pushLayer();setWeekOpen(true)}
+  function showWeek(focus?:Change){
+    navigation.pushLayer();
+    setWeekTarget(focus?.lesson_id||'');
+    setWeek(monday(studyDate(focus?.starts??Date.now()/1000,focus?.zone||tz)));
+    setWeekOpen(true);
+    if(focus)void refresh();
+  }
+  const lessonActions:LessonActions={week:showWeek,undo:async id=>{
+    await request('classroom/changes/'+encodeURIComponent(id)+'/undo',jsonBody({}));
+    setSync(s=>s+1);void refresh()
+  }};
   function showAssistant(){
     if(!assistant&&view!=='chat')navigation.pushLayer();
     setAssistant(true);
@@ -1389,12 +1401,12 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
           {(showWorkbook||view==='workbook')&&<Workbook openBinding={()=>{if(view==='workbook'&&writing&&!binding){navigation.push(location.href);setBinding(true)}}} jump={bookJump} courses={data.courses} user={user.id} request={request} visible={view==='workbook'} onWriting={workbookView}
             binding={binding} close={goBack} open={(s,archive)=>{fromArchive.current=!!archive;open(s);if(s.selection)setTarget({key:crypto.randomUUID(),page:s.page||1,selection:s.selection})}} assets={data.assets} recordings={data.recordings} lessons={data.lessons}/>}
           {view==='workbook'||view==='exam'?null:view==='schedule'?manage?schedule():<LearningHome visits={historyItems} resume={resumeVisit} togglePin={togglePin} pinned={pinned}
-             record={l=>{showRecordings();setRequestedLesson({id:l.id})}} library={()=>navigate('library')} user={user.id} {...data} term={termId} onTerm={setTermId} open={open} choose={chooseCourse} calendar={showWeek} manage={calendar} timezone={tz} unavailable={error.includes('课表：')}/>:
+             record={l=>{showRecordings();setRequestedLesson({id:l.id})}} library={()=>navigate('library')} user={user.id} {...data} term={termId} onTerm={setTermId} open={open} choose={chooseCourse} calendar={()=>showWeek()} manage={calendar} timezone={tz} unavailable={error.includes('课表：')}/>:
            view==='course'?coursePage():
            view==='library'?library():
            view==='record'?recording():
            view==='tools'?<DesktopTools notes={data.notes} localModel={user.local_model} request={request} assets={data.assets.filter(a=>!isAttachmentAsset(a))} courses={data.courses} courseId={courseId} onCourse={setCourseId} activities={data.activities} initialId={activityId} initialSource={source} onSaved={()=>void refresh()} onOpen={open} onAsk={ask}/>:
-           view==='tasks'?<CalmFollowups historyMode={followHistory} askAt={s=>ask(s)} originFor={s=>{
+           view==='tasks'?<CalmFollowups lessonActions={lessonActions} historyMode={followHistory} askAt={s=>ask(s)} originFor={s=>{
              const rec=data.recordings.find(r=>r.id===s.recording_id);
              const lesson=rec&&data.lessons.find(l=>l.id===rec.lesson_id);
              return {name:lesson?.course||s.course||courseName(s.course_id),date:lesson?when(lesson.starts):'',courseId:lesson?.course_id||s.course_id}
@@ -1487,7 +1499,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
             learn={()=>{const s={...source,asset_id:showingCrop.asset,page:showingCrop.page};setActivityId('');setSource(s);setCourseId(s.course_id||'');setAssistant(false);setView('tools');push(url('tools',s))}}
           />}
           {actionFile&&<InteractiveFile file={actionFile} ready={()=>targetReady(actionFile.key)} close={()=>setActionFile(undefined)}/>}
-          <Assistant suggestionCourse={recents[0]?.name} onSelectionUsed={sent=>{
+          <Assistant lessonActions={lessonActions} suggestionCourse={recents[0]?.name} onSelectionUsed={sent=>{
               if(activeQuestion.current!==sent)return;
               setContext(surfaceContext());
               setTarget(undefined);
@@ -1535,7 +1547,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
         navigate('tools');void refresh()
       }}
     />}
-    {view==='schedule'&&!manage&&weekOpen&&<QuickWeek week={week} change={setWeek} lessons={data.lessons.filter(l=>!termId||currentCourses.some(c=>c.id===l.course_id))} courses={data.courses}
+    {weekOpen&&<QuickWeek target={weekTarget} timezone={tz} week={week} change={setWeek} lessons={data.lessons.filter(l=>!!weekTarget||!termId||currentCourses.some(c=>c.id===l.course_id))} courses={data.courses}
       choose={chooseCourse} close={goBack} manage={calendar}/>}
     <BrowserRecording requestedLesson={requestedLesson} liveHost={recordingHost} openCloud={id=>{setRecordingOpen(false);open({recording_id:id});void refresh()}} marker={marker} request={request} lessons={data.lessons} owner={user.id} visible={recordingOpen} close={()=>{if(recordingOpen)goBack();else showRecordings();void refresh()}}/>
     {peek&&<SourcePeek request={request} source={peek} close={goBack}

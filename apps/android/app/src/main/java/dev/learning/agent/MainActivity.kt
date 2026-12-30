@@ -827,6 +827,12 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         conversationId = value.getString("id")
         if(older.isEmpty())olderChatBefore=value.optLong("before")
         messages = older + incoming
+        val lessonSignature=incoming.mapNotNull { it.data.optJSONObject("lesson_change") }
+            .filter { it.has("id") }.joinToString("|") { it.optString("id")+":"+it.optString("state") }
+        if(lessonSignature.isNotBlank() && lessonSignature!=lastLessonSignature){
+            lastLessonSignature=lessonSignature
+            refreshLessonPlan()
+        }
         val changes = incoming.flatMap { it.data.optJSONArray("reminders")?.objects().orEmpty() }
             .joinToString("|") { it.optString("goal_id") + ":" + it.optLong("notify_at") }
         if (changes.isNotEmpty() && changes != lastReminderSignature) {
@@ -1256,6 +1262,40 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     var timetableNotice by mutableStateOf("")
         private set
     private var timetableJob: Job? = null
+    private var lessonPlanJob: Job? = null
+    private var lastLessonSignature=""
+    internal var weekTarget by mutableStateOf<JSONObject?>(null)
+    internal var courseLesson by mutableStateOf("")
+    internal var lessonSyncFailed by mutableStateOf(false)
+        private set
+    internal val studyZone:java.time.ZoneId
+        get()=runCatching{java.time.ZoneId.of(adviceSettings?.getString("timezone"))}.getOrNull()
+            ?:timetable.firstOrNull()?.studyZone()?:java.time.ZoneId.of("Asia/Shanghai")
+
+    internal fun refreshLessonPlan(){
+        if(!signedIn)return
+        lessonPlanJob?.cancel()
+        val identity=classes.identity
+        lessonPlanJob=viewModelScope.launch {
+            try {
+                val rows=withContext(Dispatchers.IO) {
+                    ClassSync(classes).refreshLessons()
+                    classes.rows()
+                }
+                if(identity==classes.identity){
+                    updateTimetable(rows)
+                    timetableLoaded=true
+                    lessonSyncFailed=false
+                }
+            }catch(e:CancellationException){throw e}
+            catch(_:Exception){
+                if(identity==classes.identity){
+                    lessonSyncFailed=true
+                    if(identity.isNotBlank())classes.jobs()
+                }
+            }
+        }
+    }
 
     private fun updateTimetable(rows: JSONArray) {
         val now = System.currentTimeMillis() / 1000
@@ -1349,6 +1389,8 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         chatCall?.cancel()
         preferenceJob?.cancel()
         timetableJob?.cancel()
+        lessonPlanJob?.cancel()
+        lessonSyncFailed=false;lastLessonSignature="";weekTarget=null;courseLesson=""
         filesJob?.cancel()
         activeUpload?.cancel()
         fileUploadJob?.cancel()
@@ -1918,6 +1960,15 @@ class MainActivity : ComponentActivity() {
     private var adviceTarget by mutableStateOf<String?>(null)
 
     private fun receiveAdvice(intent: android.content.Intent) {
+        if(intent.action==OPEN_CLASS) {
+            val id=intent.data?.takeIf{it.scheme=="lesson"}?.schemeSpecificPart
+            val row=Classes(this).lesson(id)
+            if(row!=null && row.matchesIntent(intent)){
+                adviceTarget="lesson:"+row.getString("id")
+                Classes(this).manager.cancel(id,1)
+            }else android.widget.Toast.makeText(this,"课次有变或已结束，请核对课表。",android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         if (intent.action != ADVICE_CHANNEL) return
         adviceTarget = intent.data?.takeIf { it.scheme == "alan-reminder" }?.schemeSpecificPart.orEmpty()
     }
@@ -1926,6 +1977,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         visible = true
         client.refreshReminders()
+        client.refreshLessonPlan()
     }
     override fun onStop() { visible = false; client.flushStudyEdits(); SpeechMicrophone.interrupt(); super.onStop() }
 

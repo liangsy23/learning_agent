@@ -139,17 +139,16 @@ internal class Classes(val context: Context) {
                 if (
                     after == null ||
                         (after.getBoolean("cancelled") && !before.getBoolean("cancelled")) ||
-                        before.getLong("starts") != after.getLong("starts")
+                        before.classVersion() != after.classVersion()
                 )
                     manager.cancel(id, 1)
             }
+            syncAdvance(old,next,upcoming,restore)
             for (id in upcoming) {
                 val start = next.getValue(id).getLong("starts")
                 if (!restore && id in armed && old[id]?.getLong("starts") == start) continue
                 val time = start * 1000
-                if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms())
-                    alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, alarm(id))
-                else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, alarm(id))
+                armClassClock(alarms,time,alarm(id))
             }
             prefs
                 .edit()
@@ -256,57 +255,6 @@ internal class Classes(val context: Context) {
 internal fun canAutoRecord(optIn:Boolean,phase:CapturePhase,permission:Boolean,foregroundAllowed:Boolean) =
     optIn && phase == CapturePhase.IDLE && permission && foregroundAllowed
 
-class LessonAlarm : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        val c = Classes(context)
-        if (
-            intent.action == Intent.ACTION_BOOT_COMPLETED ||
-                intent.action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
-        ) {
-            c.rearmCached(restore = true)
-            return
-        }
-        val id = intent.data?.schemeSpecificPart ?: return
-        c.rearmCached(delivered = id)
-        val item = c.lesson(id) ?: return
-        if (item.getLong("starts") * 1000 > System.currentTimeMillis()) return
-        if (canAutoRecord(c.automaticRecording, Recorder.captureState.value.phase,
-            context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED,
-            Build.VERSION.SDK_INT < 30 || MainActivity.visible)) {
-            try {
-                context.startForegroundService(Recorder.automaticIntent(context, id))
-                return
-            } catch (_: RuntimeException) {
-                // The OS can revoke the foreground start exemption after this check.
-            }
-        }
-        promptRecording(c, item)
-    }
-}
-
-internal fun promptRecording(c: Classes, item: JSONObject) {
-    val context = c.context
-    val id = item.getString("id")
-    val confirm =
-        PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, ConfirmLesson::class.java).setData(Uri.fromParts("lesson", id, null)),
-            PendingIntent.FLAG_IMMUTABLE,
-        )
-    c.manager.notify(
-        id,
-        1,
-        Notification.Builder(context, "classes")
-            .setSmallIcon(R.drawable.ic_alan_notification)
-            .setContentTitle(item.getString("course"))
-            .setContentText(if (c.automaticRecording) "自动录音未启动，点此手动开始" else "上课时间到了，点此确认是否录音")
-            .setContentIntent(confirm)
-            .setAutoCancel(true)
-            .build(),
-    )
-}
-
 internal class ClassSync(val c: Classes) {
     private val client = OkHttpClient.Builder().proxySelector(ServiceProxySelector()).followRedirects(false).build()
     private val session = c.prefs.all
@@ -319,7 +267,7 @@ internal class ClassSync(val c: Classes) {
 
     private class ConnectionFailed(cause: IOException) : IOException("无法连接服务器，稍后重试", cause)
 
-    private fun call(path: String, body: RequestBody? = null, advice: Boolean = false): String {
+    private fun call(path: String, body: RequestBody? = null, advice: Boolean = false, quick:Boolean=false): String {
         check(c.identity == identity && identity.isNotEmpty())
         val r =
             Request.Builder()
@@ -330,7 +278,9 @@ internal class ClassSync(val c: Classes) {
             if (advice) r.post(body) else r.put(body)
         }
         try {
-            return client.newCall(r.build()).execute().use {
+            val call=client.newCall(r.build())
+            if(quick)call.timeout().timeout(4,java.util.concurrent.TimeUnit.SECONDS)
+            return call.execute().use {
                 val body = it.body?.string().orEmpty()
                 if (!it.isSuccessful) {
                     val detail = runCatching { JSONObject(body).opt("detail") as? String }.getOrNull()
@@ -390,8 +340,22 @@ internal class ClassSync(val c: Classes) {
 
     companion object {
         private val syncLock = Any()
+        private val requested = java.util.concurrent.atomic.AtomicLong()
+        private var applied = 0L
         // A large classroom upload must not block a time-sensitive reminder.
         private val adviceLock = Any()
+    }
+
+    // Timetable refresh must not wait behind an upload. Discard out-of-order network responses.
+    fun refreshLessons(quick:Boolean=false) {
+        val ticket=requested.incrementAndGet()
+        val rows=JSONArray(call("lessons",quick=quick))
+        synchronized(Classes::class.java) {
+            check(c.identity==identity && identity.isNotEmpty())
+            if(ticket<=applied)return
+            c.replace(rows)
+            applied=ticket
+        }
     }
 
     fun sync(): Unit =
@@ -399,12 +363,7 @@ internal class ClassSync(val c: Classes) {
             if (identity.isEmpty() || c.identity != identity) return
             val dir = c.directory(identity)
             Recorder.recover(dir)
-            val refreshError = runCatching {
-                val rows = JSONArray(call("lessons"))
-                synchronized(Classes::class.java) {
-                    if (c.identity == identity) c.replace(rows) else return
-                }
-            }.exceptionOrNull()
+            val refreshError = runCatching { refreshLessons() }.exceptionOrNull()
             if (refreshError is ConnectionFailed || refreshError is RequestFailed && refreshError.status == 401) {
                 throw refreshError
             }

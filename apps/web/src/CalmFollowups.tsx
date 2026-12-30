@@ -14,7 +14,7 @@ import {FollowQueue,type OriginFor} from './FollowQueue';
 import {ReminderStatus} from './ReminderReceipt';
 import {StudyNow} from './StudyNow';
 
-export function CalmFollowups({historyMode,askAt,originFor,requestedGoal,onGoalOpened,request,onMenu,onAsk,openStudy,settingsOnly=false,adding=false,added,goBook,goExam,showReport}:{historyMode?:boolean;askAt?:(s:StudySource)=>void;originFor?:OriginFor;showReport?:(id:string,conversation:string)=>void;requestedGoal?:string;onGoalOpened?:()=>void;goBook?:(id:string,pageId?:string)=>void;goExam?:(id:string)=>void;adding?:boolean;added?:()=>void;request:Api;onMenu:()=>void;onAsk:(s:string,conversation?:string,state?:MethodState)=>void;openStudy?:(source:StudySource)=>void;settingsOnly?:boolean}){
+export function CalmFollowups({lessonActions,historyMode,askAt,originFor,requestedGoal,onGoalOpened,request,onMenu,onAsk,openStudy,settingsOnly=false,adding=false,added,goBook,goExam,showReport}:{lessonActions?:import("./LessonChange").LessonActions;historyMode?:boolean;askAt?:(s:StudySource)=>void;originFor?:OriginFor;showReport?:(id:string,conversation:string)=>void;requestedGoal?:string;onGoalOpened?:()=>void;goBook?:(id:string,pageId?:string)=>void;goExam?:(id:string)=>void;adding?:boolean;added?:()=>void;request:Api;onMenu:()=>void;onAsk:(s:string,conversation?:string,state?:MethodState)=>void;openStudy?:(source:StudySource)=>void;settingsOnly?:boolean}){
  const [questionRecordings,updateRecordings]=useState<string[]>([])
  const [confirmDelete,setConfirmDelete]=useState(false)
  const [fromClass,showFromClass]=useState(false)
@@ -85,14 +85,14 @@ export function CalmFollowups({historyMode,askAt,originFor,requestedGoal,onGoalO
      {Array.from({length:24},(_,i)=><option key={i} value={i}>{String(i).padStart(2,'0')}:00</option>)}
    </select>
  </label>)}<label>每日建议上限（条）<input type="number" min="1" max="10" value={prefs.daily_limit} onChange={e=>setPrefs({...prefs,daily_limit:Number(e.target.value)})}/></label><button className="calm-primary" disabled={busy}>保存设置</button><StudyNow placement="settings" open={()=>{}} compose={()=>{}}/></form>:<>
- {!historyMode&&<div className="follow-date-today">{new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric'}).format(new Date())+'　'+new Intl.DateTimeFormat('zh-CN',{weekday:'long'}).format(new Date())}</div>}
+ {!historyMode&&<div className="follow-date-today">{new Intl.DateTimeFormat('zh-CN',{timeZone:prefs?.timezone||'Asia/Shanghai',month:'long',day:'numeric'}).format(new Date())+'　'+new Intl.DateTimeFormat('zh-CN',{timeZone:prefs?.timezone||'Asia/Shanghai',weekday:'long'}).format(new Date())}</div>}
  {adding&&<form className="alan-sentence" onSubmit={async e=>{
    e.preventDefault();if(!line.trim()||checking)return
    setChecking(true);setError('')
    try{setPreview(await request('advice/schedule-intent/preview',jsonBody({text:line.trim()})));setSentence(true)}
    catch(e){setError((e as Error).message)}finally{setChecking(false)}
  }}><input autoFocus aria-label="一句话创建任务" placeholder="例如，明晚八点提醒我复习信道容量" maxLength={1000} value={line} disabled={checking} onChange={e=>setLine(e.target.value)}/><button aria-label="查看安排" disabled={!line.trim()||checking}><CalmIcon name={checking?'more':'up'}/></button></form>}
- {openStudy&&goBook&&goExam&&<FollowQueue history={historyMode} ask={askAt} remind={remind} onQuestionRecordings={updateRecordings} originFor={originFor} showReport={showReport} request={request} open={openStudy} goBook={goBook} goExam={goExam}/>}
+ {openStudy&&goBook&&goExam&&<FollowQueue lessonActions={lessonActions} history={historyMode} ask={askAt} remind={remind} onQuestionRecordings={updateRecordings} originFor={originFor} showReport={showReport} request={request} open={openStudy} goBook={goBook} goExam={goExam}/>}
  {!historyMode&&<>
  {openStudy&&<StudyNow placement="follow" questionRecordings={questionRecordings} open={openStudy} compose={onAsk} active={!sentence&&!form&&!selected}/>}
  <MethodFollowups onAsk={onAsk}/>

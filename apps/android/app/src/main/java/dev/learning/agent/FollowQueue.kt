@@ -155,7 +155,9 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
         val q=card.optJSONArray("questions")
         val result=card.optJSONObject("result")?.optJSONArray("answers")
         key(id) {
-            if(kind=="notice"){
+            if(kind=="lesson_change"){
+                LessonChange(client,card.getJSONObject("change"),brief=true){revision++}
+            }else if(kind=="notice"){
                 NoticeHistory(card,read){entry,op->act(entry,op)}
             }else if(kind=="question"||kind=="semester"&&card.optionalText("note_id")!=null&&card.optString("state")=="completed"){
                 FollowEntry(card,read,askMarked,applied==id){entry,op->act(entry,op)}

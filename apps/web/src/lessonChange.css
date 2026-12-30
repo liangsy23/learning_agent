@@ -1,0 +1,29 @@
+.desktop-app .lesson-change{
+ width:100%;max-width:500px;box-sizing:border-box;margin:12px 0;padding:16px 18px;
+ background:#f5f8fe;border-radius:16px;color:#172f53;font-size:15px;line-height:1.55;overflow-wrap:anywhere;
+ container-type:inline-size
+}
+.desktop-app .lesson-change.brief{max-width:none;margin-block:12px}
+.change-from,.change-when,.change-buttons{display:flex;align-items:center;gap:9px}
+.change-from{font-weight:600;line-height:1.45}
+.change-from svg{flex:none;width:18px;height:18px;color:#4776cb}
+.change-when{margin-top:13px}
+.change-when span{font-size:14px;color:#657997}
+.change-when svg{width:16px;height:16px;flex:none;color:#7488a6}
+.change-when strong{font-weight:640;font-size:17px;color:#163661}
+.change-room{color:#34537b;margin-top:2px;font-size:14px}
+.desktop-app .lesson-change p,.desktop-app .lesson-change-status{font-size:13px;color:#566885;margin:6px 0;line-height:1.55}
+.desktop-app .lesson-change p[role=alert]{color:#a23f2b}
+.change-buttons{margin-top:14px}
+.desktop-app .lesson-change .change-buttons button{display:flex;align-items:center;border:0;border-radius:10px;min-height:40px;
+ color:#435b7c;background:transparent;font-size:14px;font-weight:500;padding:7px 14px;cursor:pointer}
+.desktop-app .lesson-change .change-buttons button:first-child{background:#e3ecff;color:#184fb9}
+.desktop-app .lesson-change .change-buttons button:hover{background:#dce8ff;color:#1645a2}
+.desktop-app .study-week-sheet .desktop-row.changed-class{background:#f2f6ff;border-radius:13px;border:0;padding:14px;margin:6px 0;scroll-margin-top:160px}
+.changed-class .class-reminder{color:#2355b0;font-size:14px;margin-top:4px}
+@container(max-width:355px){
+ .change-when{display:block;margin-top:10px}
+ .change-when svg{display:none}
+ .change-when span:before{content:'原定 '}
+ .change-when strong{display:block;margin-top:4px}
+}

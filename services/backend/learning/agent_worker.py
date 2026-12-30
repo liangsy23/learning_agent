@@ -513,6 +513,23 @@ async def execute(key, lease, *, local_turn=None):
             if held:
                 store.finish(key, lease, "completed", held)
                 return
+        if run["payload"].get("change_lesson"):
+            from . import classroom_changes as changes
+            from .chat_attachments import prepare_attachments
+            def read_notice():
+                with sessions() as db:
+                    prior=changes.snapshot(db,run["owner"])
+                if run["payload"].get("attachments"):
+                    _, run["native_images"] = prepare_attachments(run)
+                return {**changes.read_change(run, ref["origin"]), "snapshot":prior, "submitted":run["payload"]["change_lesson"]}
+            store.persist(key,lease,"status",{"label":"核对调课通知和原课次"})
+            try:
+                notice=await study_calls.run(read_notice,cancelled=interrupted,timeout=150)
+            except study_calls.Interrupted:
+                store.finish(key,lease,"cancelled" if interrupted() else "failed",error="未能完成核对，课表与提醒未改动。")
+                return
+            store.finish(key,lease,"completed",lesson_change=notice)
+            return
         if run["payload"].get("semester"):
             from .semester import execute as semester_job
             await semester_job(run,lease,interrupted)

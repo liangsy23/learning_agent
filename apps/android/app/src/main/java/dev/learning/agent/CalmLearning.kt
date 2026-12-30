@@ -102,6 +102,15 @@ internal fun CalmLearning(
     onMessage: (String) -> Unit = {},
 ) {
     var course by rememberSaveable { mutableStateOf("") }
+    var focusLesson by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(client.courseLesson,client.timetable) {
+        val id=client.courseLesson
+        if(id.isNotEmpty()){
+            client.timetable.firstOrNull{it.optString("id")==id && !it.optBoolean("cancelled")}?.let{
+                course=it.getString("course_id");focusLesson=id;client.courseLesson=""
+            }
+        }
+    }
     var courseTab by rememberSaveable { mutableStateOf("notes") } // "notes" | "files" | "attachments"
     var chatHits by remember { mutableStateOf(emptyList<JSONObject>()) }
     var chatHint by remember { mutableStateOf("") }
@@ -216,7 +225,9 @@ internal fun CalmLearning(
     }
 
     val timezone = TimeZone.getTimeZone(client.adviceSettings?.optString("timezone")?.takeIf { it.isNotBlank() } ?: "Asia/Shanghai")
-    val list = rememberLazyListState()
+    val homeScroll=rememberLazyListState()
+    val subScroll=rememberLazyListState()
+    val list=if(inSubpage)subScroll else homeScroll
     val keyboard = LocalSoftwareKeyboardController.current
 
     BackHandler(inSubpage) {
@@ -228,7 +239,7 @@ internal fun CalmLearning(
     val filterKey = listOf(query,course,courseTab,searching,libFilter).joinToString("|")
     var lastFilter by rememberSaveable { mutableStateOf(filterKey) }
     LaunchedEffect(filterKey) {
-        if(lastFilter!=filterKey) { lastFilter=filterKey; list.scrollToItem(0) }
+        if(lastFilter!=filterKey) { lastFilter=filterKey; if(inSubpage)list.scrollToItem(0) }
     }
 
     Column(Modifier.fillMaxSize().background(if (inSubpage) Color(0xFFFAFBFC) else Color.White)) {
@@ -257,6 +268,7 @@ internal fun CalmLearning(
                         }) { Text("新建", fontSize = 14.sp) }
                         CalmIcon("more", "管理课程资料") { manage(FileAssignment(selected?.optionalText("course_id"))) }
                     }
+                    if(focusLesson.isNotBlank())CourseMeeting(client,course,focusLesson)
                     // Sticky Segmented Tabs: Notes | Courseware | Attachments
                     val cNotesCount = notes.count { it.optJSONObject("source")?.optString("course_id") in groupedIds }
                     val cFilesCount = client.files.count { it.courseId in groupedIds && !it.isAttachment() }

@@ -272,6 +272,8 @@ def live(db,owner):
                 datetime.fromtimestamp(card["updated"]/1000,zone).date()<today):
             card["archive"]="filed"
         yield card
+    from .classroom_changes import follow
+    yield from follow(db,owner)
     yield from lesson_items(db,owner,refs)
     for card in question_items(db,owner):
         if card["stamp"] and (today-datetime.fromtimestamp(card["stamp"],zone).date()).days>=3:

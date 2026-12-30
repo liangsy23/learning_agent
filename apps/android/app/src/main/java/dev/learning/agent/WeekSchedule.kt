@@ -101,7 +101,7 @@ internal fun WeekSchedule(
             finally { deleting = false }
         } }) { Text("确认删除") } }, dismissButton = { TextButton(onClick = { deleteTarget = null }, enabled = !deleting) { Text("取消") } }) }
 
-    val zone = ZoneId.systemDefault()
+    val zone = client.studyZone
     val now by produceState(Instant.now()) {
         while (true) {
             delay(30_000)
@@ -198,6 +198,7 @@ internal fun WeekSchedule(
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text(lesson.optString("course"), fontSize = 17.sp, lineHeight = 24.sp, color = if (cancelled) CalmMuted else MaterialTheme.colorScheme.onSurface)
                                 if (details.isNotBlank()) Text(details, fontSize = 12.sp, color = CalmMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                lesson.optJSONObject("change")?.let{Text("调课 · "+reminderDescription(it),fontSize=14.sp,color=CalmBlue)}
                                 if (cancelled) Text("已取消", fontSize = 12.sp, color = CalmMuted)
                             }
                             if (courseId != null) CalmGlyph("forward", Modifier.size(16.dp))
