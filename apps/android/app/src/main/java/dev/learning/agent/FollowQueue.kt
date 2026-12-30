@@ -195,7 +195,10 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
                             if(q==null)act(card,"start") else expanded=if(expanded==id)"" else id
                         })
                     }
-                    if(kind=="exam")add(QueueAction("回到考试"){exam(card.getString("exam"))})
+                    if(kind=="exam"){
+                        val closed=card.optString("state") in listOf("expired","submitted")
+                        add(QueueAction(if(closed)"查看试卷" else "继续作答"){exam(card.getString("exam"))})
+                    }
                     if(kind=="semester"){
                         when(card.optString("state")){
                             "failed","cancelled","interrupted"->add(QueueAction("重新整理",!locked){act(card,"retry")})
@@ -284,7 +287,10 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
         }
     }
     val (finished,open)=other.partition { it.optString("state")=="completed" }
-    val (review,jobs)=open.partition{it.optString("kind") in listOf("question","practice")}
+    val (review,jobs)=open.partition{
+        it.optString("kind") in listOf("question","practice") ||
+                (it.optString("kind")=="exam" && it.optString("state") in listOf("expired","submitted"))
+    }
     listOf("进行中" to jobs,"值得回看" to review,"刚刚完成" to finished).forEach{(title,entries)->
         if(entries.isNotEmpty()){
             Text(title,modifier=Modifier.padding(top=17.dp,bottom=4.dp),fontWeight=FontWeight.SemiBold,fontSize=17.sp)

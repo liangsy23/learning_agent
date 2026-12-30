@@ -223,3 +223,26 @@ def test_choices_get_an_unprimed_key_before_publication(monkeypatch):
     assert result[1].criteria[0].description == "选出B"
     with pytest.raises(HTTPException):
         exams.review_choices(None, None, [first, base, base])
+
+
+def test_followup_does_not_send_students_back_to_an_expired_timer(accounts, monkeypatch):
+    from learning import continuations as feed
+    with sessions() as db:
+        owner = db.scalar(select(User.id).where(User.name == accounts[0][0]))
+        monkeypatch.setattr(feed.time, "time", lambda: 100000)
+        def event(state, end, minutes=5):
+            db.execute(exams.exams.insert().values(id=str(uuid4()), owner=owner,
+                topic="考纲和私有条件不进入跟进", minutes=minutes, delivery={"title": "力学"},
+                source=None, paper=[{"correct_answer": "A"}], answers=[""], revision=0,
+                started_at=end-300, ends_at=end, state=state))
+        event("active",101000)
+        event("active",100000)
+        event("submitted",99000)
+        event("active",10000)
+        event("graded",95000)
+        event("practice",0,0)
+        cards = [card for card in feed.jobs(db,owner) if card["kind"]=="exam"]
+        assert [card["state"] for card in cards] == ["active","expired","submitted","expired"]
+        assert cards[-1]["archive"] == "filed" and "archive" not in cards[1]
+        assert all(card["title"]=="力学" and "paper" not in card for card in cards)
+        assert "考纲" not in str(cards) and "correct_answer" not in str(cards)

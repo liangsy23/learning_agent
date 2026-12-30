@@ -106,6 +106,10 @@
  .alan-desk .desktop-rail .desktop-user{justify-content:center}
  .alan-desk{--reading-side:clamp(300px,35vw,360px)}
 }
+.alan-desk .desktop-topbar .desktop-actions .browse-shortcut{display:none}
+@media(max-width:1024px){
+ .alan-desk .desktop-topbar .desktop-actions .browse-shortcut{display:flex;min-height:41px;padding:6px 9px;font-weight:500;font-size:14px}
+}
 @media(max-width:760px){
  .calm-app.desktop-app.alan-desk{--side:17px;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
  .calm-app.desktop-app.alan-desk .desktop-rail{display:none}
@@ -115,7 +119,8 @@
  .alan-desk .desktop-topbar .desktop-actions :is(.study-add>button,.library-shortcut){
    min-height:41px;min-width:38px;padding:6px;justify-content:center;box-shadow:none;border:0
  }
- .alan-desk .desktop-topbar :is(.study-add>button,.library-shortcut) span{display:none}
+ .alan-desk .desktop-topbar .study-add>button span,.alan-desk .desktop-topbar .desktop-actions .library-shortcut svg{display:none}
+ .alan-desk .desktop-topbar .desktop-actions .library-shortcut span{display:inline;font-size:14px;font-weight:500}
  .alan-desk .desktop-topbar :is(.study-add>button,.library-shortcut) svg{width:20px;height:20px}
  .alan-desk .desktop-mobile-nav{display:grid;grid-template-columns:repeat(4,1fr);border-color:var(--line);padding:3px 0 max(3px,env(safe-area-inset-bottom))}
  .alan-desk .desktop-mobile-nav button{background:transparent;color:#62728d;min-height:55px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11px}

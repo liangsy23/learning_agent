@@ -171,7 +171,7 @@ export function FollowQueue({lessonActions,history,ask,remind,onQuestionRecordin
       c.message_id?<button onClick={()=>open({conversation_id:c.conversation,message_id:c.message_id})}>查看整理结果</button>:
       ['failed','interrupted','cancelled'].includes(c.state||'')?command('retry','重新整理'):
       !c.committing&&['queued','running','recovering'].includes(c.state||'')?command('cancel','停止整理'):null)}
-    {c.exam&&<button onClick={()=>goExam(c.exam!)}>回到考试</button>}
+    {c.exam&&<button onClick={()=>goExam(c.exam!)}>{c.state==='expired'||c.state==='submitted'?'查看试卷':'继续作答'}</button>}
     {c.kind==='research'&&(['failed','interrupted','cancelled'].includes(c.state||'')?command('retry','重试研究'):
       ['running','recovering','waiting_input','queued'].includes(c.state||'')?command('cancel','取消研究'):null)}
     {c.kind==='practice'&&(!c.questions?command('start',busy===c.key?'正在出题…':'试两道新题'):
@@ -206,7 +206,7 @@ export function FollowQueue({lessonActions,history,ask,remind,onQuestionRecordin
  }
  const visible=active.filter(c=>c.kind!=='notice')
  const recent=visible.filter(c=>c.state==='completed')
- const waiting=visible.filter(c=>c.kind==='question'||c.kind==='practice')
+ const waiting=visible.filter(c=>c.kind==='question'||c.kind==='practice'||(c.kind==='exam'&&(c.state==='submitted'||c.state==='expired')))
  const jobs=visible.filter(c=>!recent.includes(c)&&!waiting.includes(c))
  const section=(name:string,list:Card[])=>list.length?<><h2>{name}</h2>{list.map(view)}</>:null
  if(!active.length&&!error&&!lastItem&&!history)return null

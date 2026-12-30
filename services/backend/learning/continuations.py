@@ -203,10 +203,21 @@ def draft_items(db, owner):
 
 
 def jobs(db,owner):
-    for row in db.execute(sa.select(exams).where(exams.c.owner==owner, exams.c.state=="active",
-                                                exams.c.started_at>0).order_by(exams.c.started_at.desc())).mappings():
-        yield item("exam",row.id,row.topic, "继续作答" if row.ends_at>time.time() else "时间已到，查看交卷结果",
-                   exam=row.id,ends=row.ends_at)
+    from .exams import paper_title
+    now = int(time.time())
+    # An expired independent exam is sealed even if nobody opened it to grade.
+    # Only fetch its label and times. Never carry answer keys or ink into a feed.
+    x = exams.c
+    for row in db.execute(sa.select(x.id, x.topic, x.delivery, x.state, x.ends_at).where(
+            x.owner == owner, x.state.in_(("active","submitted")), x.started_at > 0,
+            x.minutes > 0).order_by(x.started_at.desc())).mappings():
+        state = "expired" if row.state == "active" and row.ends_at <= now else row.state
+        reason = {"active":"正在计时", "expired":"已到时，按限时内保存的作答批改",
+                  "submitted":"已交卷，等待批改"}[state]
+        card = item("exam", row.id, paper_title(row), reason, exam=row.id, ends=row.ends_at, state=state)
+        if state != "active" and row.ends_at + 86400 <= now:
+            card["archive"] = "filed"
+        yield card
     a=runs.c
     q=sa.select(a.id,a.conversation_id,a.text,a.state,a.error,a.payload,a.updated).join_from(
         runs,conversations,a.conversation_id==conversations.c.id).where(

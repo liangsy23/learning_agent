@@ -35,6 +35,7 @@ export function LearningHome({visits,resume,togglePin,pinned,record,library,user
    (day(l.starts)===day(now)||l.ends>now)).sort((a,b)=>a.starts-b.starts)
  const today=upcoming.filter(l=>day(l.starts)===day(now))
  const shown=today.length?today:upcoming.filter(l=>day(l.starts)===day(upcoming[0]?.starts||now))
+ const nearest=shown.find(l=>l.ends>now)||shown.at(-1)
  const current=visits[0]
  function meta(v:RecentVisit['item']){
    const id=v.course_id||assets.find(a=>a.id===v.asset_id)?.course_id
@@ -72,7 +73,7 @@ export function LearningHome({visits,resume,togglePin,pinned,record,library,user
       {shown.map(l=>{
         const subject=courses.find(c=>c.id===l.course_id)
         const live=now>=l.starts-15*60&&now<l.ends
-        return <div key={l.id} className={'agenda-slot'+(live?' is-live':'')}>
+        return <div key={l.id} className={'agenda-slot'+(live?' is-live':'')+(l===nearest?' is-next':'')}>
           <time>{clock(l.starts)}</time>
           <div><button onClick={()=>subject?choose(subject):calendar()}>{l.course}</button>
             <small>{[l.location,live?(now>=l.starts?'上课中':Math.ceil((l.starts-now)/60)+' 分钟后上课'):clock(l.ends)+' 下课'].filter(Boolean).join(' · ')}</small>

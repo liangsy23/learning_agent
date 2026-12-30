@@ -309,6 +309,17 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
     try{localStorage.setItem(pinnedKey,JSON.stringify(next))}catch{setNotice('当前浏览器不能记录固定项。')}
   }
   const pinnedItems=pins.map(p=>historyItems.find(h=>objectKey(h.item)===objectKey(p))||{item:p,name:visitName(p)}).filter(v=>v.name);
+  function browseCourses(){
+    if(view!=='schedule'||manage)navigate('schedule');
+    setTimeout(()=>{
+      const panel=document.querySelector<HTMLDetailsElement>('.course-collection');
+      if(panel){
+        panel.open=true;
+        panel.scrollIntoView({block:'start'});
+        panel.querySelector('summary')?.focus({preventScroll:true});
+      }
+    },0)
+  }
   function resumeVisit(item:Visit){
     if(item.book_id){setBookJump({id:item.book_id,pageId:item.page_id});navigate('workbook')}
     else {
@@ -1328,10 +1339,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
              <CalmIcon name="book"/><span className="rail-course-name">{c.name}
                {recents.some(other=>other.name===c.name&&other.id!==c.id)?' · '+c.term:''}</span>
           </button>)}
-          <button className="desk-see-all" onClick={()=>{navigate('schedule');setTimeout(()=>{
-            const panel=document.querySelector<HTMLDetailsElement>('.course-collection');
-            if(panel){panel.open=true;panel.scrollIntoView({block:'start'});panel.querySelector('summary')?.focus({preventScroll:true})}
-          },0)}}><CalmIcon name="learn"/><span>全部课程</span><CalmIcon name="forward"/></button>
+          <button className="desk-see-all" onClick={browseCourses}><CalmIcon name="learn"/><span>全部课程</span><CalmIcon name="forward"/></button>
         </nav>
         {!!pinnedItems.length&&<><div className="desktop-rail-head">已固定</div>
           <nav aria-label="已固定" className="desktop-course-nav">
@@ -1364,6 +1372,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
         <div className="desktop-actions">
           {view==='chat'&&<div className="dialogue-tools" ref={setHistoryHost}/>}
           {view==='schedule'&&!manage&&<>
+            <button className="browse-shortcut" aria-label="全部课程" onClick={browseCourses}>课程</button>
             <button className="library-shortcut" aria-label="资料库" onClick={()=>navigate('library')}><CalmIcon name="folder"/><span>资料库</span></button>
             <div className="study-add" ref={addMenu}>
               <button aria-label="添加" aria-expanded={courseAdd} onClick={()=>setCourseAdd(v=>!v)}><CalmIcon name="plus"/><span>添加</span></button>
