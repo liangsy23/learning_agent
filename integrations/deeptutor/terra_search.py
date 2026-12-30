@@ -26,15 +26,18 @@ def install_terra_search():
         r = httpx.post(root.copy_with(path="/v1/search"), json={"query": query},
                        headers={"Authorization": "Bearer " + config.get_api_key()},
                        timeout=49, trust_env=False, follow_redirects=False)
-        docs = r.raise_for_status().json()["sources"][:max(1, min(int(max_results), 10))]
+        data = r.raise_for_status().json()
+        provider = "deepseek" if data.get("provider") == "deepseek" else "openai"
+        label = "DeepSeek" if provider == "deepseek" else "OpenAI"
+        docs = data["sources"][:max(1, min(int(max_results), 10))]
         answers, refs, results = [], [], []
         for n, doc in enumerate(docs, 1):
             title, url = doc["title"], doc["url"]
             answers.append(f"[{n}] {title} {url}")
-            fields = dict(title=title, url=url, snippet="", source="OpenAI web search")
+            fields = dict(title=title, url=url, snippet="", source=f"{label} web search")
             refs.append(Citation(id=n, reference=f"[{n}]", **fields))
             results.append(SearchResult(**fields))
-        return WebSearchResponse(query=query, provider="openai", model=config.model,
+        return WebSearchResponse(query=query, provider=provider, model="deepseek-search" if provider == "deepseek" else config.model,
             timestamp=datetime.now(timezone.utc).isoformat(), metadata={"finish_reason": "stop"},
             answer="以下仅为检索线索，请用 web_fetch 核对原文。\n" + "\n".join(answers),
             citations=refs, search_results=results)

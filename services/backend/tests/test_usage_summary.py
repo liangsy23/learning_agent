@@ -17,7 +17,7 @@ def send(body, response, *, chat=False):
         async def read_body():
             return {"model":gateway.MODEL, **body}
         async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _:response)) as http:
-            req = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(http=http)),json=read_body,
+            req = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(router=gateway.ProviderRouter(http, None))),json=read_body,
                                   url=SimpleNamespace(path="/v1/chat/completions" if chat else "/v1/responses"))
             result = await gateway.generate(req)
             if body.get("stream"):

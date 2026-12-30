@@ -226,7 +226,13 @@ function snapshot(v,path=null,grading=false,previewMode=''){
   g.closePath();g.clip()
  }
  g.drawImage(c,x0*c.width,y0*c.height,cx,cy,0,0,tmp.width,tmp.height);
- return {url:tmp.toDataURL('image/jpeg',.93),side:v===left?'题目':'作答',number:v===left?srcNo():book.at+1,full:!path}
+ const image={url:tmp.toDataURL('image/jpeg',.93),side:v===left?'题目':'作答',number:v===left?srcNo():book.at+1,full:!path};
+ if(v===right&&!previewMode){
+  // Keep the ink shown in this exact crop, even if the user keeps writing.
+  const strokes=page().strokes.filter(s=>s.tool!=='erase'&&!(s.layer==='revision'&&Assignment.hideEdits));
+  image.inkIds=inkParts({strokes},[x0*W,y0*H,x1*W,y1*H]).map(part=>part.id).filter(Boolean)
+ }
+ return image
 }
 function attach(v){
  const pointers=new Map();let gesture=null,penId=null;

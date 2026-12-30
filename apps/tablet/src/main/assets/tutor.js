@@ -173,6 +173,9 @@ async function send(){
  const answer=pictures.find(img=>img.gradeMap);
  if(firstGrade&&(!answer||pictures.filter(img=>img.side==='作答').length!==1))return notify('请添加右侧作答截图。如为旧记录，请重新批改。',4500);
  if(firstGrade&&!gradeTarget(answer.gradeMap))return notify('作答已经变动，请重新选取要批改的内容。',4200);
+ const pageId=answer?.gradeMap.pageId||pictures.find(i=>i.side==='作答')?.pageId||s.pageId;
+ // Older screenshots have no ink IDs. Keep their replies without guessing from the current page.
+ const ids=answer?.gradeMap?.ids||[...new Set(pictures.filter(i=>i.side==='作答'&&i.pageId===pageId).flatMap(i=>i.inkIds||[]))];
  const labels=pictures.map((img,i)=>'图 '+(i+1)+'：'+img.side).join('，');
  const pair=s.turns.slice(-2);
  const history=pair.length===2&&pair[0].me&&!pair[1].me&&pair.every(t=>t.online===true)
@@ -183,10 +186,8 @@ async function send(){
   if(s.cancelled)return;
   if(typeof reply?.text!=='string'||!reply.text.trim())throw Error((reply?.limited?'本次已达 模型输出上限，':'')+'未收到有效回答，请核对用量后再决定是否重试。');
   const result=firstGrade?await applyGrade(s,answer,reply):reply;
-  const pageId=answer?.gradeMap.pageId||pictures.find(i=>i.side==='作答')?.pageId||s.pageId;
   const target=s.book===book.id&&book.pages.find(p=>p.id===pageId);
   if(target){
-   const ids=answer?.gradeMap?.ids||target.strokes.map(s=>s.id);
    target.help||=[];
    s.help||=/提示|线索/.test(content)?'受助 · 提示':'受助 · 示范';
    if(s.firstReview&&!target.firstReview)target.firstReview=s.firstReview;

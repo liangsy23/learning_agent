@@ -51,7 +51,7 @@ android {
         applicationId = providers.gradleProperty("alanApplicationId").getOrElse("dev.learning.agent.lan")
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
+        versionCode = 28
         versionName = "0.9.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

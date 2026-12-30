@@ -3,7 +3,7 @@
 Run separately from the public ASGI app. Bind only to the private Docker bridge.
 The OpenAI key is mounted here alone. Clients authenticate with an internal key.
 """
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 import hmac
 import json
 import logging
@@ -29,15 +29,85 @@ def secret(name):
     return value
 
 
+DEEPSEEK = "https://api.deepseek.com/responses"
+FLASH = "deepseek-flash"
+SEARCH_API = "https://api.deepseek.com/v1/tools/search"
+
+
+def deepseek_request(data):
+    if data.get("previous_response_id"):
+        raise HTTPException(503, "A stored provider conversation cannot be transferred")
+    body = {**data, "model": FLASH}
+    for key in ("include", "prompt_cache_key", "prompt_cache_retention", "service_tier", "safety_identifier"):
+        body.pop(key, None)
+    items = body.get("input")
+    if isinstance(items, list):
+        # Never forward provider-specific reasoning or opaque item references.
+        if any(isinstance(item, dict) and item.get("type") == "item_reference" for item in items):
+            raise HTTPException(503, "A stored provider item cannot be transferred")
+        body["input"] = [item for item in items if not isinstance(item, dict) or item.get("type") != "reasoning"]
+    effort = (body.get("reasoning") or {}).get("effort")
+    if effort:
+        body["reasoning"] = {"effort": {"minimal": "low", "medium": "high", "xhigh": "max"}.get(effort, effort)}
+    return body
+
+
+class ProviderRouter:
+    """Fail over before emitting a response. Never replay a started stream."""
+
+    def __init__(self, primary, fallback):
+        self.primary = primary
+        self.fallback = fallback
+        self.retry_after = 0.0
+
+    async def send(self, data, *, timeout=240):
+        async def post(client, url, body):
+            req = client.build_request("POST", url, json=body, timeout=httpx.Timeout(timeout, connect=15))
+            return await client.send(req, stream=bool(body.get("stream")))
+
+        if self.fallback is None:
+            return await post(self.primary, UPSTREAM, data)
+        if time.monotonic() >= self.retry_after:
+            wait = 20
+            try:
+                res = await post(self.primary, UPSTREAM, data)
+                status = res.status_code
+                if status not in (401, 402, 408, 429) and status < 500:
+                    return res
+                try:
+                    if status in (402, 429):
+                        detail = json.loads(await res.aread()).get("error") or {}
+                        exhausted = ("credit_balance_exhausted", "insufficient_quota", "billing_hard_limit_reached")
+                        if status == 402 or detail.get("code") in exhausted or detail.get("type") in exhausted:
+                            wait = 900
+                except (ValueError, AttributeError):
+                    pass
+                finally:
+                    await res.aclose()
+            except httpx.TransportError:
+                status = "transport"
+            self.retry_after = max(self.retry_after, time.monotonic() + wait)
+            log.warning("Primary unavailable status=%s, using DeepSeek for %ss", status, wait)
+        if any(t.get("type") == "web_search" for t in data.get("tools") or []):
+            # Responses search may return generated text without machine-readable sources.
+            return await post(self.fallback, SEARCH_API, {"query": data["input"], "count": 8})
+        return await post(self.fallback, DEEPSEEK, deepseek_request(data))
+
+
 @asynccontextmanager
 async def lifespan(app):
     app.state.access = "Bearer " + secret("ALAN_GATEWAY_TOKEN")
-    async with httpx.AsyncClient(
-        headers={"authorization": "Bearer " + secret("ALAN_OPENAI_KEY")},
-        timeout=httpx.Timeout(240, connect=15), trust_env=False, follow_redirects=False,
-        proxy=os.getenv("ALAN_OPENAI_PROXY") or None,
-    ) as client:
-        app.state.http = client
+    async with AsyncExitStack() as stack:
+        async def provider(key, proxy=None):
+            return await stack.enter_async_context(httpx.AsyncClient(
+                headers={"authorization": "Bearer " + secret(key)},
+                trust_env=False, follow_redirects=False, proxy=proxy,
+            ))
+        primary = await provider("ALAN_OPENAI_KEY", os.getenv("ALAN_OPENAI_PROXY") or None)
+        fallback = None
+        if os.getenv("ALAN_DEEPSEEK_KEY_FILE") or os.getenv("ALAN_DEEPSEEK_KEY"):
+            fallback = await provider("ALAN_DEEPSEEK_KEY")
+        app.state.router = ProviderRouter(primary, fallback)
         yield
 
 
@@ -118,7 +188,6 @@ def models():
 def search_sources(packet):
     # Accept only links actually emitted by the hosted search tool, never URLs
     # parsed out of generated prose. The research reader verifies each document.
-    seen = set()
     docs = []
     for item in packet.get("output", []):
         if item.get("type") == "web_search_call" and item.get("status") == "completed":
@@ -129,8 +198,13 @@ def search_sources(packet):
     citations = [a for m in packet["output"] if m.get("type") == "message"
                  for p in m.get("content", []) for a in p.get("annotations", [])
                  if a.get("type") == "url_citation" and a.get("url") in urls]
+    return source_links(citations + docs)
+
+
+def source_links(docs):
+    seen = set()
     results = []
-    for doc in citations + docs:
+    for doc in docs:
         url = doc.get("url") or ""
         try:
             parsed = urlsplit(url)
@@ -153,17 +227,21 @@ async def search(request: Request):
         raise HTTPException(422, "Invalid query")
     started = time.monotonic()
     try:
-        r = await request.app.state.http.post(UPSTREAM, timeout=45, json={
+        r = await request.app.state.router.send({
             "model": MODEL, "store": False, "reasoning": {"effort": "low"},
             "tools": [{"type": "web_search"}], "tool_choice": "required",
             "include": ["web_search_call.action.sources"],
             "instructions": "Search once using the query. Cite up to five original sources. Return only their titles and citations.",
             "input": query,
-        })
+        }, timeout=45)
         packet = r.raise_for_status().json()
-        sources = search_sources(packet)
+        if str(r.request.url) == SEARCH_API:
+            sources = source_links(packet["results"])
+            packet = {"model": "deepseek-search", "status": "completed"}
+        else:
+            sources = search_sources(packet)
         report(packet, started, "search", "low")
-        return {"sources": sources}
+        return {"sources": sources, "provider": "deepseek" if str(r.request.url) == SEARCH_API else "openai"}
     except (ValueError, TypeError, KeyError, AttributeError, httpx.HTTPError):
         report({"status":"failed"},started,"search","low")
         raise HTTPException(502, "Search unavailable") from None
@@ -177,7 +255,7 @@ def report(packet, started, route, effort, first=None):
         return value if type(value) is int and value>=0 else None
     cached = numeric(details.get("cached_tokens")) if isinstance(details,dict) else None
     model = packet.get("model")
-    if not isinstance(model,str) or not model.startswith(MODEL + "-") or len(model)>128:
+    if not isinstance(model,str) or not model.startswith((MODEL + "-", FLASH, "deepseek-search")) or len(model)>128:
         model = MODEL
     status = packet.get("status")
     if status not in ("completed","failed","incomplete","cancelled","interrupted"):
@@ -215,14 +293,14 @@ async def generate(request: Request):
         scenario="vision"
     elif data.get("tools"):
         scenario="tools"
-    client = request.app.state.http
     try:
-        res = await client.send(client.build_request("POST", UPSTREAM, json=data), stream=stream)
+        res = await request.app.state.router.send(data)
     except httpx.HTTPError:
         report({"status":"failed"},start,scenario,effort)
         raise HTTPException(502, "Model connection failed") from None
+    selected = FLASH if res.request.url.host == "api.deepseek.com" else MODEL
     if res.is_error:
-        report({"status":"failed"},start,scenario,effort)
+        report({"status":"failed", "model":selected},start,scenario,effort)
         try:
             error = json.loads(await res.aread()).get("error") or {}
         except (ValueError, AttributeError):
@@ -232,14 +310,14 @@ async def generate(request: Request):
         # No provider message: some include credentials or material.
         code = error.get("code")
         log.warning("Terra error status=%s type=%s param=%s", res.status_code, code, error.get("param"))
-        return JSONResponse({"error": {"message": "Terra request failed", "code": code,
+        return JSONResponse({"error": {"message": "Model request failed", "code": code,
                                        "param": error.get("param"), "type": error.get("type")}},
                             status_code=res.status_code)
     if stream:
         async def events():
             first=None
             reported=False
-            model=MODEL
+            model=selected
             terminal={"response.completed":"completed","response.failed":"failed",
                       "response.incomplete":"incomplete","response.cancelled":"cancelled","error":"failed"}
             try:
