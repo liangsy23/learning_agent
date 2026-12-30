@@ -91,3 +91,99 @@
  .embedded #top #title{min-width:0}
 }
 @media(max-height:500px){.embedded #top{height:45px}}
+
+/* One toolbar belongs to the host. The shelf starts at the student's filters. */
+.embedded .alanShelf.work-index{
+ width:100%;margin:0 auto;max-width:none;
+ padding:0 max(clamp(22px,5.2vw,64px),calc((100% - 1012px) / 2)) 32px;
+ font:14px/1.5 Inter,"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:#172a43
+}
+.embedded .work-index .sh-toolbar{
+ display:flex;align-items:center;gap:10px;padding-bottom:16px;margin:0;border-bottom:1px solid #e5ebf3
+}
+.embedded .work-index .sh-course {max-width:min(39%,245px);flex:0 1 auto}
+.embedded .work-index .sh-toolbar :is(select,#taskCourse){
+ background:#f4f6fa;border:0;padding:0 32px 0 12px;color:#334866;
+ border-radius:8px;min-height:35px;font:inherit;cursor:pointer;max-width:100%;
+}
+.embedded .work-index #taskCourse{width:110px}
+.embedded .work-index #taskCourse:has(option:not(:first-child):checked){width:auto}
+.embedded .work-index .sh-toolbar .order select{background:none;font-size:13px;padding-left:5px;color:#667a97}
+.embedded .work-index .work-count{margin-left:auto;color:#6c7e96;font-size:13px;white-space:nowrap}
+.embedded .work-index .sh-task{border-bottom:1px solid #e6edf5;display:flex;align-items:center;gap:8px}
+.embedded .work-index .sh-open{display:flex;align-items:center;flex:1;gap:20px;min-width:0;min-height:108px;padding:18px 4px}
+.embedded .work-index .sh-task .sh-stack{flex:1;display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
+.embedded .work-index .sh-stack :is(b,small){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;overflow-wrap:anywhere;max-width:100%}
+.embedded .work-index .sh-stack b{font-weight:600;font-size:16px;line-height:1.45}
+.embedded .work-index .sh-stack small{font-size:13px;color:#647894;font-weight:400}
+.embedded .work-index .hand-cover{width:116px;height:73px;border-radius:8px;background:#f8fafc;border:1px solid #dbe5f1;box-shadow:0 2px 4px #12274c06;flex:none}
+.embedded .work-index .sh-meta{display:flex;font-size:13px;color:#475e7e;flex:none;white-space:nowrap}
+.embedded .work-index .sh-meta [data-state]::before{width:6px;height:6px}
+.embedded .work-index button.sh-edit{border:0;color:#73859e;background:none}
+.embedded .work-index button.sh-edit:is(:hover,:focus-visible){background:#eef3fb;color:#2657bb}
+.embedded #hub .work-index .sh-hint button{background:none;font-size:13px;color:#536785;padding:0 3px}
+@media(max-width:670px){
+ .embedded .alanShelf.work-index{padding:8px 17px 26px}
+ .embedded .work-index .sh-toolbar{gap:6px;padding-bottom:12px}
+ .embedded .work-index .sh-toolbar :is(#taskCourse,select){font-size:13px;padding:0 23px 0 8px;min-height:37px}
+ .embedded .work-index .sh-toolbar .order{margin-left:auto}
+ .embedded .work-index .work-count{display:none}
+ .embedded .work-index .sh-task{gap:0}
+ .embedded .work-index .sh-open{gap:12px;min-height:84px;padding:14px 0;position:relative}
+ .embedded .work-index .hand-cover{width:78px;height:55px}
+ .embedded .work-index .sh-task .sh-stack{gap:5px}
+ .embedded .work-index .sh-task .sh-stack b{font-size:15px}
+ .embedded .work-index .sh-task .sh-stack small{font-size:12px}
+ .embedded .work-index .sh-meta{font-size:12px}
+ .embedded .work-index button.sh-edit{min-width:32px;width:32px}
+}
+@media(max-width:398px){
+ .embedded .work-index .hand-cover{width:57px;height:45px}
+ .embedded .work-index .sh-toolbar select{max-width:94px}
+}
+@media(max-width:330px){.embedded .work-index .hand-cover{display:none}}
+/* A desktop answer and its source must stay simultaneously readable. */
+@media(min-width:840px){
+ .embedded body:has(#tutor:not(.small):not([hidden])){--answer-width:clamp(346px,36vw,465px)}
+ .embedded body:has(#tutor:not(.small):not([hidden])) #split{margin-right:var(--answer-width)}
+ .embedded body:has(#tutor:not(.small):not([hidden])) #tools{
+  max-width:calc(100vw - var(--answer-width) - 16px);overflow-x:auto;scrollbar-width:thin
+ }
+ .embedded #tutor:not(.small){
+  left:auto!important;top:56px!important;right:0;bottom:0;
+  width:var(--answer-width)!important;height:auto!important;
+  border-radius:0;box-shadow:none;border-width:0 0 0 1px;
+ }
+ .embedded #tutor:not(.small) #handle{cursor:default;touch-action:auto;padding:11px 14px;border-bottom:0}
+ .embedded #tutor:not(.small) #tutorTitle{margin-right:auto;font-size:16px}
+ .embedded #tutor:not(.small) :is(#resize,#handle>svg,#min){display:none}
+}
+.embedded #tutor #previews:has(img){height:82px;min-height:76px;margin:6px 14px;gap:8px}
+.embedded #tutor #previews .work-focus{position:relative;display:block;padding:4px 32px 27px 5px;background:#f5f8fc;border:0}
+.embedded #tutor #previews .work-focus .tag{font-weight:400;background:none;color:#46648e;font-size:12px;padding:5px 8px}
+.embedded #tutor #previews .crop-only{position:absolute;bottom:0;right:2px;min-height:26px;padding:2px 6px;color:#2452a7;background:none;font-size:12px}
+.embedded #tutor #previews .append{min-width:53px;padding:3px;font-size:12px;color:#536d90;border-color:#d2ddea;border-style:solid}
+.embedded #talk{font-size:15px;line-height:1.78;padding:8px 16px}
+.embedded #talk .msg:not(.me){padding:5px 0 12px;background:none}
+.embedded #talk .msg.me{width:fit-content;margin:10px 0 10px auto;color:#203149;background:#f1f4f7}
+.embedded #talk .katex-display{max-width:100%;overflow-x:auto;overflow-y:hidden;margin:3px 0;padding:4px 0}
+.embedded #talk .katex{font-size:1.07em}
+.embedded #talk .open-notebook{display:block;color:#244b82;padding:8px 12px;background:#edf3fe;margin-top:7px;text-align:left;border-radius:9px}
+.embedded #talk .vaultHint{line-height:1.6;font-size:13px}
+.embedded #tutor #compose{border-radius:17px;background:#fff;box-shadow:0 4px 22px #142c4708}
+.embedded #tutor #actions{flex-wrap:wrap;padding:5px 14px}
+.embedded #tutor #actions :is(button,select){height:33px;min-height:33px;font-size:13px;font-weight:400}
+.embedded #tutor.answered #actions button:not(:only-child){background:none}
+.embedded #tutor #bookMic{min-width:42px}
+@media(max-width:839px){
+ .embedded #tutor:not(.small){border-radius:16px 16px 0 0}
+ .embedded #tutor:not(.small) #resize{display:none}
+ .embedded #tutor #previews:has(img){height:62px;min-height:62px}
+ .embedded #tutor.answered #previews:has(img){height:42px;min-height:42px}
+ .embedded #tutor.answered #previews .work-focus .tag{position:static}
+ .embedded #tutor.answered #previews .work-focus{display:flex;align-items:center;padding:0 30px 0 4px}
+ .embedded #tutor.answered #previews .work-focus img{width:50px}
+ .embedded #tutor.answered #previews .crop-only{display:none}
+ .embedded #tutor #actions{gap:4px}
+ .embedded #tutor #actions :is(button,select){padding-inline:6px}
+}

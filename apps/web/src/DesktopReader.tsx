@@ -17,6 +17,7 @@ import ChatMarkdown from './ChatMarkdown';
 type Props={
   onCrop:(crop:Crop)=>void;
   book?:(source:StudySource)=>void;
+  original?:(id:string,pageId?:string)=>void;
   returnLabel:string;
   target?:ReaderTarget;
   onPosition:(p:PdfPosition)=>void;
@@ -67,7 +68,7 @@ function stripDuplicateH1(content:string,title:string){
 }
 
 export function DesktopReader({
-  returnLabel,target,onPosition,onTargetReady,onOpenSource,onCrop,book,onReturnCrop,relatedAssets,relatedNotes,linkedNotes,onManage,courseName,assistant,initialCompanion=false,
+  returnLabel,target,onPosition,onTargetReady,onOpenSource,onCrop,book,original,onReturnCrop,relatedAssets,relatedNotes,linkedNotes,onManage,courseName,assistant,initialCompanion=false,
   onCloseAssistant,onLibrary,onLearn,onReplay,onOpenAsset,onOpenNote,onDoubt,onRecord,onResume,
   request,source,userKey,sync,onChange,onSaved,onAsk,explain,
 }:Props){
@@ -88,6 +89,19 @@ export function DesktopReader({
   const [note,setNote]=useState<Note|null>(null),[material,setMaterial]=useState<any>(null);
   const [title,setTitle]=useState(draft?.title||''),[content,setContent]=useState(draft?.content||'');
   const [editing,setEditing]=useState(!!draft||source.note_id==='new');
+  const [entryIndex,setEntryIndex]=useState(0);
+  const entry=note?.additions?.[entryIndex]||note?.additions?.[0];
+  async function undoAddition(id:string){
+    if(busy||editing||dirty)return;
+    setBusy(true);setError('');
+    try{
+      const n:Note=await request('workspace/note-additions/'+id+'/undo',jsonBody({}));
+      if(n.id!==note?.id)throw Error('请刷新笔记核对。');
+      setEntryIndex(0);
+      setNote(n);setTitle(n.title);setContent(n.content||'');onSaved()
+    }catch(e){setError(e instanceof Error?e.message:'暂未撤销，请重试。')}
+    finally{setBusy(false)}
+  }
   const [comparison,setComparison]=useState<Note>();
   const [wide,setWide]=useState(()=>window.innerWidth>=900)
   const panel=useRef<HTMLElement>(null)
@@ -426,6 +440,19 @@ export function DesktopReader({
                 查看原课件 · 第 {note.source.page||1} 页
               </a>}
               <LinkedStudy key={note.id} source={note.source} open={onOpenSource} ask={(text,hint)=>onAsk(note.source,text,hint)}/>
+              {entry&&<div className="addition-source">
+                {(note.additions?.length||0)>1&&<select aria-label="阿蓝添加的内容" value={entry.id}
+                  onChange={e=>setEntryIndex(note.additions!.findIndex(i=>i.id===e.target.value))}>
+                  {note.additions?.map((e,i)=><option value={e.id} key={e.id}>{i===0?'最近添加 · ':''}{e.source.name||e.title} {e.source.number?'第 '+e.source.number+' 页':''}</option>)}
+                </select>}
+                {entry.source.book_id&&original&&<button onClick={()=>original(entry.source.book_id!,entry.source.page_id)}>
+                  原作业 · {entry.source.name} · 第 {entry.source.number} 页 ↗</button>}
+                {entry.source.links?.length?<details><summary>查看依据 · {entry.source.links.length}</summary>
+                  {entry.source.links.map((link,i)=><button key={i} onClick={()=>onOpenSource(link.source)}>{link.label}</button>)}
+                </details>:null}
+                {entry.intact?<button className="addition-undo" disabled={busy} onClick={()=>void undoAddition(entry.id)}>撤销这次添加</button>:
+                  <small>这段内容已变动，请在原文核对。</small>}
+              </div>}
               <ChatMarkdown text={renderedNoteBody} note/>
             </article>
           ):<p className="desktop-muted">正在读取笔记…</p>

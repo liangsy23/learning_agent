@@ -47,6 +47,12 @@ internal fun Workbook(client: Client, visible: Boolean, openSource: (JSONObject)
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf"), editor::saved)
     var wave by remember(owner){mutableStateOf<JSONObject?>(null)}
+    var dictate by remember(owner){mutableStateOf("")}
+    if (visible && dictate.isNotEmpty()) dev.learning.agent.SpeechPractice(client, {dictate=""}, dictation=true, submitLabel="放入草稿") { text->
+        editor.putDictation(dictate,text)
+        dictate=""
+    }
+    SideEffect { editor.dictate={dictate=it} }
     wave?.let{ dev.learning.agent.WaveDialog(it,client){wave=null} }
     SideEffect { editor.openSource = openSource; editor.openExam=openExam; editor.onWriting=onWriting; editor.wave={wave=it} }
     LaunchedEffect(jump,visible){if(visible&&jump!=null)editor.jump(jump)}
@@ -85,6 +91,11 @@ private class WorkbookHost(
     private var preparing = false
     lateinit var onWriting:(Boolean)->Unit
     lateinit var openExam: ()->Unit
+    lateinit var dictate: (String)->Unit
+    fun putDictation(id:String,text:String){
+        val script="window.bookDictated?.("+JSONObject.quote(id)+","+JSONObject.quote(text)+")"
+        web?.evaluateJavascript(script,null)
+    }
     lateinit var wave: (JSONObject)->Unit
     private var pendingJump:JSONObject?=null
     private var lastJump:JSONObject?=null
@@ -208,6 +219,7 @@ private class WorkbookHost(
                 val params = message.optJSONObject("params") ?: JSONObject()
                 when (message.getString("method")) {
                     "settings", "config" -> JSONObject().put("enabled", true).put("connected", true).put("embedded", true)
+                    "dictate" -> { dictate(params.getString("id")); JSONObject() }
                     "ask" -> client.askWorkbook(owner, params)
                     "openExam" -> { openExam(); JSONObject() }
                     "wave" -> { wave(params); JSONObject() }
@@ -216,7 +228,9 @@ private class WorkbookHost(
                     "availableSources" -> client.workbookSources()
                     "openSource" -> {
                         val source = JSONObject()
-                        if (params.has("asset_id")) {
+                        if (params.has("note_id")) {
+                            source.put("note_id",java.util.UUID.fromString(params.getString("note_id")).toString())
+                        } else if (params.has("asset_id")) {
                             val asset = java.util.UUID.fromString(params.getString("asset_id")).toString()
                             val file = client.files.firstOrNull { it.id == asset }
                                 ?: throw Problem("这份资料当前不可用，请刷新课程资料。")

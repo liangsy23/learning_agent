@@ -1,3 +1,4 @@
+import {SpeechPractice} from './SpeechPractice';
 import {WaveEntry} from './WorkspaceMethods';
 import {listOriginals,readOriginal} from './inkArchive';
 import type {CourseAsset} from './CourseFiles';
@@ -86,6 +87,9 @@ export function Workbook({openBinding,user,request,jump,courses,visible,onWritin
   }
   const [scope,setScope]=useState('');
   const frame=useRef<HTMLIFrameElement>(null);
+  const target=useRef(open);target.current=open;
+  const [dictate,setDictate]=useState('');
+  useEffect(()=>{if(!visible)setDictate('')},[visible]);
   const bindingCallback=useRef(openBinding);bindingCallback.current=openBinding;
   const writingCallback=useRef(onWriting);writingCallback.current=onWriting;
   useEffect(()=>{
@@ -95,6 +99,8 @@ export function Workbook({openBinding,user,request,jump,courses,visible,onWritin
     });
     const receive=(event:MessageEvent)=>{
       if(event.source!==frame.current?.contentWindow||event.origin!==location.origin)return;
+      if(event.data?.type==='book-openSource'&&/^[0-9a-f-]{36}$/i.test(event.data?.note)){target.current({note_id:event.data.note});return}
+      if(event.data?.type==='book-dictate'){setDictate(event.data.id);return}
       if(event.data?.type==='book-open-sources'){bindingCallback.current();return}
       if(event.data?.type==='book-ready'){setReady(true);return;}
       if(event.data?.type==='book-wave'){
@@ -181,6 +187,9 @@ export function Workbook({openBinding,user,request,jump,courses,visible,onWritin
   if(!scope)return null;
   return <><iframe title="阿蓝作业本" ref={frame} hidden={!visible} className="workspace-workbook"
     data-alan-scope={scope} src={'/report/workbook/index.html?embedded=1&scope='+scope}/>
+    {dictate&&visible&&<SpeechPractice dictate available={4600} onClose={()=>setDictate('')} onSend={text=>{
+      (frame.current?.contentWindow as any)?.bookDictated?.(dictate,text);setDictate('')
+    }}/>}
     {wave&&visible&&<DesktopDialog title="作业波形试算" close={()=>setWave(undefined)}>
       {wave.selectionImage?.startsWith('data:image/jpeg;base64,')&&<figure style={{margin:'0 0 12px'}}>
         <figcaption>本次作答选区</figcaption>

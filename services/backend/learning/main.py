@@ -78,6 +78,8 @@ app.include_router(exams_router)
 app.include_router(voice_router)
 app.include_router(tools_router)
 app.include_router(study_tools_router)
+from . import note_additions
+app.include_router(note_additions.router)
 app.include_router(workspace.router)
 app.include_router(visual_study.router)
 app.include_router(ink_review.router)

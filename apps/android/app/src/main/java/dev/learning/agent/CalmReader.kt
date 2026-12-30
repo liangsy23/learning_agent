@@ -178,14 +178,16 @@ internal fun CalmReader(
     LaunchedEffect(client.lastConsumedRef,boxId) {
         if(boxId.isNotBlank() && client.lastConsumedRef==boxId){selectedRegion=null;boxId=""}
     }
-    fun pageQuestion(box:PdfRegion?=selectedRegion?.takeIf{boxId.isNotBlank()}):JSONObject {
+    val courseForPaper = initial.optionalText("course_id")
+    val pageFromBox: (PdfRegion?) -> JSONObject = { box ->
         val material=JSONObject().put("revision",pdfRevision)
         if(box!=null && paper!=null)material.put("selection",paper.selection(box))
-        return JSONObject().put("_paper",true).put("_box",boxId).put("workspace",material)
+        JSONObject().put("_paper",true).put("_box",boxId).put("workspace",material)
             .put("asset_id",asset).put("asset_name",initialName)
-            .put("course_id",association().optionalText("course_id")).put("page",box?.page?:page)
+            .put("course_id",courseForPaper).put("page",box?.page?:page)
             .put("resume_page",box?.page?:page).put("resume_viewport",JSONObject(viewport.toString()))
     }
+    fun pageQuestion()=pageFromBox(selectedRegion?.takeIf{boxId.isNotBlank()})
     LaunchedEffect(companionVisible,boxId,page,paper?.version,pdfRevision,client.lastConsumedRef) {
         if(companionVisible && paper!=null && (boxId.isBlank() || boxId!=client.lastConsumedRef))
             client.chatContext=pageQuestion()
@@ -208,15 +210,15 @@ internal fun CalmReader(
         withFrameNanos { }
         client.actionReady(initial,page,confirmed)
     }
-    fun savePosition() {
-        if (!canRemember || scrubbing) return
+    val displayTitle = note?.optString("title") ?: material?.optString("name") ?: initialName.ifBlank { "学习资料" }
+    val savePosition: () -> Unit = save@{
+        if (!canRemember || scrubbing) return@save
         val s = association()
         val filtered = JSONObject()
         listOf("note_id", "asset_id", "course_id", "course", "name", "page", "recording_id", "segment").forEach {
             if (!s.isNull(it)) filtered.put(it, s.get(it))
         }
         val pos = if (noteKey.isNotBlank()) noteScrollY else scroll.value
-        val displayTitle = note?.optString("title") ?: material?.optString("name") ?: initialName.ifBlank { "学习资料" }
         client.saveReadingPosition(filtered, displayTitle, pos) { positionPending = !it }
     }
 
@@ -441,7 +443,7 @@ internal fun CalmReader(
         if (positionPending && canRemember) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("阅读位置还没同步。", Modifier.weight(1f), color = CalmMuted, fontSize = 13.sp)
-                TextButton(onClick = ::savePosition) { Text("重试") }
+                TextButton(onClick = savePosition) { Text("重试") }
             }
         }
         if (error.isNotBlank() && annotation == null) {
@@ -497,6 +499,45 @@ internal fun CalmReader(
                 savePosition();open(target)
             }}){Text("查看出处 · 第 "+src.optInt("page",1)+" 页")}
             LinkedStudy(client, src, open = { savePosition(); open(it) }, ask = { text, hint -> savePosition(); studyAsk(text, hint) })
+        }
+
+        if (!editing) note?.optJSONArray("additions")?.objects()?.takeIf{it.isNotEmpty()}?.let{ entries->
+            var selected by remember(noteKey,revision){mutableIntStateOf(0)}
+            var showList by remember{mutableStateOf(false)}
+            var showLinks by remember{mutableStateOf(false)}
+            val item=entries.getOrElse(selected){entries.first()}
+            val from=item.getJSONObject("source")
+            val links=from.optJSONArray("links")?.objects().orEmpty()
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically){
+                if(entries.size>1)Box{
+                    TextButton(onClick={showList=true}){Text("添加记录 ↓")}
+                    DropdownMenu(expanded=showList,onDismissRequest={showList=false}){
+                        entries.forEachIndexed{i,entry->
+                            val ref=entry.getJSONObject("source")
+                            DropdownMenuItem(text={ Text((if(i==0)"最近 · " else "")+ref.optString("name",entry.optString("title"))+
+                                if(ref.has("number"))" 第 "+ref.optInt("number")+" 页" else "") },
+                                onClick={selected=i;showList=false})
+                        }
+                    }
+                }
+                if(book!=null && from.has("book_id"))TextButton(onClick={
+                    savePosition()
+                    book(JSONObject().put("id",from.getString("book_id")).put("pageId",from.getString("page_id")))
+                }){Text("原作业 · "+from.optString("name").take(16)+" · 第 "+from.optInt("number")+" 页")}
+                if(links.isNotEmpty())Box{
+                    TextButton(onClick={showLinks=true}){Text("查看依据 · "+links.size)}
+                    DropdownMenu(expanded=showLinks,onDismissRequest={showLinks=false}){
+                        links.forEach{l->DropdownMenuItem(text={Text(l.getString("label"))},
+                            onClick={showLinks=false;savePosition();open(l.getJSONObject("source"))})}
+                    }
+                }
+                if(item.optBoolean("intact"))TextButton(enabled=!busy,onClick={update{
+                    val n=client.apiCall("workspace/note-additions/"+item.getString("id")+"/undo","POST",JSONObject()) as JSONObject
+                    check(n.optString("id")==noteKey)
+                    note=n;revision=n.getInt("revision");title=n.getString("title");content=n.getString("content")
+                }}){Text("撤销这次添加",color=CalmMuted)}
+                else Text("内容已变动，请在原文核对",color=CalmMuted,fontSize=13.sp)
+            }
         }
 
         // Main Content Body
@@ -574,7 +615,7 @@ internal fun CalmReader(
                 onViewport = { value -> value.keys().forEach { key -> viewport.put(key,value.get(key)) } },
                 onSelect = { box ->
                     selectedRegion=box;selecting=false;boxId=java.util.UUID.randomUUID().toString()
-                    savePosition();ask(pageQuestion(box))
+                    savePosition();ask(pageFromBox(box))
                 },
                 onRevision = { pdfRevision = it },
                 modifier = Modifier.weight(1f).fillMaxWidth(),

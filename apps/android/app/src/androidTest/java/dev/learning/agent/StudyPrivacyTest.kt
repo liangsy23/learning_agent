@@ -130,7 +130,7 @@ class StudyPrivacyTest {
         answer = { if (it == "$path/highlights") json("[]") else deny }
         screen.runOnUiThread {
             screen.activity.setContent { MaterialTheme { Column(Modifier.systemBarsPadding()) {
-                CalmReader(client, target, drafts, { returned = true }, "课程", {}, {}, { _, _ -> })
+                CalmReader(client, target, drafts, { returned = true }, "课程", ask = {}, open = {}, studyAsk = { _, _ -> })
             } } }
         }
         screen.waitUntil(10000) { screen.onAllNodesWithText("已撤销课件访问权限").fetchSemanticsNodes().isNotEmpty() }

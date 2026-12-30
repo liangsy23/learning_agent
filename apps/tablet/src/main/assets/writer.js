@@ -6,11 +6,11 @@
  try{Object.assign(dock,JSON.parse(localStorage.getItem(positions)||'{}'))}catch(_){}
  function savePosition(){try{localStorage.setItem(positions,JSON.stringify(dock))}catch(_){}}
  const orientation=()=>innerWidth>=innerHeight?'wide':'tall';
- const bounds=()=>({x:8,y:bar.offsetHeight+5,w:Math.max(0,innerWidth-tools.offsetWidth-16),h:Math.max(0,innerHeight-tools.offsetHeight-bar.offsetHeight-13)});
+ const bounds=()=>({x:8,y:bar.offsetHeight+5,w:Math.max(0,split.clientWidth-tools.offsetWidth-16),h:Math.max(0,innerHeight-tools.offsetHeight-bar.offsetHeight-13)});
  function place(){
   const b=bounds(),pos=dock[orientation()];
   const p=paper.getBoundingClientRect(),fits=p.width>=tools.offsetWidth+12,phone=innerWidth<=590;
-  let x=fits?p.left+(p.width-tools.offsetWidth)/2:innerWidth-tools.offsetWidth-12;
+  let x=fits?p.left+(p.width-tools.offsetWidth)/2:split.clientWidth-tools.offsetWidth-12;
   // When the tray spans both panes keep the document controls clickable.
   let y=phone&&p.width?p.top+8:fits?p.top+(innerHeight<=500?6:22):$('#sourcePane .bar').getBoundingClientRect().bottom+7;
   if(pos&&[pos.x,pos.y].every(Number.isFinite)){x=b.x+b.w*pos.x;y=b.y+b.h*pos.y}

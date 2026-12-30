@@ -66,11 +66,14 @@ def catalogue(db, owner, course_id, asset_ids):
 
 
 GUIDANCE = """你负责和学生商量一份试卷，当前不要出题。根据之前已说的和这次补充合并出 requirements，
-只记录学生的学科、范围、题量、题型、难度或目的，不要把模型建议当要求。最新指示优先。
+requirements 用简练自然的一句话记录学生明确给出的学科、范围、题量、题型、难度、目的和时长。不要列字段，不要把选项、模型建议或估计时间当学生要求。最新指示优先。
+用户补充目的、题型或时长，不代表改变以前已明确的范围。期末模拟表示难度与方式，不自动扩大到全书。
 如果目标和范围足够，直接定稿，question 留空，不做重复确认。学生说了时间则换算成分钟。
 只说一章考考我，没有说明侧重或题型和时长时，先问最影响内容的一个问题，给出 2 到 3 个有区别、
-可单独成句的简短 choices（可以组合范围、题型和建议时间）。允许自填，不能强迫填表。
-若学生已指定主题、题型或重点而没提时长，可按题量安排；主动说随意、你定就不要追问。
+可单独成句的简短 choices。先问目的，不捆绑时长。只问一个问题，允许自填，不能强迫填表。
+期末模拟未说时长时针对已有范围单独询问时长。学生主动说随意、你定就不要追问。
+如果没给资料，没有学科或章节，第一问只问课程，choices 选课程名。只给课程名且有多章，问范围，选项取自当前课程的章节名称。
+若只说针对薄弱点，先问没把握的内容，选项应当是当前章节里的小主题。仅在主题已经定位的情况下选择 material。
 有合适的课件时 material 填该课件编号，依据标题、封面与课程判断，编号不明确就问，不要捏造。
 专门要求按课件但找不到，提问请学生选择资料。按章、按整份课件或其中某主题组卷时 whole_chapter 为 true，
 只有要求本页或明确页码时为 false。具体页码请在 requirements 中保留为第x至y页。
@@ -89,7 +92,7 @@ def prepare(db, run):
         return "所选资料还没有可读的正文。等处理完成后再试，或换一份课件。", dict(
             state="clarify", requirements=run["text"][:1100], source=origin)
     plan = exams.model(db, owner, GUIDANCE, {
-        "previous": {k: last[k] for k in ("requirements", "question", "choices", "minutes") if k in last},
+        "previous": {k: last[k] for k in ("requirements", "question", "minutes", "said") if k in last},
         "request": run["text"][:4000], "current_page": origin.get("page"),
         "materials": [{"number": i, "name": r.name, "course": r.course, "cover": r.cover}
                       for i, r in available.items()]}, Plan)
@@ -102,7 +105,11 @@ def prepare(db, run):
                         page=origin.get("page", 1) if selected.id == origin.get("asset_id") else 1)
     elif origin.get("recording_id"):
         source = Source.model_validate(origin)
-    card = dict(state="clarify", requirements=plan.requirements, minutes=plan.minutes,
+    said = [*last.get("said", []), run["text"][:1100]][-6:]
+    agreed = " ".join(said)
+    delegated = bool(re.search(r"你定|随意|随便|自行|直接出|都行|你来安排|看着办|不用问", run["text"]))
+    timed = re.search(r"分钟|小时|半个?钟|刻钟|\d+\s*min|不限时|不计时", agreed, re.I)
+    card = dict(state="clarify", requirements=plan.requirements, said=said, minutes=plan.minutes if timed else None,
                 source=source.model_dump(mode="json") if source else None,
                 material_name=selected.name if selected else None)
     if not selected and (explicit or plan.material):
@@ -112,16 +119,43 @@ def prepare(db, run):
     vague = not last and not re.search(
         r"分钟|小时|\d+\s*题|选择|填空|计算|概念|主观|应用|综合|判断|你定|随意|自行|直接|重点", text
     ) and re.search(r"考考我|考一下|测测我|模拟考|试试我", text)
-    if vague and not plan.question:
-        plan.question = "你想先检查基础概念，还是按考试难度综合练一轮？"
-        plan.choices = ["基础概念，选择和填空，10 分钟", "综合模拟，20 分钟"]
+    known = bool(selected or origin.get("recording_id") or re.search(
+        r"[\w]{2,}这(?:一)?[章节门]|第[一二三四五六七八九十百\d]+[章节]", agreed))
+    formal = re.search(r"期末模拟|正式模拟|综合模拟|模拟期末|按期末|期末难度", agreed)
+    if known and not delegated and formal and not timed:
+        card["asking"] = "time"
+        plan.question = "按期末难度来，" + ("以计算题为主。" if "计算" in agreed and not re.search(r"不.{0,3}计算", agreed) else "范围就按刚才说的。") + "你现在有多长时间做这套题？"
+        plan.choices = ["15 分钟", "半小时", "45 分钟"]
+    elif known and vague and not delegated and not formal:
+        card["asking"] = "purpose"
+        plan.question = "这次主要想检查什么？也可以直接说想考哪类题。"
+        plan.choices = ["快速自测", "期末模拟", "针对薄弱点"]
+    elif known and (last.get("asking") == "time" and timed or delegated) and not (explicit and not selected):
+        plan.question = ""
+    if not origin and not last and re.fullmatch(
+            r"(?:请|我|想|做|来|帮|给|一[次场张套个份]|开始|准备|要|安排|[，。,.！!\s])*(?:模拟考试|模拟考|考考我|小测验|测测我|模拟卷)[吧。！!\s]*", text):
+        card.update(asking="course", source=None, material_name=None)
+        plan.question = "你想考哪门课？也可以直接说想考的章节。"
+        plan.choices = list(dict.fromkeys(r.course for r in available.values() if r.course))[:4]
+    elif known and not delegated and re.fullmatch(r"(?:针对|找出|练习|看看|检查)?(?:薄弱点|弱项|薄弱环节|查漏补缺)[。吧！!\s]*", text):
+        card["asking"] = "focus"
+        if not re.search("没把握|不确定|薄弱|不熟|哪个|哪一|哪块|想练", plan.question):
+            plan.question = "这一章你最没把握的是哪一块？"
+            plan.choices = ["你来选，帮我找出薄弱点"]
+    if last and last.get("asking") and known and not re.search(r"改考|改为|换成|换一|不要|别考", text):
+        # The same sources and the student's exact wording survive a terse follow-up.
+        if last.get("asking") in {"purpose", "time", "focus"} and not plan.question:
+            # The generator sees user facts only. Show the compact label, not the form transcript.
+            plan.requirements = re.sub(r"(?:我复习完了|[，,]?考考我|我想做一次模拟考试|吧[，,])", "",
+                                       "，".join(s.strip(" ，。") for s in said if s.strip())).strip(" ，")[:1100] or plan.requirements
+            card["requirements"] = plan.requirements
     if plan.question.strip():
         card.update(question=plan.question.strip(),
                     choices=list(dict.fromkeys(c.strip()[:120] for c in plan.choices if c.strip())))
         return card["question"], card
     # A resumed worker must return the very same paper, never begin another clock.
     body = exams.Create(id=uuid5(UUID(run["id"]), "exam"), topic=plan.requirements,
-                        minutes=plan.minutes or last.get("minutes") or 10, source=source, defer_start=True,
+                        minutes=card["minutes"] or last.get("minutes") or 10, source=source, defer_start=True,
                         whole_chapter=bool(selected and (plan.whole_chapter or re.search(
                             r"章|整份|整本|全套", plan.requirements) or not explicit)
                             and not re.search(r"本页|这[一]?页|当前页", plan.requirements)))

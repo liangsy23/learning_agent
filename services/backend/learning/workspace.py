@@ -793,8 +793,13 @@ def initialize(db, owner, key, body):
 
 @router.get("/notes/{key}")
 def get_note(key: UUID, user: Principal, db: Db):
+    from .note_additions import for_note
     row = lookup(db, user.id, key)
-    return project(row, upstream("GET", document_url(row)))
+    value = project(row, upstream("GET", document_url(row)))
+    recent = for_note(db, user.id, key, value["content"])
+    if recent:
+        value["additions"] = recent
+    return value
 
 
 def edit(db, owner, key, body):
@@ -828,7 +833,12 @@ def edit(db, owner, key, body):
 
 @router.put("/notes/{key}")
 def edit_note(key: UUID, body: EditNote, user: Principal, db: Db):
-    return edit(db, user.id, key, body)
+    from .note_additions import for_note
+    value = edit(db, user.id, key, body)
+    additions = for_note(db, user.id, key, value["content"])
+    if additions:
+        value["additions"] = additions
+    return value
 
 
 @router.get("/notes/{key}/history")

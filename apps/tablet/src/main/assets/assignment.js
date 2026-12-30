@@ -196,6 +196,8 @@ window.Assignment=(()=>{
  }
  async function open(data){
   if(!ready){jump=data;return}
+  if(data.create)return create($('#taskCourse')?.value||'');
+  if(data.id && book?.id===data.id && page()?.id===data.pageId && !document.body.classList.contains('hub-open'))return;
   if(data.id)return AlanHub.openWork(data.id,data.pageId);
   if(!data.source&&!data.text&&!data.image&&!data.strokes)return;
   const existing=data.legacyId&&books.find(b=>b.legacyId===data.legacyId);

@@ -137,6 +137,10 @@
       if(!response.ok||!result)throw Error(typeof result?.detail==='string'?result.detail:'作业同步暂时不可用，已保存的本机笔迹不受影响。');
       return result;
     }
+    if(method==='openSource'&&params.note_id || method==='dictate'){
+      parent.postMessage({type:'book-'+method,note:params.note_id,id:params.id},location.origin);
+      return {};
+    }
     if(method==='pick')return pick(params.camera);
     if(method==='page')return pageImage(params);
     if(method==='binary'){
@@ -150,7 +154,7 @@
     try{
     const response=await fetch('/api/workbook/ask',{method:'POST',signal:controller.signal,
       headers,
-      body:JSON.stringify({mode:params.grade?'grade':params.recheck?'recheck':'ask',prompt:params.prompt,images:params.images||[],sources:params.sources||[]})});
+      body:JSON.stringify({mode:params.grade?'grade':params.recheck?'recheck':'ask',prompt:params.prompt,images:params.images||[],sources:params.sources||[],focus:params.focus,book_id:params.book_id})});
     const result=await response.json().catch(()=>({}));
     if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'未收到完整回答，请稍后重试。');
     return result;

@@ -76,6 +76,44 @@ window.AlanShelves=(()=>{
    <span class="sh-stack"><b>${esc(title(doc))}</b><small>${esc([course?.name||'未分科',kind,location].filter(Boolean).join('　·　'))}</small></span>
    <span class="sh-date">${dateLabel(updated)}</span>${glyph('ChevronRight')}</button>`
  }
+ function coverTask(work,list){
+  const name=subject(work.courseId,list)?.name,stat=status(work),total=work.pageIds?.length||work.pages?.length||1;
+  const date=dateLabel(work.updated);
+  const detail=[name,total>1?total+' 页':'',date].filter(Boolean).join(' · ');
+  return `<div class="sh-task" data-book="${esc(work.id)}">
+    <button class="sh-open" data-sh="open">
+     <canvas class="hand-cover" width="230" height="144" aria-hidden="true"></canvas>
+     <span class="sh-stack"><b>${esc(work.name)}</b><small>${esc(detail)}</small></span>
+     <span class="sh-meta"><span data-state="${esc(stat)}">${esc(stat)}</span></span>
+    </button>
+    <button class="sh-edit" data-sh="edit" title="修改名称、课程或完成状态" aria-label="编辑作业 ${esc(work.name)}，${esc(stat)}">${glyph('PenLine')}</button>
+   </div>`
+ }
+ async function drawCover(canvas,work){
+  const id=work.pageIds?.[work.at||0]||work.pageIds?.[0];
+  const p=work.pages?.[work.at||0]||(id?await cache.read('notes',id):null);
+  if(!p||!canvas.isConnected)return;
+  const ctx=canvas.getContext('2d'),marks=p.strokes.filter(s=>s.tool!=='erase'&&s.points.length>0);
+  ctx.fillStyle='#fff';ctx.fillRect(0,0,230,144);ctx.strokeStyle='#e6edf8';ctx.lineWidth=1;
+  for(let x=9;x<230;x+=20){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,144);ctx.stroke()}
+  for(let y=11;y<144;y+=20){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(230,y);ctx.stroke()}
+  if(marks.length){
+   let x0=W,y0=H,x1=0,y1=0;
+   for(const s of marks)for(const [x,y] of s.points){
+    x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)
+   }
+   const scale=Math.min(1.6,Math.max(.46,201/Math.max(1,x1-x0)),Math.max(.46,118/Math.max(1,y1-y0)));
+   ctx.save();ctx.translate(Math.max(12,(230-(x1-x0)*scale)/2),Math.max(10,(144-(y1-y0)*scale)/2));
+   ctx.scale(scale,scale);ctx.translate(-x0,-y0);
+   for(const s of marks)stroke(ctx,{...s,width:Math.max(s.width,1.7/scale)});
+   ctx.restore()
+  }else if(p.background&&/^data:image\/(png|jpeg|webp);base64,/.test(p.background)){
+   const im=new Image();im.onload=()=>ctx.drawImage(im,0,0,230,230*im.naturalHeight/im.naturalWidth);im.src=p.background
+  }else{
+   ctx.fillStyle='#60789b';ctx.font='22px system-ui';ctx.textAlign='center';
+   ctx.fillText((work.assignment?.question||'空白页').slice(0,9),115,79,210)
+  }
+ }
  function taskRow(work,list){
   const c=subject(work.courseId,list),doc=chosen(work),s=status(work);
   const count=work.pageIds?.length||work.pages?.length||1;
@@ -162,6 +200,35 @@ window.AlanShelves=(()=>{
   const tabs=states.filter(s=>s!=='已订正'||filter===s||books.some(b=>status(b)===s)).map(s=>
    '<button data-sh="filter" aria-pressed="'+(s===filter)+'">'+s+'</button>').join('');
   const coursePicker=embedded&&list.length?`<label class="sh-course"><select id="taskCourse" aria-label="按课查找作业">${option('','全部课程')+list.map(c=>option(c.id,c.name)).join('')}</select>${glyph('ChevronDown')}</label>`:'';
+  if(embedded){
+   const statePicker=`<label class="sh-sort"><select id="workStatus" aria-label="按状态查看">${states.map(s=>option(s,s==='全部'?'全部状态':s)).join('')}</select>${glyph('ChevronDown')}</label>`;
+   const root=mount(host,`<div class="sh-toolbar">
+     ${coursePicker}${statePicker}
+     <span class="work-count">共 ${rows.length} 份</span>
+     <label class="sh-sort order"><select id="workOrder" aria-label="作业排序">
+       <option value="updated">最近编辑</option><option value="name">作业名称</option><option value="course">所属课程</option>
+     </select>${glyph('ChevronDown')}</label>
+    </div>
+    <div class="sh-rows">${rows.map(b=>coverTask(b,list)).join('')||'<p class="sh-empty">'+(filter!=='全部'?'没有「'+filter+'」的作业。':byCourse?'这门课还没有作业。':'点「新建作业」，从一张空白纸开始。')+'</p>'}</div>
+    <div class="sh-hint">${books.length?action('growth','订正记录','ClipboardCheck'):''}</div>`,
+     act=>{if(act==='growth')hub().go('growth')});
+   root.classList.add('work-index');
+   Assignment.shelf(root);
+   for(const [id,value,apply] of [['taskCourse',byCourse,v=>byCourse=v],['workOrder',order,v=>order=v],['workStatus',filter,v=>filter=v]]){
+    const el=root.querySelector('#'+id);if(!el)continue;
+    el.value=value;el.onchange=()=>{apply(el.value);tasks(host)}
+   }
+   const watcher=new IntersectionObserver(entries=>{
+    if(!root.isConnected){watcher.disconnect();return}
+    for(const e of entries)if(e.isIntersecting){
+     watcher.unobserve(e.target);
+     const work=rows.find(w=>w.id===e.target.closest('[data-book]').dataset.book);
+     if(work)drawCover(e.target,work).catch(()=>{})
+    }
+   },{rootMargin:'200px'});
+   root.querySelectorAll('canvas').forEach(c=>watcher.observe(c));
+   return root
+  }
   const root=mount(host,`<div class="sh-toolbar">
     ${embedded?'':'<h1>我的作业</h1>'}
     ${coursePicker}

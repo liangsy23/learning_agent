@@ -41,7 +41,10 @@ internal data class PageMark(val color:String,val points:List<Offset>,val width:
 // Local marks are keyed by the signed-in owner and exact PDF revision. The
 // server receives only the question's page after the student presses Send.
 internal class PaperInk(context:Context,owner:String,asset:String,revision:String){
-    private val prefs=context.getSharedPreferences("reading-marks-$owner-$asset",Context.MODE_PRIVATE)
+    private val scope = java.security.MessageDigest.getInstance("SHA-256")
+        .digest((owner + "\u0000" + asset).toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
+    private val prefs=context.getSharedPreferences("reading-marks-$scope",Context.MODE_PRIVATE)
     private val prefix=revision+"-"
     private val cache=mutableMapOf<Int,List<PageMark>>()
     private val history=mutableMapOf<Int,ArrayDeque<List<PageMark>>>()

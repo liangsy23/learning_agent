@@ -4,8 +4,6 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import kotlinx.coroutines.flow.collect
@@ -272,6 +270,14 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
         }
         if(backFromQuote!=null)TextButton(onClick={backFromQuote?.invoke()}){Text("返回引用处")}
         else if(contextPage!=null)TextButton(onClick={contextPage=null;focused="";list.requestScrollToItem(0)}){Text("回到最新消息")}
+        else if (!following && query.isBlank() && client.messages.isNotEmpty() &&
+            (newestStudy == null || list.firstVisibleItemIndex > 0)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.End){
+                TextButton(onClick={scope.launch { list.animateScrollToItem(0) }}) {
+                    Text("回到最新消息 ↓", fontSize=13.sp)
+                }
+            }
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 state = list, reverseLayout = true, modifier = Modifier.fillMaxSize().testTag("chat-messages").pointerInput(newestStudy?.id) {
@@ -591,16 +597,6 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
                     TextButton(enabled=!client.olderChatBusy,onClick=client::loadOlderChat){
                         Text(if(client.olderChatBusy)"正在读取…" else "查看更早消息")
                     }
-                }
-            }
-            androidx.compose.animation.AnimatedVisibility(
-                visible = !following && query.isBlank() && client.messages.isNotEmpty() && (newestStudy == null || list.firstVisibleItemIndex > 0),
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
-                enter = fadeIn(), exit = fadeOut(),
-            ) {
-                Surface(shape = CircleShape, color = Color.White.copy(alpha = .97f),
-                    shadowElevation = 3.dp, tonalElevation = 0.dp) {
-                    CalmIcon("down", "回到最新消息") { scope.launch { list.animateScrollToItem(0) } }
                 }
             }
         }

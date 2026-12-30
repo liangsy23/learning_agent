@@ -228,6 +228,17 @@ function snapshot(v,path=null,grading=false,previewMode=''){
  g.drawImage(c,x0*c.width,y0*c.height,cx,cy,0,0,tmp.width,tmp.height);
  const image={url:tmp.toDataURL('image/jpeg',.93),side:v===left?'题目':'作答',number:v===left?srcNo():book.at+1,full:!path};
  if(v===right&&!previewMode){
+  if(embedded && path){
+   // Preserve the page as it looked when the student pointed. The answer can
+   // refer to preceding algebra; the help ledger only counts the marked strokes.
+   const sheet=document.createElement('canvas'),scale=Math.min(1,1560/Math.max(c.width,c.height));
+   sheet.width=Math.round(c.width*scale);sheet.height=Math.round(c.height*scale);
+   const art=sheet.getContext('2d');art.fillStyle='#fff';art.fillRect(0,0,sheet.width,sheet.height);
+   art.drawImage(c,0,0,sheet.width,sheet.height);
+   art.strokeStyle='#cf2552';art.lineWidth=3;
+   art.strokeRect(x0*sheet.width,y0*sheet.height,(x1-x0)*sheet.width,(y1-y0)*sheet.height);
+   image.contextUrl=sheet.toDataURL('image/jpeg',.94)
+  }
   // Keep the ink shown in this exact crop, even if the user keeps writing.
   const strokes=page().strokes.filter(s=>s.tool!=='erase'&&!(s.layer==='revision'&&Assignment.hideEdits));
   image.inkIds=inkParts({strokes},[x0*W,y0*H,x1*W,y1*H]).map(part=>part.id).filter(Boolean)

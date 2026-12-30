@@ -1332,7 +1332,8 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
           <div className="alan-mobile">{searchButton}</div>
 
           {view==='tasks'&&<button className="alan-icon" aria-label="提醒设置" title="提醒设置" onClick={()=>{navigation.pushLayer();setSettings(true)}}><CalmIcon name="settings"/></button>}
-          {view==='workbook'&&!writing&&<button className="workspace-method" onClick={()=>planExam()}>模拟考试</button>}
+          {view==='workbook'&&!writing&&<><button className="book-exam" onClick={()=>planExam()}><CalmIcon name="check"/>模拟考试</button>
+            <button className="book-new" onClick={()=>setBookJump({create:true})}><CalmIcon name="plus"/>新建作业</button></>}
           {!['chat','schedule','tasks','workbook'].includes(view)&&<button className="surface-assist" aria-pressed={assistant} onClick={()=>{setContext(surfaceContext());assistant?closeAssistant():showAssistant()}}>{assistant?'收起助手':'问助手'}</button>}
           {view==='tasks'&&<button className="alan-icon" aria-label={addingTask?'收起添加':'添加跟进'} aria-expanded={addingTask} onClick={()=>setAddingTask(v=>!v)}><CalmIcon name={addingTask?'close':'plus'}/></button>}
           <button className={'desktop-mobile-account'+(railCollapsed?' is-visible':'')} aria-label="账号设置" onClick={showAccount}><span>{user.name.slice(0,1).toUpperCase()}</span></button>
@@ -1369,7 +1370,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
              return {name:lesson?.course||s.course||courseName(s.course_id),date:lesson?when(lesson.starts):'',courseId:lesson?.course_id||s.course_id}
            }} showReport={showReport} requestedGoal={requestedGoal} onGoalOpened={()=>requestGoal(undefined)} goBook={(id,pageId)=>{setBookJump({id,pageId});navigate('workbook')}} goExam={id=>{void openExam(id)}} adding={addingTask} added={()=>setAddingTask(false)} request={request} openStudy={open} onMenu={()=>{navigation.pushLayer();setSettings(true)}} onAsk={(text,conversationId,state?:import('./WorkspaceMethods').MethodState)=>{navigate('chat');setPrompt({seq:++sequence.current,text,conversationId,state})}}/>:
            view==='work'&&source?<div className="desktop-workbench">
-             <DesktopReader book={s=>{
+             <DesktopReader original={(id,pageId)=>{setBookJump({id,pageId});navigate('workbook')}} book={s=>{
                const crop=!s.selection&&showingCrop?.asset===s.asset_id?showingCrop:null;
                const origin=crop?{...s,page:crop.page,selection:{kind:'region',rects:crop.region?[crop.region]:[]}}:s;
                setBookJump({source:origin,text:s.selection?.text,image:crop?.image});

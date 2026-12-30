@@ -191,3 +191,22 @@
 .alan-desk .assistant .chat-markdown .katex-display>.katex{width:auto;min-width:0;white-space:normal}
 .alan-desk .assistant .chat-markdown .katex-display>.katex .katex-html>.base{margin-block:.15em}
 .alan-desk .assistant .chat-markdown :is(p,li)>.katex{max-width:100%;overflow-x:auto;overflow-y:hidden;display:inline-block;vertical-align:middle;padding-block:.12em}
+
+.alan-desk .desktop-actions :is(.book-exam,.book-new),.addition-source :is(button,select,summary){
+ display:inline-flex;align-items:center;gap:7px;font-size:14px;color:#233859;cursor:pointer;
+ border:1px solid #dde4ee;border-radius:9px;padding:0 13px;min-height:37px;background:white;line-height:1.45
+}
+.alan-desk .desktop-actions .book-new{background:#2558ef;color:white;border-color:#2558ef;box-shadow:0 2px 4px #2558ef24}
+.alan-desk .desktop-actions :is(.book-exam,.book-new) svg{width:16px;height:16px}
+.alan-desk .desktop-actions :is(.book-exam,.book-new):hover{filter:brightness(.96)}
+.addition-source{display:flex;flex-wrap:wrap;align-items:center;gap:5px 12px;margin:12px 0 20px}
+.addition-source :is(button,select,summary){background:#f3f6fc;color:#2450ab;max-width:100%;font-size:13px;min-height:36px;text-align:left;border:0}
+.addition-source .addition-undo{background:none;color:#61708a}
+.addition-source button:hover{background:#eef2f9}
+.addition-source details[open]{width:100%;display:flex}
+.addition-source details button{margin:3px}
+@media(max-width:690px){
+ .alan-desk .desktop-topbar.alan-top-workbook .desktop-actions{gap:6px}
+ .alan-desk .desktop-actions :is(.book-exam,.book-new){min-height:36px;padding:0 9px;gap:4px;font-size:13px}
+ .alan-desk .desktop-actions .book-exam svg{display:none}
+}

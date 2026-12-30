@@ -1723,6 +1723,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         val value = JSONObject().put("mode", mode).put("prompt", params.getString("prompt").trim())
             .put("images", params.optJSONArray("images") ?: JSONArray())
             .put("sources", params.optJSONArray("sources") ?: JSONArray())
+        params.optJSONObject("focus")?.let { value.put("focus", it) }
         if (params.has("book_id")) {
             val id = params.getString("book_id")
             require(mode == "ask" && id.matches(Regex("[A-Za-z0-9_-]{1,120}")) &&

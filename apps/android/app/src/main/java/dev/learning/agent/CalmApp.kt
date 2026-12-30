@@ -300,6 +300,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
         colors=ButtonDefaults.textButtonColors(contentColor=CalmMuted),contentPadding=PaddingValues(horizontal=6.dp)) {
         Text("模拟考试",fontSize=14.sp)
     }
+    if(screen=="workbook") CalmIcon("plus","新建作业"){bookJump=JSONObject().put("create",true)}
     if(screen=="follow") CalmIcon(if(addingTask)"close" else "plus",if(addingTask)"收起添加" else "添加跟进"){addingTask=!addingTask}
     if(screen=="learn") {
      CalmIcon("mic","课堂录音"){record=true}
