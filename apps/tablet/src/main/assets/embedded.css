@@ -187,3 +187,15 @@
  .embedded #tutor #actions{gap:4px}
  .embedded #tutor #actions :is(button,select){padding-inline:6px}
 }
+
+/* Keep the original in view when the assistant appears, even when the Android
+   visual viewport temporarily reports 0 height while showing the keyboard. */
+.embedded #tutor #query #previews:not(:empty),.embedded #tutor #query #actions:not(:empty){display:flex}
+@media(min-width:840px){
+ .embedded body:has(#tutor:not(.small):not([hidden])) #tools{
+  position:relative;inset:auto!important;align-self:flex-start;margin:0;
+  justify-content:safe center;width:calc(100vw - var(--answer-width));max-width:calc(100vw - var(--answer-width));
+  border:0;border-bottom:1px solid #e6eaf0;border-radius:0;box-shadow:none;flex-shrink:0;
+ }
+ .embedded body:has(#tutor:not(.small):not([hidden])) #tools #penGrip{display:none}
+}

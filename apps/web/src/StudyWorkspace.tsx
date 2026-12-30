@@ -13,6 +13,8 @@ export type StudySource = {
   organization_version?: number;
   basis?: string;
   ocr?: boolean;
+  preview?:boolean;
+  rotation?:number;
   course_id?: string;
   recording_id?: string;
   segment?: number;

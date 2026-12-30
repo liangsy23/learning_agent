@@ -135,12 +135,15 @@ def excerpt(body, word="", size=SPAN):
     return dict(start=start+1, excerpt=body[start:start+size])
 
 
-def _rows(db, owner, cid, target, words, limit, *, allow_all=False):
+def _rows(db, owner, cid, target, words, limit, *, allow_all=False, include_library=False):
     p = pages.c
-    stmt = select(Asset.id, Asset.name, Asset.course_id, p.page, p.body, p.ocr, documents.c.state).select_from(Asset).join(
+    subject = courses.c.owner == owner
+    if include_library and not cid:
+        subject = or_(subject, Asset.course_id.is_(None))
+    stmt = select(Asset.id, Asset.name, Asset.course_id, p.page, p.body, p.ocr, documents.c.state).select_from(Asset).outerjoin(
         courses, courses.c.id == Asset.course_id).join(documents, documents.c.asset_id == Asset.id).join(
         pages, p.asset_id == Asset.id).where(
-        Asset.owner == owner, courses.c.owner == owner, ~Asset.internal_snapshot, ready())
+        Asset.owner == owner, subject, ~Asset.internal_snapshot, ready())
     if cid:
         stmt = stmt.where(Asset.course_id == cid)
     if target:

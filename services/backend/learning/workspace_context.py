@@ -89,7 +89,7 @@ def revision(asset):
         raise HTTPException(404, "原件不可用，请重新上传资料") from exc
 
 
-def _read(db, asset, manifest, visual=False):
+def _read(db, asset, manifest, visual=False, *, needle=""):
     from .workspace import binding, read_page, slide_pdf
     target = manifest["target"]
     selection = manifest.get("selection") or {}
@@ -115,6 +115,8 @@ def _read(db, asset, manifest, visual=False):
             if hashlib.sha256(data).hexdigest() != target["revision"]:
                 raise HTTPException(409, "原件版本已变更，请重新选择")
         options = {"number": target["page"], "rects": rects, "visual": visual, "slides": slides}
+        if needle:
+            options.update(needle=needle[:490])
         if selection.get("display_space"):
             options.update(display_space=True)
         if visual and selection.get("page_context"):

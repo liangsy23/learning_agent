@@ -15,7 +15,7 @@ button:is(:hover,[aria-pressed=true]){background:#edf3ff;color:#2457c9}
 .visual{flex:1 1 260px;min-width:0}.controls{flex:1 1 235px;min-width:0;max-width:328px}
 output{display:block;margin-top:2px;font-size:23px;line-height:1.3;font-weight:620;color:#1f4eb6;overflow-wrap:anywhere}
 small{font-size:13px;color:#546781}.slider{display:flex;justify-content:space-between;margin-top:20px;align-items:baseline}
-#len{display:block;width:100%;margin:0;height:32px;cursor:ew-resize}
+#len{display:block;width:100%;margin:0;height:32px;cursor:ew-resize;touch-action:none}
 .buttons button{font-size:13px;min-width:48px}
 footer{border-top:1px solid #e7edf6;padding-top:12px;font-size:13px;gap:6px;flex-wrap:wrap}
 .values{flex:1;gap:10px;flex-wrap:wrap}label{gap:5px}.values input{background:#fafbfd;border:1px solid #dce4f0;border-radius:8px;width:64px;max-width:100%;padding:5px 2px 5px 6px;font-size:14px}
@@ -63,7 +63,13 @@ function send(type,detail){
   if(window.AlanPlot) window.AlanPlot.event(JSON.stringify(data));
   else if(window.parent!==window) window.parent.postMessage(data,'*');
 }
-function height(){send('line-size',{height:Math.ceil(document.body.getBoundingClientRect().height)})}
+function height(){
+  const handles=['chart','len'].map(id=>{
+    const {left,top,right,bottom}=$(id).getBoundingClientRect();
+    return [left,top,right,bottom].map(n=>Math.round(n));
+  });
+  send('line-size',{height:Math.ceil(document.body.getBoundingClientRect().height),width:innerWidth,handles});
+}
 new ResizeObserver(height).observe(document.body);
 function setValues(p){
   for(const key of controls)$(key).value=String(p[key]);

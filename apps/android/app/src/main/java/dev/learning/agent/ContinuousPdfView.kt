@@ -117,7 +117,7 @@ internal data class PdfRegion(val page: Int, val x: Float, val y: Float, val w: 
         fun from(snapshot: JSONObject?): PdfRegion? {
             val rect = snapshot?.optJSONObject("selection")?.optJSONArray("rects")?.optJSONArray(0) ?: return null
             val (x,y,w,h)=List(4){rect.getDouble(it).toFloat()}
-            val page=snapshot.getJSONObject("target").getInt("page")
+            val page=snapshot.optJSONObject("target")?.optInt("page") ?: snapshot.optInt("page",1)
             return when(snapshot.optInt("rotation")){
                 90->PdfRegion(page,1f-y-h,x,h,w)
                 180->PdfRegion(page,1f-x-w,1f-y-h,w,h)

@@ -165,7 +165,7 @@ internal fun CalmReader(
     var selectedRegion by rememberSaveable(asset, stateSaver = androidx.compose.runtime.saveable.Saver<PdfRegion?, FloatArray>(
         save = { r -> r?.let { floatArrayOf(it.page.toFloat(), it.x, it.y, it.w, it.h) } ?: floatArrayOf() },
         restore = { a -> if (a.size == 5) PdfRegion(a[0].toInt(),a[1],a[2],a[3],a[4]) else null }
-    )) { mutableStateOf(PdfRegion.from(initial.optJSONObject("workspace"))) }
+    )) { mutableStateOf(PdfRegion.from(initial.optJSONObject("workspace") ?: initial.takeIf{it.optBoolean("preview")})) }
     var pdfRevision by remember(asset) { mutableStateOf<String?>(null) }
     val local=androidx.compose.ui.platform.LocalContext.current
     val paper=remember(asset,pdfRevision,client.paperOwner){

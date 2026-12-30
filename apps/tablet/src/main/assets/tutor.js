@@ -130,7 +130,12 @@ function renderTutor(){
    const crop=document.createElement('button');crop.className='crop-only';crop.textContent='只发框内';
    crop.onclick=()=>{delete item.contextUrl;renderTutor();storeSession()};div.append(crop)
   }
-  div.querySelector('.rm').onclick=()=>{s.images.splice(i,1);renderTutor();storeSession()};shots.append(div)
+  div.querySelector('.rm').onclick=()=>{s.images.splice(i,1);
+    if(embedded&&item.area&&item.pageId===page().id){
+     const last=s.images.filter(image=>image.area&&image.pageId===page().id).at(-1);
+     Assignment.select(last?.area.path,last?.area.mode)
+    }
+    renderTutor();storeSession()};shots.append(div)
  });
  if(s.images.length<2){
   const b=document.createElement('button');b.className='append';b.innerHTML=glyph('Plus')+(s.images.length?'补充选区':'添加选区');b.onclick=()=>startSelection('select','append');shots.append(b)
@@ -142,6 +147,7 @@ function renderTutor(){
   const b=document.createElement('button');b.textContent=t;b.onclick=()=>{if(t==='离线验算')return localReview();question.value=s.draft=prompts[t];s.empty=false;question.focus()};quick.append(b)
  });
  question.value=s.draft||'';dialogue.replaceChildren();
+ question.placeholder=s.turns.length?'继续提问…':s.images.length?'问问这一步…':'输入问题…';
  if(!s.turns.length){
   const hint=document.createElement('div');hint.className='muted vaultHint';
   dialogue.append(hint)
@@ -199,7 +205,7 @@ function appendTurns(record,question,answer){
 }
 async function send(){
  const s=session,content=question.value.trim();
- if(!content)return notify('请先输入问题或选择快捷提问');
+ if(!content)return notify('请先输入问题');
  if(!s||s.busy||sending||settingsOpen)return;
  sending=true;sendingWork=s;s.busy=true;s.cancelled=false;s.job=uid();question.blur();renderTutor();Assignment.refresh();
  try{

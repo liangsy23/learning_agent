@@ -554,7 +554,21 @@ async def execute(key, lease, *, local_turn=None):
                              guided={"file_skipped": True})
                 return
         if run["payload"].get("study_action"):
-            store.finish(key, lease, "completed", local_action=True)
+            located = None
+            if run["payload"]["study_action"].get("kind") == "locate":
+                from .study_evidence import exercise_request, locate
+                if exercise_request(run["text"]):
+                    def find_problem():
+                        with sessions() as db:
+                            return locate(db, run, ref["origin"])
+                    store.persist(key, lease, "status", {"label":"核对题干和原页"})
+                    try:
+                        located = await study_calls.run(find_problem, cancelled=interrupted, timeout=100)
+                    except study_calls.Interrupted:
+                        if interrupted():
+                            store.finish(key, lease, "cancelled")
+                            return
+            store.finish(key, lease, "completed", local_action=True, located=located)
             return
         if run["payload"].get("profile_edit") and not run["payload"].get("profile_edit_receipt") and not run["dispatched"]:
             from .profile_edits import edit_for_turn

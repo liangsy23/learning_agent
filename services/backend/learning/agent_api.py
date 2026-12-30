@@ -458,9 +458,9 @@ def scan_preview(key: UUID, index: int, user: Principal, db: Db):
         messages.c.role == "assistant", messages.c.run_id == run.id).order_by(messages.c.ordinal.desc())
         .limit(1)).mappings().first()
     cards = projections(db, user.id, [msg], now_ms() // 1000).get(msg.id, []) if msg else []
-    if not (0 <= index < len(cards) and cards[index].get("ocr") and
+    if not (0 <= index < len(cards) and (cards[index].get("ocr") or cards[index].get("preview")) and
             cards[index]["name"].lower().endswith(".pdf")):
-        raise HTTPException(404, "没有可查看的扫描原页。")
+        raise HTTPException(404, "没有可查看的原页。")
     page = cards[index]
     db.commit()  # Release the connection before starting the renderer.
     return Response(preview(page["asset_id"], page["page"]), media_type="image/png")

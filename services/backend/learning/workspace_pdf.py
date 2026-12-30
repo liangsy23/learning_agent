@@ -64,7 +64,32 @@ def original_rect(rect, rotation):
             270: [1-y-h, x, h, w]}.get(rotation, rect)
 
 
-def read(data, number, rects, visual, slides, page_context=False, ink=(), display_space=False):
+def glyph_region(text, phrase, left, top, width, height):
+    n=text.count_chars()
+    if not 0<n<=50000:
+        return None
+    raw=text.get_text_range(0,n)
+    # Additional/removed control characters can change the character index.
+    # Avoid pointing at the wrong formula in that case.
+    if len(raw)!=n:
+        return None
+    positions=[i for i,c in enumerate(raw) if not c.isspace()]
+    needle="".join(phrase.split()).lower()
+    compact="".join(raw[i] for i in positions).lower()
+    if not needle or len(compact)!=len(positions) or compact.count(needle)!=1:
+        return None
+    at=compact.index(needle)
+    boxes=[text.get_charbox(i) for i in positions[at:at+len(needle)]]
+    x0,y0,x1,y1=zip(*boxes)
+    x=max(0,(min(x0)-left)/width-.006)
+    y=max(0,(top-max(y1))/height-.006)
+    w=min(1,(max(x1)-left)/width+.006)-x
+    h=min(1,(top-min(y0))/height+.006)-y
+    if w>.002 and h>.002 and w*h<.7:
+        return [x,y,w,h]
+
+
+def read(data, number, rects, visual, slides, page_context=False, ink=(), display_space=False, needle=""):
     with pdfium.PdfDocument(data) as document:
         if not 1 <= number <= len(document):
             return {"error": "page"}
@@ -79,6 +104,8 @@ def read(data, number, rects, visual, slides, page_context=False, ink=(), displa
             raise ValueError("invalid PDF dimensions")
         text = page.get_textpage()
         result = {"pages": len(document), "rotation": rotation, "text": text.get_text_bounded()[:100000].replace("\0", "")}
+        if needle:
+            result["mark"]=glyph_region(text, needle, left, top, width, height)
         if display_space:
             result.update(original_rects=rects, aspect=height/width)
         if rects:

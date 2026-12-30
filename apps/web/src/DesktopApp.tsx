@@ -1,5 +1,6 @@
 import {InteractiveFile} from './InteractiveFile';
 import {NativeReport} from './AgentProducts';
+import {SourcePeek} from './SourcePeek';
 import {useWorkspaceHistory} from './useWorkspaceHistory';
 import {readRevision,resolveReader,type WorkspaceAction,type Revision} from './workspaceReferences';
 import type {SearchPosition} from './StudySearch';
@@ -383,17 +384,19 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
   },[data.terms,courseId]);
 
   const sideList=()=>shell.current?.querySelector<HTMLElement>('.calm-record-sheet');
+  const [peek,setPeek]=useState<StudySource>();
   function captureLocation(){
     const account=modal?.type==='account';
     const label=account?'账号菜单':recordingOpen?'录音列表':weekOpen?'周课表':reportId?'研究报告':binding?'历次核对':searching?'搜索结果':view==='work'&&!source?.note_id?'第 '+(source?.page||1)+' 页':view==='record'?'课堂原声':title;
     const log=document.querySelector('.desktop-assistant .chat-log');
-    return {label,reportId,source,view,writing,binding,weekOpen,week,courseId,termId,assistant,recordId,recordTab,activityId,manage,courseTab,tab,openCompanion,
+    return {label,peek,reportId,source,view,writing,binding,weekOpen,week,courseId,termId,assistant,recordId,recordTab,activityId,manage,courseTab,tab,openCompanion,
       account,recordingOpen,sheet,memory,settings,followReport,listTop:sideList()?.scrollTop,
       top:surface.current?.scrollTop||0,conversation:log?.scrollTop,search:searching?searchPosition.current:undefined,
       audioTime:audio.current?Math.round(audio.current.currentTime*1000):undefined,priorTime,
       position:pdfPosition.current,selection:target?.page===source?.page?target?.selection:undefined};
   }
   function restoreLocation(saved?:ReturnType<typeof captureLocation>,layerOnly=false){
+    setPeek(saved?.peek);
     setModal(saved?.account?{type:'account'}:null);setRecordingOpen(!!saved?.recordingOpen);
     setMemory(!!saved?.memory);setSettings(!!saved?.settings);setSheet(saved?.sheet||'');
     setAssistant(!!saved?.assistant);setWeekOpen(!!saved?.weekOpen);
@@ -472,6 +475,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
     if(binding&&!fromArchive.current)navigation.replace(path);
     else navigation.push(path);
     fromArchive.current=false;setBinding(false);
+    setPeek(undefined);
     setReportId('');focus.current.epoch++;pdfPosition.current=undefined;setTarget(undefined);setReplay(undefined);
     setPriorTime(undefined);setNotice('');setSearching(false);setSnapshot(null);
     if(surface.current)surface.current.scrollTop=0;
@@ -571,6 +575,12 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
   function url(v:View,s:StudySource|null=null,id=courseId){const path=({exam:'/exam',workbook:'/workbook',schedule:'/courses',course:'/courses',library:'/library',work:'/workspace',record:'/workspace',tools:'/tools',tasks:'/advice',chat:'/'} as Record<View,string>)[v];const p=new URLSearchParams();if(v==='course'&&id)p.set('course',id);if(s){if(s.activity_id)p.set('activity',s.activity_id);if(s.note_id)p.set('note',s.note_id);if(s.asset_id)p.set('asset',s.asset_id);if(s.recording_id){p.set('recording',s.recording_id);if(s.link_id)p.set('link',s.link_id);if(s.start_ms!=null)p.set('start',String(s.start_ms));if(s.segment!=null)p.set('segment',String(s.segment));}if(s.course_id)p.set('course',s.course_id);if(s.page)p.set('page',String(s.page));}return path+(p.size?'?'+p:'');}
   function navigate(v:View,activity=''){setActivityId(activity);setCourseAdd(false);setSource(null);setAssistant(false);setManage(false);setView(v);setModal(null);setNotice('');setCourseMenuOpen(false);push(url(v,activity?{activity_id:activity}:null));}
   function chooseCourse(c:Course){setWeekOpen(false);setCourseId(c.id);setTermId(c.term_id);setCourseTab('notes');setCourseFilter('');setCourseMenuOpen(false);setView('course');setAssistant(false);setContext({course:c.name,course_id:c.id});setModal(null);push(url('course',null,c.id));}
+  function openStudy(s:StudySource){
+    if(s.preview&&s.asset_id&&/\.pdf$/i.test(s.name||'')){
+      navigation.pushLayer();setPeek(s);return;
+    }
+    open(s);
+  }
   function open(s:StudySource,withCompanion=false){
     if(!s.name&&s.asset_id)s={...s,name:data.assets.find(a=>a.id===s.asset_id)?.name};
     setAssistant(false);
@@ -580,6 +590,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
       if(ms!=null)setReplay({ms,play:true});return;}
     const c=data.courses.find(c=>c.id===s.course_id);if(c){setCourseId(c.id);setTermId(c.term_id)}
     setSource(s);setView('work');setModal(null);push(url('work',s));setContext(contextOf(s));
+    if(s.selection)setTarget({key:crypto.randomUUID(),page:s.page||1,selection:s.selection});
   }
   function contextOf(s:StudySource,selection?:ReaderSelection):ActiveContext{
     const id=s.asset_id;
@@ -1463,7 +1474,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
               setTarget(undefined);
               window.dispatchEvent(new CustomEvent('alan:consumed-region',{detail:{asset:sent.asset_id,page:sent.page}}));
             }} onNoteReceipt={openNoteReceipt} onNoteCreated={n=>setUndoNote({id:n.id,revision:n.revision})} chatView={()=>({view_id:focus.current.id,focus_epoch:focus.current.epoch})} userId={user.id} onExam={openExam} report={{id:followReport?'':reportId,show:showReport,close:goBack}} assets={data.assets} onAction={applyAction} onConversationChange={leaveFocus} onReference={openReference} onClosePanel={closeAssistant} sheetControl={{value:sheet,change:changeSheet}}
-            preferences={{help,setHelp,reasoning,setReasoning}} historyHost={historyHost} searchScope={searching?{request,...data,book:id=>{setBookJump({id});navigate("workbook")},position:searchPosition.current,dismiss:()=>setSearching(false),close:goBack,chat:()=>navigate('chat'),open,course:chooseCourse,library:()=>navigate('library')}:undefined} quiet={recordingOpen||!!modal||settings||!!review||!!showingCrop} active={view==='chat'||assistant} compact={view!=='chat'} adviceCount={0} openStudy={open} viewAdvice={id=>{requestGoal(id);navigate('tasks')}} activeContext={context} onClearContext={()=>setContext(null)} externalPrompt={prompt} onOpenMemory={()=>{navigation.pushLayer();setMemory(true)}} onRecord={showRecordings} onMenu={showAccount} onWorkspaceMutated={()=>{setSync(s=>s+1);void refresh()}} onSaveAnswer={(text,origin,noteTitle)=>setModal({type:'save-answer',text,origin,noteTitle})}/>
+            preferences={{help,setHelp,reasoning,setReasoning}} historyHost={historyHost} searchScope={searching?{request,...data,book:id=>{setBookJump({id});navigate("workbook")},position:searchPosition.current,dismiss:()=>setSearching(false),close:goBack,chat:()=>navigate('chat'),open,course:chooseCourse,library:()=>navigate('library')}:undefined} quiet={recordingOpen||!!modal||settings||!!review||!!showingCrop} active={view==='chat'||assistant} compact={view!=='chat'} adviceCount={0} openStudy={openStudy} viewAdvice={id=>{requestGoal(id);navigate('tasks')}} activeContext={context} onClearContext={()=>setContext(null)} externalPrompt={prompt} onOpenMemory={()=>{navigation.pushLayer();setMemory(true)}} onRecord={showRecordings} onMenu={showAccount} onWorkspaceMutated={()=>{setSync(s=>s+1);void refresh()}} onSaveAnswer={(text,origin,noteTitle)=>setModal({type:'save-answer',text,origin,noteTitle})}/>
         </aside>
       </div>
     </main>
@@ -1508,6 +1519,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
     {view==='schedule'&&!manage&&weekOpen&&<QuickWeek week={week} change={setWeek} lessons={data.lessons.filter(l=>!termId||currentCourses.some(c=>c.id===l.course_id))} courses={data.courses}
       choose={chooseCourse} close={goBack} manage={calendar}/>}
     <BrowserRecording requestedLesson={requestedLesson} liveHost={recordingHost} openCloud={id=>{setRecordingOpen(false);open({recording_id:id});void refresh()}} marker={marker} request={request} lessons={data.lessons} owner={user.id} visible={recordingOpen} close={()=>{if(recordingOpen)goBack();else showRecordings();void refresh()}}/>
+    {peek&&<SourcePeek source={peek} close={goBack} study={open}/>}
     <MemoryModal open={memory} onClose={goBack} request={request} openStudy={open}/>
     {settings&&<CalmFollowups request={request} settingsOnly onMenu={goBack} onAsk={()=>{}}/>}
     <input ref={fileInput} type="file" hidden multiple onChange={async e=>{const files=Array.from(e.target.files||[]);e.target.value='';for(const file of files)await upload(file)}}/>

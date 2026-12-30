@@ -45,6 +45,9 @@ window.Assignment=(()=>{
   $('#review').setAttribute('aria-label',sendingWork?.job?'停止检查':selection?'检查选区':'检查当前页');
   $('#review span').textContent=sendingWork?.job?'停止检查':'检查';
  }
+ function repaint(){
+  if(selection && right.w>0 && right.h>0)markSelection(right,selection.path,selection.mode)
+ }
  function select(path,mode){
   selection=path?{path,mode}:null;
   if(selection)markSelection(right,path,mode);else clearTop(right);
@@ -237,7 +240,14 @@ window.Assignment=(()=>{
    button.onclick=()=>parent.postMessage({type:'book-open-sources'},location.origin);
    links.append(button);$('#paperPane').append(links)
   }
-  on('#assignmentTitle',details);on('#range',()=>select(null));
+  on('#assignmentTitle',details);on('#range',()=>{
+   if(session&&!$('#tutor').hidden&&!session.busy){
+    const i=session.images.findIndex(image=>image.side==='作答'&&image.pageId===page().id&&
+     image.area&&JSON.stringify(image.area.path)===JSON.stringify(selection?.path));
+    if(i>=0){session.images.splice(i,1);renderTutor();storeSession()}
+   }
+   select(null)
+  });
   on('#review',()=>review());
   addEventListener('pagehide',remember);
   addEventListener('message',e=>{
@@ -249,5 +259,5 @@ window.Assignment=(()=>{
   })
  }
  on('#camera',()=>importFile(true));
- return {shelf,remember,restore,record,select,refresh,refreshCourses,setRequirement,create,ready:init,open,cancel,plot,get initialized(){return ready},get hideEdits(){return hideEdits}}
+ return {shelf,remember,restore,record,select,repaint,refresh,refreshCourses,setRequirement,create,ready:init,open,cancel,plot,get initialized(){return ready},get hideEdits(){return hideEdits}}
 })();

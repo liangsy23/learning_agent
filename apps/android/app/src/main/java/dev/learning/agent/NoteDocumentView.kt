@@ -227,7 +227,20 @@ function renderInline(parent, text) {
       img.src = 'https://appassets.androidplatform.net/note-image/' + m[3];
       img.alt = m[1] || '笔记图片';
       img.loading = 'lazy';
-      fig.append(img);
+      if(img.alt==='提问时的作答'){
+        const toggle=document.createElement('button');
+        toggle.type='button';
+        toggle.style.cssText='display:block;margin:0 auto;padding:8px 14px;border:0;background:transparent;color:#375981;font:inherit;font-size:14px;cursor:pointer';
+        const show=large=>{
+          img.style.maxHeight=large?'none':'300px';
+          img.style.cursor=large?'zoom-out':'zoom-in';
+          toggle.textContent=large?'收起原稿':'展开查看原稿';
+          toggle.setAttribute('aria-expanded',String(large));
+        };
+        show(false);
+        img.onclick=toggle.onclick=()=>show(toggle.getAttribute('aria-expanded')!=='true');
+        fig.append(img,toggle);
+      }else fig.append(img);
       parent.append(fig);
     } else if (m[4]) {
       const a = document.createElement('a');

@@ -45,7 +45,8 @@ export function StudyPages({pages,run,disabled,open,ask}:Props) {
   if(!page)return <p className="calm-muted">这段原文目前无法查看，请稍后重新查找。</p>;
   const scope=page.role==="scope";
   const actions=scope ? [["review","按这个范围复习","请按这份范围和对应的讲义带我复习"]] : learn;
-  return <section className="study-pages" aria-label="找到的原文">
+  const picture=(page.preview||page.ocr)&&run&&/\.pdf$/i.test(page.name||"");
+  return <section className={"study-pages"+(picture?" has-original":"")} aria-label="找到的原文">
     <div className="study-pages__header">
       <span>{page.course}{scope?" · 范围原文":""}</span>
       {available.length>1 && <nav aria-label="切换资料">{available.map((p,i)=>
@@ -57,29 +58,35 @@ export function StudyPages({pages,run,disabled,open,ask}:Props) {
         <strong>{page.name}</strong>
         {canOpen(page) && <button type="button" onClick={()=>open(page)}>打开{pageName(page)} ↗</button>}
       </div>
-      {page.ocr&&run&&/\.pdf$/i.test(page.name||"") ?
+      {picture&&run ?
         <Scan key={page.index} page={page} run={run} open={open}/> :
         <Quote key={page.index} quote={page.quote||""} marks={page.marks||[]}/>}
     </div>
-    <div className="study-pages__actions">
+    <details className="study-page-options"><summary>围绕这一页学习</summary><div className="study-pages__actions">
       {actions.map(([op,label,prompt])=><button type="button" key={op} disabled={disabled||!run}
         onClick={()=>ask(prompt,{page_run:run,page_index:page.index,page_action:op})}>{label}</button>)}
-    </div>
+    </div></details>
   </section>;
 }
 
 function Scan({page,run,open}:{page:StudyPage;run:string;open:OpenPage}) {
   const [failed,setFailed]=useState(false);
+  const rect=page.selection?.rects?.[0];
+  function frame([x,y,w,h]:number[]){
+    const [l,t,width,height]=page.rotation===90?[1-y-h,x,h,w]:
+      page.rotation===180?[1-x-w,1-y-h,w,h]:page.rotation===270?[y,1-x-w,h,w]:[x,y,w,h];
+    return <i aria-hidden="true" style={{left:l*100+'%',top:t*100+'%',width:width*100+'%',height:height*100+'%'}}/>;
+  }
   return <>
     {!failed&&<button className="scan-preview" type="button" onClick={()=>open(page)}
       aria-label={`放大查看第 ${page.page} 页原图`}>
-      <img loading="lazy" alt={`${page.name} 第 ${page.page} 页原图`}
-        src={`/api/agent/runs/${run}/pages/${page.index}/preview`} onError={()=>setFailed(true)}/>
+      <span className="preview-photo"><img loading="lazy" alt={`${page.name} 第 ${page.page} 页原图`}
+        src={`/api/agent/runs/${run}/pages/${page.index}/preview`} onError={()=>setFailed(true)}/>{rect&&frame(rect)}</span>
     </button>}
-    <details className="scan-transcript" open={failed||undefined}>
+    {page.ocr?<details className="scan-transcript" open={failed||undefined}>
       <summary>{failed?"原图暂时打不开 · ":""}扫描识别文字 · 公式和数字请核对原页</summary>
       <Quote quote={page.quote||""} marks={page.marks||[]}/>
-    </details>
+    </details>:<Quote quote={page.quote||""} marks={page.marks||[]}/>}
   </>;
 }
 

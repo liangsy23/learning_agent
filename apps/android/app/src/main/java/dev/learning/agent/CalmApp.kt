@@ -143,6 +143,8 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
  var addingTask by rememberSaveable { mutableStateOf(false) }
  var menuPage by rememberSaveable { mutableStateOf("") }
  var bookJump by remember { mutableStateOf<JSONObject?>(null) }
+ var bookOrigin by rememberSaveable { mutableStateOf("") }
+ var backToNotes by rememberSaveable { mutableStateOf(false) }
  var examId by rememberSaveable { mutableStateOf<String?>(null) }
  var followReport by rememberSaveable { mutableStateOf<Pair<String,String>?>(null) }
  LaunchedEffect(screen){if(screen!="follow"){addingTask=false;followReport=null}}
@@ -157,7 +159,18 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
    companion=false
    if(client.chatContext?.optBoolean("_paper")==true)client.chatContext=null
  }
+ fun returnFromBook(){
+   val previous=bookOrigin
+   bookOrigin=""
+   source=JSONObject(previous)
+   reader=true
+   if(backToNotes)menuPage="notes"
+   backToNotes=false
+   if(secondaryTrail.isNotEmpty())back() else screen=parent
+ }
  fun home(target:String){
+   bookOrigin=""
+   backToNotes=false
    if(reader)closeReadingChat()
    sourceAudio=null;companion=false;reader=false;trail=emptyList();fromSearch=false;learningSearch=false;learningQuery="";secondaryTrail=emptyList();screen=target}
  fun planExam(){
@@ -323,12 +336,13 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
   }
   Box(Modifier.weight(1f).fillMaxHeight()){
   Workbook(client,screen=="workbook"&&!reader,jump=bookJump,onWriting={active->
+      val leftBookSource=writing && !active && bookOrigin.isNotBlank() && screen=="workbook" && !reader
       val leftSearchResult=writing && !active && fromSearch && screen=="workbook" && !reader
       writing=active
-      if(leftSearchResult)returnSearch()
+      if(leftBookSource)returnFromBook() else if(leftSearchResult)returnSearch()
   },openExam=::planExam,openSource={entry->
       if(entry.has("recording_id"))sourceAudio=entry else read(entry)
-  }){if(fromSearch)returnSearch() else if(secondaryTrail.isNotEmpty())back() else home("chat")}
+  }){if(bookOrigin.isNotBlank())returnFromBook() else if(fromSearch)returnSearch() else if(secondaryTrail.isNotEmpty())back() else home("chat")}
   if (reader) readerStates.SaveableStateProvider(trail.size) {
    fun leaveContent(){
      val depth=trail.size
@@ -350,7 +364,12 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
      parent=="practice"->"练习"
      parent=="calendar"->"课表"
      else->"学习"
-   },book={bookJump=it;reader=false;navigate("workbook")},back=::leaveContent,
+   },book={
+     if(it.has("id")&&source.has("note_id")){
+          bookOrigin=source.toString();backToNotes=menuPage=="notes"
+     }
+     menuPage="";menu=false;closeReadingChat();bookJump=it;reader=false;navigate("workbook")
+   },back=::leaveContent,
     markPage={asset,page->review=ReviewStart(asset=asset,page=page)},
     resume=returnToReview?.let{entry->{review=entry}},
     companionVisible=companion,closeCompanion=::closeReadingChat,

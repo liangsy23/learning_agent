@@ -11,6 +11,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
@@ -64,11 +68,15 @@ internal fun StudyPages(client: Client, message: ChatMessage, pages: List<JSONOb
     var selected by rememberSaveable(message.id) { mutableStateOf(-1) }
     val page = choices.find { it.optInt("index") == selected } ?: choices.first()
     val scope = page.optString("role") == "scope"
+    var showStudy by rememberSaveable(message.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().testTag("found-pages"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (hideClues) TextButton(onClick = { expanded = !expanded }) {
             Text(if (expanded) "收起原文" else "回看查到的原文 · 含解题线索", color = CalmBlue)
         }
         if (!expanded) return@Column
+        if(choices.any{it.optBoolean("preview")} && message.text.isNotBlank()){
+            SelectionContainer { LearningText(message.text) }
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(page.optString("course") + if (scope) " · 范围原文" else "",
                 Modifier.weight(1f), color = CalmMuted, fontWeight = FontWeight.Medium, fontSize = 14.sp)
@@ -93,12 +101,16 @@ internal fun StudyPages(client: Client, message: ChatMessage, pages: List<JSONOb
                 }
                 key(message.id, page.getInt("index")) {
                     val run = message.runId
-                    if (page.optBoolean("ocr") && run != null && page.optString("name").endsWith(".pdf", true)) {
+                    if ((page.optBoolean("preview") || page.optBoolean("ocr")) && run != null && page.optString("name").endsWith(".pdf", true)) {
                         ScanPreview(client, run, page, open)
                     } else PageExcerpt(page)
                 }
             }
         }
+        TextButton(onClick={showStudy=!showStudy},contentPadding=PaddingValues(horizontal=6.dp)) {
+            Text(if(showStudy)"收起学习方式" else "围绕这一页学习  ﹀", color=CalmMuted,fontSize=14.sp)
+        }
+        if (!showStudy) return@Column
         val actions = if (scope) listOf(Triple("review", "按这个范围复习", "请按这份范围和对应的讲义带我复习")) else learnFromPage
         actions.chunked(2).forEach { line ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -141,13 +153,30 @@ private fun ScanPreview(client: Client, run: String, page: JSONObject, open: (JS
             color = Color.White, shape = RoundedCornerShape(10.dp)) {
             val picture = bitmap
             if (picture != null) {
+                val mark=PdfRegion.from(page)
                 Image(picture, contentDescription = "放大查看" + pageLabel(page) + "原图",
                     modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp)
-                        .aspectRatio(picture.width.toFloat() / picture.height))
+                        .aspectRatio(picture.width.toFloat() / picture.height)
+                        .drawWithContent {
+                            drawContent()
+                            if (mark!=null) {
+                                val s=minOf(size.width/picture.width,size.height/picture.height)
+                                val w=picture.width*s
+                                val h=picture.height*s
+                                val start=Offset((size.width-w)/2+mark.x*w,(size.height-h)/2+mark.y*h)
+                                val extent=Size(mark.w*w,mark.h*h)
+                                drawRect(CalmBlue.copy(alpha=.16f),start,extent)
+                                drawRect(CalmBlue,start,extent,style=Stroke(1.dp.toPx()))
+                            }
+                        })
             } else Box(Modifier.height(125.dp), contentAlignment = Alignment.Center) {
                 Text("读取原页中…", color = CalmMuted)
             }
         }
+    }
+    if(!page.optBoolean("ocr")){
+        PageExcerpt(page)
+        return
     }
     TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
         Text((if (failed) "原图暂时打不开 · " else "") +

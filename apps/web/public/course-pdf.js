@@ -292,3 +292,8 @@ try {
   if (task) showFailure();
   else status.textContent = '这份课件的链接无效，请从资料库重新打开。';
 }
+
+window.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&!event.defaultPrevented&&!params.has('ink'))
+    parent.postMessage({type:'course-escape'},location.origin);
+});

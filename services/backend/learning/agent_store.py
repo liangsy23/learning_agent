@@ -410,7 +410,7 @@ def persist(key, lease_token, kind=None, data=None, native_seq=None, *, attachme
         db.execute(update(runs).where(runs.c.id == key, runs.c.lease == lease_token).values(**changes))
 
 
-def finish(key, lease, state, answer="", error="", *, local_action=False, retry_skill=False, guided=None, exam=None):
+def finish(key, lease, state, answer="", error="", *, local_action=False, retry_skill=False, guided=None, exam=None, located=None):
     with sessions.begin() as db:
         row = db.execute(select(runs).where(runs.c.id == key, runs.c.lease == lease).with_for_update()).mappings().first()
         if not row:
@@ -475,7 +475,11 @@ def finish(key, lease, state, answer="", error="", *, local_action=False, retry_
             from .study_execution import commit_step
             answer, fields = commit_step(db, row, answer, guided, now_ms())
             data.update(fields)
-        if local_action and state == "completed":
+        if located and state == "completed":
+            from .study_evidence import publish
+            answer, fields = publish(db, row, located)
+            data.update(fields)
+        elif local_action and state == "completed":
             from .study_chat import local_result
             answer, fields = local_result(db, row)
             data.update(fields)

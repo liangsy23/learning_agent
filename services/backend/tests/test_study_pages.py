@@ -321,3 +321,35 @@ def test_model_failure_does_not_discard_pages_or_repeat_the_task(room, client):
 def test_subject_change_and_discussion_do_not_inherit_a_page(text):
     from learning.study_pages import _short_action
     assert _short_action(text) is None
+
+
+
+def test_anonymous_problem_finds_only_authorized_unassigned_pages(room, monkeypatch):
+    from learning import study_evidence as ev
+    line = "离负载三分之一波长的那道题，是波峰还是波谷？帮我找一下"
+    sentence = "例题 传输线负载匹配。距负载λ/3的位置出现电压波节，计算阻抗。"
+    owner = room["owner"]
+    with sessions.begin() as db:
+        key = asset(db, owner, None, sentence, "9 上.pdf")
+        hidden = asset(db, owner, None, sentence + "秘密", "临时.pdf")
+        db.execute(update(Asset).where(Asset.id == hidden).values(internal_snapshot=True))
+    assert ev.exercise_request(line) and not ev.exercise_request("别帮我找题，翻译这句话。")
+    assert "λ/3" in ev.terms_of(line)
+    monkeypatch.setattr(ev, "focus", lambda *_: None)
+    def match(origin, who, _, facts, schema):
+        assert who == owner and len(facts["候选"]) == 1 and "秘密" not in str(facts)
+        return schema(index=1, quote="出现电压波节", answer="电压波节，即电压最小值。")
+    monkeypatch.setattr(ev, "generate", match)
+    run = {"payload": {}, "text": line, "owner": owner}
+    actor = SimpleNamespace(owner=owner)
+    with sessions() as db:
+        assert not ev.ranked(db,uid(),line)
+        assert not ev.ranked(db,owner,line,course=room["cid"])
+        reply = ev.locate(db,run,"local")
+        text, data = ev.publish(db,actor,reply)
+        assert text.startswith("电压波节") and data["study_pages"][0]["asset_id"] == key
+        assert read_page(db,owner,data["study_pages"][0]) and not read_page(db,uid(),data["study_pages"][0])
+        monkeypatch.setattr(ev,"generate",lambda *_:ev.Hit(index=1,quote="没有这句话",answer="假定的回答"))
+        assert "假定" not in ev.locate(db,run,"local")[0]
+        db.execute(update(Asset).where(Asset.id == key).values(course_id=room["other"]))
+        assert ev.publish(db,actor,reply)[1] == {}

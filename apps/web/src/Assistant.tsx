@@ -729,7 +729,8 @@ export function Assistant(props: Props) {
           const quotedId=reference?.quoted_message_id;
           const pages=message.data.study_pages;
           const references=message.data.reference_pages;
-          const pageResult=!!pages?.length&&<StudyPages pages={pages} run={message.run_id} {...nextActions}/>;
+          const pageResult=!!pages?.length&&<>{message.text&&pages.some(p=>p.preview)&&<ChatMarkdown text={message.text}/>}
+            <StudyPages pages={pages} run={message.run_id} {...nextActions}/></>;
           const next=!assessment&&!mine&&message.data.next_action;
           const used=message.data.preferences;
           const copyText=message.data.action_text||message.text||message.data.files?.map(file=>file.name).join('\n')||

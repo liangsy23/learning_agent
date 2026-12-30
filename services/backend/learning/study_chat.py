@@ -203,9 +203,14 @@ def route(db, owner, conversation, body):
     if hint is not None and (not auto or not isinstance(hint, dict)):
         raise HTTPException(422, "学习活动引用无效")
     hint = dict(hint or {})
+    def with_page(fields):
+        if origin:=fields.pop("library_origin", None):
+            return body.model_copy(update={"config":{**config, "auto_route":False}, "source":Source(**origin),
+                                           "material_scope":"page"}), fields
+        return body.model_copy(update={"config":config}),fields
     if "page_run" in hint or "page_action" in hint or "page_index" in hint:
         from .study_pages import selected
-        return body.model_copy(update={"config": config}), selected(db, owner, conversation, body, hint)
+        return with_page(selected(db, owner, conversation, body, hint))
     if hint.get("guide_action") and not (enabled("STUDY_GUIDE") and enabled("STUDY_AUTO")):
         return body, clarify("复习接续暂时关闭了。原来的资料和作答都保留着。")
     for key in ("retry_run", "activity_id", "retry_skill"):
@@ -227,7 +232,7 @@ def route(db, owner, conversation, body):
             if wants_pages(text):
                 return body, {"study_action": {"kind": "locate"}}
             if fields := selected(db, owner, conversation, body, None):
-                return body, fields
+                return with_page(fields)
         from .study_continuation import pin
         from .study_guide import followup, prepare, resume_text, requested as goal_requested
         if (not body.note_id and not (body.source and (body.source.asset_id or body.source.recording_id))

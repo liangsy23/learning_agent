@@ -45,7 +45,8 @@ def wants_pages(text):
         return False
     if re.search(r"\.(?:csv|pptx?|pdf|docx?|md|txt)\b|《[^》]+》", text, re.I):
         return False
-    return bool(LOCATE.search(clean) or (ASK_SCOPE.search(clean) and re.search(
+    from .study_evidence import exercise_request
+    return bool(exercise_request(clean) or LOCATE.search(clean) or (ASK_SCOPE.search(clean) and re.search(
         r"是什么|有哪些|包括什么|在哪里|找|查|看看|原文|哪几章|划了什么", text)))
 
 
@@ -200,17 +201,22 @@ def projections(db, owner, items, now):
     p, s = pages.c, spans.c
     query = sa.select(s.n, Asset.name, courses.c.name.label("course"), p.ocr,
             sa.func.substr(p.body, s.pos, s.length).label("quote")).select_from(spans).join(
-        Asset, sa.and_(Asset.id == s.aid, Asset.course_id == s.cid)).join(
+        Asset, sa.and_(Asset.id == s.aid, Asset.course_id.is_not_distinct_from(s.cid))).outerjoin(
         courses, courses.c.id == Asset.course_id).join(documents, documents.c.asset_id == Asset.id).join(
         pages, sa.and_(p.asset_id == Asset.id, p.page == s.number)).where(
-        Asset.owner == owner, ~Asset.internal_snapshot, courses.c.owner == owner, ready())
+        Asset.owner == owner, ~Asset.internal_snapshot, (courses.c.owner == owner) | Asset.course_id.is_(None), ready())
     for row in db.execute(query):
         mid, index, ref = requests[row.n]
         if hashlib.sha256(row.quote.encode()).hexdigest() != ref["digest"]:
             continue
-        grouped[mid][index] = dict(index=index, course_id=ref["course_id"], course=row.course,
+        grouped[mid][index] = dict(index=index, course_id=ref["course_id"], course=row.course or "我的资料",
             asset_id=ref["asset_id"], name=row.name, page=ref["page"], quote=row.quote, role=ref["role"],
             marks=ref.get("marks", []), ocr=row.ocr)
+        value = grouped[mid][index]
+        if ref.get("preview"):
+            value["preview"] = True
+        if ref.get("rect"):
+            value.update(selection={"kind":"region","rects":[ref["rect"]]},rotation=ref.get("rotation",0))
     return grouped
 
 
@@ -312,6 +318,8 @@ def selected(db, owner, conversation, body, hint):
             ([ref] if hint else refs)]
     if not all(read_page(db, owner, item) for item in keys):
         raise HTTPException(409, MOVED)
+    if not keys[0]["course_id"]:
+        return {"library_origin": dict(asset_id=keys[0]["asset_id"], page=keys[0]["page"])}
     fields = _guide(keys[0], action, body.text[:140])
     if len(keys) > 1:
         # QwenPaw may choose among the passages the last answer actually used.

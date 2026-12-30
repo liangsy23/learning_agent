@@ -2,6 +2,8 @@ package dev.learning.agent
 
 import android.annotation.SuppressLint
 import android.webkit.JavascriptInterface
+import android.view.MotionEvent
+import android.graphics.RectF
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -56,6 +58,35 @@ private fun plotValues(input:JSONObject):JSONObject? {
     return p
 }
 
+// Claim only a drag that begins on the chart or its slider. A swipe on the
+// legend, input captions or surrounding card must still scroll the transcript.
+private class PlotView(context:android.content.Context):WebView(context) {
+    private var handles = emptyList<RectF>()
+    private var viewport = 1f
+    private var draggingPlot = false
+    fun resize(event:JSONObject) {
+        val bounds=event.optJSONArray("handles") ?: return
+        viewport=event.optInt("width",1).coerceAtLeast(1).toFloat()
+        handles=(0 until minOf(bounds.length(),2)).mapNotNull { i ->
+            val r=bounds.optJSONArray(i) ?: return@mapNotNull null
+            if(r.length()!=4) return@mapNotNull null
+            RectF(r.optInt(0).toFloat(), r.optInt(1).toFloat(), r.optInt(2).toFloat(), r.optInt(3).toFloat())
+        }
+    }
+    override fun dispatchTouchEvent(event:MotionEvent):Boolean {
+        if(event.actionMasked==MotionEvent.ACTION_DOWN){
+            val scale=viewport/width.coerceAtLeast(1)
+            draggingPlot=handles.any{it.contains(event.x*scale,event.y*scale)}
+        }
+        val took=super.dispatchTouchEvent(event)
+        if(draggingPlot){
+            draggingPlot=took && event.actionMasked!=MotionEvent.ACTION_UP && event.actionMasked!=MotionEvent.ACTION_CANCEL
+            parent?.requestDisallowInterceptTouchEvent(draggingPlot)
+        }
+        return took
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable internal fun InlineLinePlot(id:String,initial:JSONObject,changed:(JSONObject)->Unit){
     val first=plotValues(initial)?:return
@@ -65,7 +96,7 @@ private fun plotValues(input:JSONObject):JSONObject? {
     val state by rememberUpdatedState(current)
     var bridge by remember{mutableStateOf<PlotBridge?>(null)}
     AndroidView(modifier=Modifier.fillMaxWidth().height(height.dp).semantics{contentDescription="无损传输线交互圆图"},
-        factory={context->WebView(context).apply {
+        factory={context->PlotView(context).apply {
             isVerticalScrollBarEnabled=false
             isHorizontalScrollBarEnabled=false
             overScrollMode=android.view.View.OVER_SCROLL_NEVER
@@ -78,7 +109,7 @@ private fun plotValues(input:JSONObject):JSONObject? {
             settings.textZoom=100
             val instance=PlotBridge(this){event->
                 when(event.optString("type")){
-                    "line-size" -> height=(event.optInt("height")+3).coerceIn(220,830)
+                    "line-size" -> {resize(event);height=(event.optInt("height")+3).coerceIn(220,830)}
                     "line-change" -> event.optJSONObject("state")?.let { raw ->
                         plotValues(raw)?.let { p ->
                             current=p.toString()

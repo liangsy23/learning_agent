@@ -179,9 +179,9 @@ def read_page(db, owner, ref):
     a, p, d = Asset, pages.c, documents.c
     row = db.execute(select(a.name, courses.c.name.label("course"), p.ocr,
         func.substr(p.body, ref["start"], ref["size"]).label("quote"))
-        .select_from(a).join(courses, courses.c.id == a.course_id)
+        .select_from(a).outerjoin(courses, courses.c.id == a.course_id)
         .join(documents, d.asset_id == a.id).join(pages, p.asset_id == a.id)
-        .where(a.owner == owner, ~a.internal_snapshot, courses.c.owner == owner,
+        .where(a.owner == owner, ~a.internal_snapshot, (courses.c.owner == owner) | a.course_id.is_(None),
                a.id == ref["asset_id"], a.course_id == ref["course_id"], d.revision == REVISION,
                d.state.in_(VISIBLE), p.page == ref["page"])).first()
     if not row or hashlib.sha256(row.quote.encode()).hexdigest() != ref["digest"]:

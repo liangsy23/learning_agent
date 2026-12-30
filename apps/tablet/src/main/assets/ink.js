@@ -135,7 +135,7 @@ function setTool(t){
  if(t==='red'||t==='highlighter'){showMark=true;drawInk()}
  tool=t;const selecting=t==='select'||t==='box';
  $('#guide').hidden=!selecting;
- if(selecting)$('#guide span').textContent=(t==='select'?'圈住':'框住')+'左侧题目或右侧作答，松开后预览';
+ if(selecting)$('#guide span').textContent=(t==='select'?'圈住':'框住')+(embedded&&$('#split').classList.contains('focusRight')?'想问的那一步，松开后提问':'题目或作答，松开后预览');
  if(!selecting)for(const v of [left,right])clearTop(v);
  for(const v of [left,right])v.box.style.cursor=selecting?'crosshair':v===left||t==='pan'?'grab':t==='erase'?'cell':'crosshair';
  updateBar()
@@ -177,7 +177,9 @@ function position(v){
 function zoomTo(v,z,x=v.box.clientWidth/2,y=v.box.clientHeight/2){
  const to=clamp(z,.68,3.2),ratio=to/v.zoom;v.x=x-(x-v.x)*ratio;v.y=y-(y-v.y)*ratio;v.zoom=to;position(v)
 }
-function clearTop(v){const ctx=v.over.getContext('2d');ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,v.over.width,v.over.height)}
+function clearTop(v,drawing=false){const ctx=v.over.getContext('2d');ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,v.over.width,v.over.height);
+ if(!drawing&&embedded&&v===right)window.Assignment?.repaint()
+}
 function geom(v,e){
  const b=v.box.getBoundingClientRect();return [e.clientX-b.left,e.clientY-b.top]
 }
@@ -199,7 +201,7 @@ function eraseAt(pt){
  if(gone){page().strokes=list;drawInk()}
 }
 function markSelection(v,path,mode){
- clearTop(v);const c=v.over,x=c.getContext('2d');x.save();x.scale(c.width/v.w,c.height/v.h);
+ clearTop(v,true);const c=v.over,x=c.getContext('2d');x.save();x.scale(c.width/v.w,c.height/v.h);
  const point=p=>[p[0]*v.w,p[1]*v.h];
  x.lineWidth=2;x.setLineDash([6,4]);x.strokeStyle='#345de2';x.fillStyle='rgba(39,83,233,.12)';x.beginPath();
  let [a,b]=point(path[0]),[u,z]=point(path[path.length-1]);
@@ -229,6 +231,7 @@ function snapshot(v,path=null,grading=false,previewMode=''){
  const image={url:tmp.toDataURL('image/jpeg',.93),side:v===left?'题目':'作答',number:v===left?srcNo():book.at+1,full:!path};
  if(v===right&&!previewMode){
   if(embedded && path){
+   image.area={path,mode:tool};
    // Preserve the page as it looked when the student pointed. The answer can
    // refer to preceding algebra; the help ledger only counts the marked strokes.
    const sheet=document.createElement('canvas'),scale=Math.min(1,1560/Math.max(c.width,c.height));
