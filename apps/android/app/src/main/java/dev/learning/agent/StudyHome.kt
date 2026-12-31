@@ -188,11 +188,5 @@ internal fun Asset.studySource()=JSONObject().put("asset_id",id).put("name",name
             }
         }
     }
-    message.data.optJSONObject("preferences")?.let { prefs ->
-        val level=when(prefs.optString("help_level")){"light"->"轻度帮助";"medium"->"中度帮助";"deep"->"深度帮助";else->"自动帮助"}
-        val effort=if(prefs.optString("reasoning_effort")=="high") "深度思考" else "自动思考"
-        val method=LearningMode.entries.find{it.method==prefs.optionalText("method") && it.method!=null}?.label
-        Text(listOfNotNull(method,level,effort,if(prefs.optBoolean("profile"))"已附个人偏好" else null).joinToString(" · "),
-            fontSize=12.sp,color=CalmMuted)
-    }
+
 }

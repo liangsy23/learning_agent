@@ -115,6 +115,31 @@ def ask_one(run, origin, prompt):
         return call("只问一件事，使用一个问号。")
 
 
+def previous_exercise(rows):
+    """Rows are newest first, already restricted to the same user and chat."""
+    from .agent_schema import course_scope
+    from .chat_policy import direct_solution
+    key = None
+    turns = []
+    for text, payload, status in rows:
+        if course_scope(payload) or any(payload.get(k) for k in
+                ("workspace_ref", "source", "attachments", "exam_ref", "check_transfer", "quoted_message_id")):
+            break
+        if not turns and status in ("failed", "cancelled") and direct_solution(text):
+            continue
+        state = payload.get("method_state") or {}
+        if state.get("kind") not in ("socratic", "feynman") or not state.get("session_id"):
+            break
+        session = (state["kind"], state["session_id"])
+        if key and key != session:
+            break
+        key = session
+        turns.append(text[:3000])
+        if state.get("step") == 1:
+            return [turns[-1], *reversed(turns[:min(2, len(turns)-1)])]
+    return []
+
+
 def method_prompt(run):
     payload = run["payload"]
     method, state = payload.get("method"), payload.get("method_state")

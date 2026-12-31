@@ -30,7 +30,7 @@ import {CalmIcon} from './CalmIcon';
 import {CalmFollowups} from './CalmFollowups';
 import {MemoryModal} from './MemoryModal';
 import {QuickWeek,TrashList,covers,CourseProducts} from './StudyStorage';
-import {BrowserRecording} from './BrowserRecording';
+import {BrowserRecording,SkipAudio} from './BrowserRecording';
 import SchoolImport from './SchoolImport';
 import {
   type Term,type Course,type Lesson,type Note,type Recording,type Activity,
@@ -655,7 +655,22 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
   useEffect(()=>{setContext(previous=>previous?.reader?.selection&&previous.reader.focus_epoch===focus.current.epoch&&
     view==='work'&&previous.asset_id===source?.asset_id&&previous.page===source?.page?previous:surfaceContext())},
     [view,courseId,libraryCourse,recordId,source?.note_id,source?.asset_id,source?.page,source?.name]);
+  function pendingRegion(s:StudySource){
+    const pending=activeQuestion.current;
+    if(view==='work'&&s.asset_id&&pending?.asset_id===s.asset_id&&pending.page===s.page&&
+       pending.reader?.selection?.kind==='region')return pending.reader.selection;
+  }
+  function clearQuestion(){
+    const old=activeQuestion.current;
+    if(old?.reader?.selection?.kind==='region'){
+      window.dispatchEvent(new CustomEvent('alan:consumed-region',{detail:{asset:old.asset_id,page:old.page}}));
+    }
+    setContext(null);
+  }
   function ask(s:StudySource,text='',study?:Record<string,unknown>,selection?:ReaderSelection){
+    // Reopening the panel is not a new selection. Only the still-visible
+    // rectangle on this document and page survives until the first send.
+    if(!selection&&!text&&!study)selection=pendingRegion(s);
     if(selection)focus.current.epoch++;
     const context=contextOf(s,selection);
     setSnapshot(null);setContext(context);showAssistant();
@@ -1215,8 +1230,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
       </div>
       {r.status!=='uploading'&&r.audio_available!==false&&<div className="workspace-audio">
       <audio key={r.id} ref={audio} onSeeking={e=>{setPlayed(Math.round(e.currentTarget.currentTime*1000));setSeekVersion(n=>n+1)}} onTimeUpdate={e=>setPlayed(Math.round(e.currentTarget.currentTime*1000))} controls preload="metadata" src={'/api/classroom/recordings/'+r.id+'/audio'} onError={()=>setNotice('原声暂时无法播放，可在课堂录音中检查本机副本。')}/>
-      <button onClick={()=>{if(audio.current)audio.current.currentTime=Math.max(0,audio.current.currentTime-5)}}>后退 5 秒</button>
-      <button onClick={()=>{if(audio.current)audio.current.currentTime+=5}}>前进 5 秒</button>
+      <SkipAudio player={audio} seconds={-5}/><SkipAudio player={audio} seconds={5}/>
       <select key={r.id+'speed'} aria-label="回听倍速" defaultValue="1" onChange={e=>{if(audio.current)audio.current.playbackRate=Number(e.target.value)}}>
        {[.75,1,1.25,1.5,2].map(n=><option key={n} value={n}>{n}×</option>)}</select>
       {linked&&<button onClick={()=>void openQuote(r,linked)}>{linked.page?'查看第 '+linked.page+' 页':'打开关联课件'}</button>}
@@ -1392,7 +1406,9 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
           {view==='tasks'&&<button className="alan-icon" aria-label="提醒设置" title="提醒设置" onClick={()=>{navigation.pushLayer();setSettings(true)}}><CalmIcon name="settings"/></button>}
           {view==='workbook'&&!writing&&<><button className="book-exam" onClick={()=>planExam()}><CalmIcon name="check"/>模拟考试</button>
             <button className="book-new" onClick={()=>setBookJump({create:true})}><CalmIcon name="plus"/>新建作业</button></>}
-          {!['chat','schedule','tasks','workbook','exam'].includes(view)&&<button className="surface-assist" aria-pressed={assistant} onClick={()=>{setContext(surfaceContext());assistant?closeAssistant():showAssistant()}}>{assistant?'收起助手':'问助手'}</button>}
+          {!['chat','schedule','tasks','workbook','exam'].includes(view)&&<button className="surface-assist" aria-pressed={assistant} onClick={()=>{if(assistant)closeAssistant();else{
+                setContext(surfaceContext());showAssistant()
+              }}}>{assistant?'收起助手':'问助手'}</button>}
           {view==='tasks'&&<button className="follow-add" aria-label={addingTask?'收起添加':'添加提醒'} aria-expanded={addingTask} onClick={()=>{setFollowHistory(false);setAddingTask(v=>!v)}}><CalmIcon name={addingTask?'close':'plus'}/><span>{addingTask?'收起':'提醒'}</span></button>}
           <button className={'desktop-mobile-account'+(railCollapsed?' is-visible':'')} aria-label="账号设置" onClick={showAccount}><span>{user.name.slice(0,1).toUpperCase()}</span></button>
         </div>
@@ -1521,7 +1537,7 @@ export function DesktopApp({user,request,leave}:{user:{id:string;name:string;loc
               setTarget(undefined);
               window.dispatchEvent(new CustomEvent('alan:consumed-region',{detail:{asset:sent.asset_id,page:sent.page}}));
             }} onNoteReceipt={openNoteReceipt} onNoteCreated={n=>setUndoNote({id:n.id,revision:n.revision})} chatView={()=>({view_id:focus.current.id,focus_epoch:focus.current.epoch})} userId={user.id} onExam={openExam} report={{id:followReport?'':reportId,show:showReport,close:goBack}} assets={data.assets} onAction={applyAction} onConversationChange={leaveFocus} onReference={openReference} onClosePanel={closeAssistant} sheetControl={{value:sheet,change:changeSheet}}
-            preferences={{help,setHelp,reasoning,setReasoning}} historyHost={historyHost} searchScope={searching?{request,...data,book:id=>{setBookJump({id});navigate("workbook")},position:searchPosition.current,dismiss:()=>setSearching(false),close:goBack,chat:()=>navigate('chat'),open,course:chooseCourse,library:()=>navigate('library')}:undefined} quiet={recordingOpen||!!modal||settings||!!review||!!showingCrop} active={view==='chat'||assistant} compact={view!=='chat'} adviceCount={0} openStudy={openStudy} viewAdvice={id=>{requestGoal(id);navigate('tasks')}} activeContext={context} onClearContext={()=>setContext(null)} externalPrompt={prompt} onOpenMemory={()=>{navigation.pushLayer();setMemory(true)}} onRecord={showRecordings} onMenu={showAccount} onWorkspaceMutated={()=>{setSync(s=>s+1);void refresh()}} onSaveAnswer={(text,origin,noteTitle)=>setModal({type:'save-answer',text,origin,noteTitle})}/>
+            preferences={{help,setHelp,reasoning,setReasoning}} historyHost={historyHost} searchScope={searching?{request,...data,book:id=>{setBookJump({id});navigate("workbook")},position:searchPosition.current,dismiss:()=>setSearching(false),close:goBack,chat:()=>navigate('chat'),open,course:chooseCourse,library:()=>navigate('library')}:undefined} quiet={recordingOpen||!!modal||settings||!!review||!!showingCrop} active={view==='chat'||assistant} compact={view!=='chat'} adviceCount={0} openStudy={openStudy} viewAdvice={id=>{requestGoal(id);navigate('tasks')}} activeContext={context} onClearContext={clearQuestion} externalPrompt={prompt} onOpenMemory={()=>{navigation.pushLayer();setMemory(true)}} onRecord={showRecordings} onMenu={showAccount} onWorkspaceMutated={()=>{setSync(s=>s+1);void refresh()}} onSaveAnswer={(text,origin,noteTitle)=>setModal({type:'save-answer',text,origin,noteTitle})}/>
         </aside>
       </div>
     </main>

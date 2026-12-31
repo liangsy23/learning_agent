@@ -24,6 +24,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -66,6 +68,10 @@ internal fun CalmFollowups(
     fun reminderTime(seconds: Long)=java.text.SimpleDateFormat("M 月 d 日 HH:mm",java.util.Locale.CHINA)
         .apply{timeZone=zone}.format(Date(seconds*1000))
     var goals by remember { mutableStateOf(emptyList<JSONObject>()) }
+    var goalsReady by remember { mutableStateOf(false) }
+    var fromNotice by remember { mutableStateOf(false) }
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val canNotify=remember(context,lifecycle,client.reminderRevision) { ReminderAlarms(context).canNotify() }
     var sentence by remember { mutableStateOf(false) }
     var recommendations by remember { mutableStateOf(emptyList<JSONObject>()) }
     var history by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -81,7 +87,55 @@ internal fun CalmFollowups(
     var reviewError by remember { mutableStateOf("") }
     var actionError by remember { mutableStateOf("") }
 
-    fun closeSheet() { selectedGoal = null; scheduledReview = null; editing = false }
+    fun closeSheet() { selectedGoal = null; scheduledReview = null; editing = false; fromNotice = false }
+
+    fun describeGoal(goal:JSONObject):Pair<String,String> {
+        val delivery=goal.optString("delivery")
+        val dueAt=goal.optLong("remind_at")
+        val notifyAt=goal.optLong("notify_at")
+        val clock=if(dueAt>0)" · "+reminderTime(dueAt) else ""
+        val status=when {
+            goal.optBoolean("completed") -> "已完成"
+            goal.optBoolean("paused") -> "提醒已暂停"+clock
+            delivery=="invalid" -> "提醒时间无效"
+            dueAt<=0 -> "未设置提醒"
+            delivery=="expired" -> "提醒已过期"+clock
+            delivery=="posted" -> "已发出通知"+clock
+            else -> "已安排"+clock
+        }
+        val detail=when {
+            goal.optBoolean("completed") || dueAt<=0 || delivery in listOf("expired","posted","invalid") -> ""
+            delivery=="disabled" -> "阿蓝的安卓提醒已关闭"
+            !canNotify -> "手机通知未开启"
+            goal.optBoolean("paused") -> ""
+            delivery=="rest" -> "休息时段内不通知"
+            notifyAt>dueAt -> "安静时段结束后，"+reminderTime(notifyAt)+" 提醒"
+            delivery=="approximate" -> "系统可能延迟通知"
+            else -> ""
+        }
+        return status to detail
+    }
+
+    fun noticeReminder(name:String):NoticeReminder {
+        if(goalError.isNotBlank())return NoticeReminder("无法读取提醒",action="重试",open={goalError="";revision++})
+        if(!goalsReady)return NoticeReminder("正在读取提醒…")
+        // Use the same lookup for the summary and the edit target. Ignore only whitespace
+        // differences between the date labels generated on Android and on the web.
+        val target=name.filterNot(Char::isWhitespace)
+        val goal=goals.firstOrNull{ !it.optBoolean("completed") && it.optString("title").filterNot(Char::isWhitespace)==target }
+        val (status,detail)=goal?.let(::describeGoal) ?: ("未设置提醒" to "")
+        val action=if(goal==null || goal.optLong("remind_at")<=0)"设置" else "修改"
+        return NoticeReminder(status,detail,action,open={
+            if(!busy) {
+                actionError=""
+                fromNotice=true
+                selectedGoal=goal
+                title=goal?.getString("title") ?: name
+                due=goal?.optLong("remind_at") ?: 0L
+                editing=goal==null || due<=0
+            }
+        },exists=goal!=null)
+    }
     // A quick reopen must see the acknowledged value during the separate alarm sync.
     suspend fun changeFlag(path: String, goal: JSONObject, field: String) {
         val saved = client.apiCall(path, "PATCH", JSONObject().put(field, !goal.optBoolean(field))) as JSONObject
@@ -99,6 +153,7 @@ internal fun CalmFollowups(
             try {
                 action()
                 closeSheet()
+                goalsReady=false
                 revision++
             } catch (e: CancellationException) {
                 throw e
@@ -123,11 +178,16 @@ internal fun CalmFollowups(
             set(Calendar.SECOND, 0)
         }.timeInMillis / 1000
     }
-    LaunchedEffect(client, revision, requestedGoal) {
+    LaunchedEffect(client, revision, requestedGoal, client.reminderRevision, lifecycle) {
+        if(lifecycle!=Lifecycle.State.RESUMED)return@LaunchedEffect
         try {
             goals = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 ClassSync(Classes(context)).syncReminderPlan()
+            }.map { goal ->
+                // Match the alarm receipt shape, including the user's study timezone.
+                JSONObject(goal.toString()).put("goal_id",goal.getString("id")).put("timezone",zone.id)
             }
+            goalsReady=true
             goalError = ""
             if (requestedGoal != null) {
                 closeSheet()
@@ -197,11 +257,8 @@ internal fun CalmFollowups(
                     Text(if(historyMode)"历史记录" else java.text.SimpleDateFormat("M 月 d 日　EEEE",java.util.Locale.CHINA).apply{timeZone=zone}.format(Date()),
                         fontSize=if(historyMode)18.sp else 13.sp,color=if(historyMode)Color(0xff142a4a) else CalmMuted,
                         modifier=Modifier.padding(bottom=13.dp))
-                    FollowQueue(client,openStudy,openExam,openReport,recordings,historyMode,askMarked,remind={name->
-                        actionError=""
-                        selectedGoal=goals.firstOrNull{it.optString("title")==name&&!it.optBoolean("completed")}
-                        if(selectedGoal==null){title=name;due=0L;editing=true}
-                    }){questionRecordings=it}
+                    FollowQueue(client,openStudy,openExam,openReport,recordings,historyMode,askMarked,
+                        reminder=::noticeReminder){questionRecordings=it}
                 }
             }
             if(!historyMode){
@@ -271,13 +328,9 @@ internal fun CalmFollowups(
                 val tag = goal.optionalText("recommendation_id")?.let { Modifier.testTag("scheduled-review-$it") } ?: Modifier
                 Column(Modifier.fillMaxWidth().then(tag).clickable { actionError = ""; selectedGoal = goal }.padding(vertical = 15.dp)) {
                     Text(goal.getString("title"), fontSize = 17.sp, fontWeight = FontWeight.Medium)
-                    val status = when {
-                        goal.optBoolean("completed") -> "已完成"
-                        goal.optBoolean("paused") -> "已暂停，不再提醒"
-                        goal.optLong("remind_at") > 0 -> reminderTime(goal.getLong("remind_at")) + " 提醒"
-                        else -> "已记录 · 未设置提醒时间"
-                    }
-                    Text("提醒我 · "+status, fontSize = 14.sp, color = CalmMuted, modifier = Modifier.padding(top = 6.dp))
+                    val (status,detail)=describeGoal(goal)
+                    Text(status, fontSize = 14.sp, color = CalmMuted, modifier = Modifier.padding(top = 6.dp))
+                    if(detail.isNotBlank())Text(detail, fontSize=13.sp,color=Color(0xff895221))
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
@@ -312,10 +365,15 @@ internal fun CalmFollowups(
                     Text(if (scheduledReview != null) "提醒我再练" else if (selectedGoal != null) "修改事项" else "设置个人提醒",
                         fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
                     scheduledReview?.let { Text(it.getString("title"), fontSize = 16.sp) }
-                    if (scheduledReview == null) OutlinedTextField(title, { if (it.length <= 160) title = it },
+                    if (fromNotice) {
+                        Text(title, fontSize=16.sp)
+                        if(selectedGoal?.optBoolean("paused")==true) Text("修改时间后仍会暂停提醒。",color=CalmMuted)
+                    }
+                    else if (scheduledReview == null) OutlinedTextField(title, { if (it.length <= 160) title = it },
                         label = { Text("要做什么") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
                     TextButton(enabled = !busy, onClick = { showReminderPicker(context, due, zone) { due = it } }) {
-                        Text(if (due > 0) reminderTime(due) else "选择提醒时间")
+                        Text(if (due > 0) (if(zone.id=="Asia/Shanghai")"北京时间 " else zone.id+" ")+reminderTime(due)
+                            else "选择提醒时间")
                     }
                     Button(enabled = !busy && (scheduledReview != null || title.isNotBlank()) && due > System.currentTimeMillis() / 1000,
                         onClick = { perform {
@@ -339,6 +397,19 @@ internal fun CalmFollowups(
                     goal.optionalText("recommendation_id")?.let { id ->
                         if (!goal.optBoolean("completed")) Button(enabled = !busy, onClick = { startReview(id) }) { Text("开始练习") }
                     }
+                    if(fromNotice) {
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+                            horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                            Button(enabled=!busy,onClick={
+                                showReminderPicker(context,goal.optLong("remind_at"),zone) { picked ->
+                                    if(selectedGoal?.optString("id")==goal.optString("id")){ due=picked;editing=true }
+                                }
+                            }){Text("修改提醒时间")}
+                            TextButton(enabled=!busy,onClick={perform { changeFlag(path,goal,"paused") }}) {
+                                Text(if(goal.optBoolean("paused")) "继续提醒" else "暂停提醒")
+                            }
+                        }
+                    } else {
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                         OutlinedButton(modifier=Modifier.weight(1f),enabled=!busy,contentPadding=PaddingValues(8.dp),onClick={
                             title = goal.getString("title"); due = goal.optLong("remind_at"); editing = true
@@ -358,6 +429,7 @@ internal fun CalmFollowups(
                             onClick={ perform { client.apiCall(path,"DELETE")
                                 goals=goals.filterNot { it.getString("id")==goal.getString("id") }
                             } }) { Text("结束跟进") }
+                    }
                     }
                 }
                 if (actionError.isNotEmpty()) Text(actionError, color = MaterialTheme.colorScheme.error)

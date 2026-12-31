@@ -67,6 +67,7 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
         when(name) {
             "plus" -> {line(12f,4f,12f,20f);line(4f,12f,20f,12f)}
             "up" -> {line(12f,20f,12f,5f);line(6f,11f,12f,5f);line(12f,5f,18f,11f)}
+            "download" -> {line(12f,3f,12f,15f);line(6f,10f,12f,16f);line(12f,16f,18f,10f);line(4f,20f,20f,20f)}
             "down" -> {line(12f,4f,12f,19f);line(6f,13f,12f,19f);line(12f,19f,18f,13f)}
             "close" -> {line(7f,7f,17f,17f);line(7f,17f,17f,7f)}
             "stop" -> drawRoundRect(color,Offset(6f*u,6f*u),Size(12f*u,12f*u),androidx.compose.ui.geometry.CornerRadius(2f*u))
@@ -537,15 +538,15 @@ internal fun CalmGlyph(name: String, modifier: Modifier = Modifier.size(23.dp)) 
   }){sourceAudio=null}
  }
  if(recordDetails || record)RecordingDetails(client,capture,recordings,courseId=recordCourse,
-   review={start->recordDetails=false;record=false;recordCourse=null;review=start},
+   review={start->review=start},
    openPage={target->recordDetails=false;record=false;recordCourse=null;read(target)},
    askSegment={target->recordDetails=false;record=false;recordCourse=null;client.chatContext=target;home("chat")}
  ){record=false;recordCourse=null;recordDetails=false;if(menuPage=="audio"){menuPage="";menu=true}}
  review?.let { start ->
   LessonReview(client,start,{review=null},open={entry,target->
-   review=null;returnToReview=entry;read(target)
+   recordDetails=false;record=false;recordCourse=null;review=null;returnToReview=entry;read(target)
   },ask={text,hint->
-   review=null;reader=false;home("chat");client.askStudy(text,hint)
+   recordDetails=false;record=false;recordCourse=null;review=null;reader=false;home("chat");client.askStudy(text,hint)
   })
  }
 }

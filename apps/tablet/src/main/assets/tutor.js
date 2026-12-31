@@ -3,8 +3,8 @@ const panel=$('#tutor'),dialogue=$('#talk'),question=$('#prompt');
 let session=null,selectMode='',previous='pen',pos={w:378,h:544,x:0,y:0},isSmall=false,preferredHeight=544;
 function constrain(){
  if(embedded&&!isSmall&&innerWidth>=840)return;
- if(embedded&&!isSmall&&innerWidth<840&&innerHeight>500){
-  const height=Math.round(Math.min(innerHeight*(session?.turns.length ? .56:.46),session?.turns.length?470:358));
+ if(embedded&&!isSmall&&innerWidth<840){
+  const height=Math.min(innerHeight,Math.max(312,Math.min(490,Math.round(innerHeight*.6))));
   Object.assign(panel.style,{left:'0px',top:innerHeight-height+'px',width:innerWidth+'px',height:height+'px'});
   return
  }
@@ -51,8 +51,7 @@ function closeTutor(reset=false){
 function startSelection(t,action='new'){
  closeCorrection();
  if(!['select','box'].includes(tool))previous=tool;
- selectMode=action;closeTutor();setTool(t);
- if(action==='append')$('#guide span').textContent='再圈一处内容，和第一张截图一起提问'
+ selectMode=action;closeTutor();setTool(t)
 }
 function cancelSelection(){
  const more=selectMode==='append';selectMode='';setTool(previous);
@@ -67,7 +66,7 @@ function selectionReady(img){
    panel.hidden=false;collapse(false);return notify('批改可附一张作答和一张题目。请先移除要替换的截图。')
   }
   session.images.push(img);if(img.side==='作答')session.pageId=img.pageId;
-  session.empty=false;renderTutor();storeSession();panel.hidden=false;collapse(false)
+  session.empty=false;session.editId=uid();renderTutor();storeSession();panel.hidden=false;collapse(false)
  }else createSession([img],action==='grade')
 }
 function createSession(images,grade=false){
@@ -82,14 +81,71 @@ function updateConfig(){
  if(state)state.textContent=apiStatus();
  $('#aiInfo').textContent=currentApi.enabled?'阿蓝':'登录阿蓝';
  $('#aiInfo').title=apiStatus();
- if(hint)hint.textContent=currentApi.enabled?(session?.grade?'蓝色编号只用于定位。发送预览后，点纸上红圈看讲解。':session?.images.some(i=>i.contextUrl)?'阿蓝会看到这一步和本页的其他推导。':'只发送上方预览中的内容。'):'截图留在本机。点「登录阿蓝」开启在线答疑，也可先离线验算。'
+ if(hint){
+  hint.textContent=!currentApi.enabled?(embedded?'在线答疑暂不可用，可以先离线验算。':'点「登录阿蓝」开启在线答疑，也可先离线验算。'):
+   session?.grade&&session.images.length?'蓝色编号用于定位。批改后点纸上红圈看讲解。':'';
+  hint.hidden=!hint.textContent
+ }
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshConfig()});
 window.addEventListener('focus',()=>{if(!panel.hidden||$('#setApi'))refreshConfig()});
 on('#aiInfo',apiSettings);
+// Saved sessions from earlier versions used the page whenever it was present.
+const includesPage=item=>!!item.contextUrl&&!item.cropOnly;
+const sentImage=item=>includesPage(item)?item.contextUrl:item.url;
+function scopeLabel(item){
+ return includesPage(item)?'含整页':item.full?'整页':item.side==='题目'&&!item.docId?'题图':'仅选区'
+}
 function preview(item){
- dialog(item.side+' · 第 '+item.number+' 页','<img class="preview"><p>'+(item.contextUrl?'红框是你选的部分，本页其他步骤可供核对。':item.full?'这张截图包含整页作答。':'截图包含圈选区域的外接矩形和少量边缘。')+'请核对是否包含无关内容，发送前可移除或重新选择。</p>');
- $('#content img').src=item.contextUrl||item.url
+ dialog(item.side+' · 第 '+item.number+' 页 · '+scopeLabel(item),'<div class="work-zoom"><img class="preview" tabindex="0" role="button" aria-pressed="false" aria-label="放大或还原发送预览"></div><p>'+
+  (includesPage(item)?'发送整页，红线标出想问的部分。':'')+'轻点图片放大或还原。</p>');
+ const img=$('#content img');img.src=sentImage(item);img.alt='本次发送的图片';
+ img.onclick=()=>img.setAttribute('aria-pressed',String(img.parentElement.classList.toggle('zoomed')));
+ img.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();img.click()}}
+}
+function removeShot(i){
+ const s=session;
+ if(!s||s.busy)return;
+ const [item]=s.images.splice(i,1);
+ if(embedded&&item.area&&item.pageId===page().id){
+  const last=s.images.filter(image=>image.area&&image.pageId===page().id).at(-1);
+  Assignment.select(last?.area.path,last?.area.mode)
+ }
+ s.editId=uid();renderTutor();storeSession()
+}
+function shotCard(s,item,i){
+ const card=document.createElement('div');card.className='work-focus';
+ const title=item.side+' · 第 '+item.number+' 页';
+ card.innerHTML='<button class="shot" title="放大发送预览"><img></button><div class="shot-label"><span></span><button class="rm" title="移除截图">'+glyph('X')+'</button></div><div class="shot-scope"></div>';
+ const previewButton=card.querySelector('.shot'),remove=card.querySelector('.rm'),scope=card.querySelector('.shot-scope');
+ const img=previewButton.querySelector('img');img.src=item.url;
+ previewButton.onclick=()=>preview(item);
+ card.querySelector('.shot-label span').textContent=title;
+ remove.disabled=!!s.busy;remove.onclick=()=>removeShot(i);
+ if(item.contextUrl){
+  scope.setAttribute('role','group');scope.setAttribute('aria-label',title+'发送范围');
+  for(const crop of [true,false]){
+   const b=document.createElement('button');b.textContent=crop?'仅选区':'含整页';b.disabled=!!s.busy;
+   b.onclick=()=>{
+    if(s.busy||b.getAttribute('aria-pressed')==='true')return;
+    item.cropOnly=crop;s.editId=uid();update();storeSession()
+   };
+   scope.append(b)
+  }
+ }else scope.textContent=scopeLabel(item);
+ function update(){
+  img.alt='查看'+title+'发送预览，'+scopeLabel(item);
+  if(item.contextUrl){
+   previewButton.querySelector('.page-peek')?.remove();
+   if(includesPage(item)){
+    const pageImage=document.createElement('img');pageImage.className='page-peek';
+    pageImage.src=item.contextUrl;pageImage.alt='';previewButton.append(pageImage)
+   }
+   scope.children[0].setAttribute('aria-pressed',String(!includesPage(item)));
+   scope.children[1].setAttribute('aria-pressed',String(includesPage(item)))
+  }
+ }
+ update();return card
 }
 // JSON can interpret a single TeX backslash as backspace or form feed.
 // Recover only unambiguous commands inside math. Never rewrite stored feedback.
@@ -120,34 +176,20 @@ function renderTutor(){
  panel.classList.toggle('answered',!!s.turns.length);
  $('#tutorTitle').textContent=s.grade?'批改作业':'问阿蓝';
  const shots=$('#previews');shots.replaceChildren();
- s.images.forEach((item,i)=>{
-  const div=document.createElement('div');div.className='work-focus';div.innerHTML='<img><span class="tag"></span><button class="rm" title="移除截图">'+glyph('X')+'</button>';
-  const img=div.querySelector('img');img.src=item.url;img.tabIndex=0;img.setAttribute('role','button');
-  img.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();preview(item)}};img.alt=item.side+'截图';img.onclick=()=>preview(item);
-  div.querySelector('span').textContent=item.contextUrl?'框选和本页':item.side+' · '+item.number+' 页';
-  img.title='查看本次发送内容';
-  if(item.contextUrl){
-   const crop=document.createElement('button');crop.className='crop-only';crop.textContent='只发框内';
-   crop.onclick=()=>{delete item.contextUrl;renderTutor();storeSession()};div.append(crop)
-  }
-  div.querySelector('.rm').onclick=()=>{s.images.splice(i,1);
-    if(embedded&&item.area&&item.pageId===page().id){
-     const last=s.images.filter(image=>image.area&&image.pageId===page().id).at(-1);
-     Assignment.select(last?.area.path,last?.area.mode)
-    }
-    renderTutor();storeSession()};shots.append(div)
- });
- if(s.images.length<2){
-  const b=document.createElement('button');b.className='append';b.innerHTML=glyph('Plus')+(s.images.length?'补充选区':'添加选区');b.onclick=()=>startSelection('select','append');shots.append(b)
- }
+ s.images.forEach((item,i)=>shots.append(shotCard(s,item,i)));
  const quick=$('#actions');quick.replaceChildren();
  const shortcuts=s.grade?['逐步批改','只提示错因','离线验算']:['给我提示','分步讲解','检查作答','离线验算'];
  const prompts={'逐步批改':'逐行核对我的作答，标出首处出错的行号和原式，给出原因、正确步骤与验算。','只提示错因':'只指出第一处错误及原因，先不写出答案。','给我提示':'给我一个解题思路，先不要告诉我最终答案。','分步讲解':'请分步讲解这个问题，说明每一步的依据。','检查作答':'检查我的作答，指出第一处错误并讲解怎么改。'};
  shortcuts.forEach(t=>{
-  const b=document.createElement('button');b.textContent=t;b.onclick=()=>{if(t==='离线验算')return localReview();question.value=s.draft=prompts[t];s.empty=false;question.focus()};quick.append(b)
+  const b=document.createElement('button');b.textContent=t;b.onclick=()=>{
+   if(t==='离线验算')return localReview();
+   const draft=question.value.trim();
+   question.value=draft&&!s.grade&&!Object.values(prompts).includes(draft)?draft+'\n'+prompts[t]:prompts[t];
+   question.dispatchEvent(new Event('input'));question.focus()
+  };quick.append(b)
  });
  question.value=s.draft||'';dialogue.replaceChildren();
- question.placeholder=s.turns.length?'继续提问…':s.images.length?'问问这一步…':'输入问题…';
+ question.placeholder=s.turns.length?'继续提问…':s.images.length?'问问这一步…':'直接提问，或先选出想问的内容…';
  if(!s.turns.length){
   const hint=document.createElement('div');hint.className='muted vaultHint';
   dialogue.append(hint)
@@ -186,10 +228,14 @@ function renderTutor(){
   const choices=document.createElement('select');
   choices.setAttribute('aria-label','更多作业操作');
   choices.add(new Option('更多操作',''));
-  const actions=[...quick.children].filter(node=>!['给我提示','分步讲解','逐步批改','只提示错因','停止'].includes(node.textContent));
+  const actions=[...quick.children].filter(node=>node.textContent!=='停止');
   actions.forEach((node,index)=>{choices.add(new Option(node.textContent,node.textContent));node.remove()});
   choices.onchange=()=>{const index=choices.selectedIndex-1;choices.selectedIndex=0;actions[index]?.click()};
-  if(actions.length)quick.append(choices);
+  if(actions.length&&!s.busy)quick.append(choices);
+ }
+ if(s.images.length<2&&!s.busy){
+  const b=document.createElement('button');b.className='append';b.innerHTML=glyph('Plus')+(s.images.length?'补充选区':'添加选区');
+  b.onclick=()=>startSelection('box','append');quick.prepend(b)
  }
  requestAnimationFrame(()=>{dialogue.scrollTop=dialogue.scrollHeight})
 }
@@ -230,9 +276,9 @@ async function send(){
   const selected=pictures[active];
   const focus=!firstGrade && embedded && selected && {
    book:s.book,page:pageId,number:selected.number,title:book.name,operation:s.id+'-'+s.turns.length+'-'+(s.editId||'0'),
-   utterance:content,image:active,framed:!!selected.contextUrl
+   utterance:content,image:active,framed:includesPage(selected)
   };
-  const reply=await native('ask',{job:s.job,focus:focus||undefined,prompt:((firstGrade?gradingPrompt(labels,content):prompt)+(task?'\n题面与本次要求（仅供核对）：'+task:'')).slice(0,5000),grade:!!firstGrade,images:pictures.map(i=>i.contextUrl||i.url)});
+  const reply=await native('ask',{job:s.job,focus:focus||undefined,prompt:((firstGrade?gradingPrompt(labels,content):prompt)+(task?'\n题面与本次要求（仅供核对）：'+task:'')).slice(0,5000),grade:!!firstGrade,images:pictures.map(sentImage)});
   if(s.cancelled)return;
   if(typeof reply?.text!=='string'||!reply.text.trim())throw Error((reply?.limited?'本次已达 模型输出上限，':'')+'未收到有效回答，请核对用量后再决定是否重试。');
   const result=firstGrade?await applyGrade(s,answer,reply):reply;

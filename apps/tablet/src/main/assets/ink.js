@@ -135,7 +135,12 @@ function setTool(t){
  if(t==='red'||t==='highlighter'){showMark=true;drawInk()}
  tool=t;const selecting=t==='select'||t==='box';
  $('#guide').hidden=!selecting;
- if(selecting)$('#guide span').textContent=(t==='select'?'圈住':'框住')+(embedded&&$('#split').classList.contains('focusRight')?'想问的那一步，松开后提问':'题目或作答，松开后预览');
+ if(selecting){
+  const more=selectMode==='append'&&session?.images.length;
+  const verb=t==='select'?'圈出':'框选';
+  $('#guide span').textContent=more?'再'+verb+'一处，一起提问':verb+(selectMode==='grade'?'要批改的部分':'想问的内容，松开预览');
+  $('#switchShape').textContent=t==='select'?'矩形框选':'自由圈选'
+ }
  if(!selecting)for(const v of [left,right])clearTop(v);
  for(const v of [left,right])v.box.style.cursor=selecting?'crosshair':v===left||t==='pan'?'grab':t==='erase'?'cell':'crosshair';
  updateBar()
@@ -144,12 +149,13 @@ $$('[data-tool]').forEach(b=>b.onclick=()=>{
  const t=b.dataset.tool;
  if(['select','box'].includes(t)){
   if(t===tool)return cancelSelection();
-  return startSelection(t)
+  return startSelection(t,selectMode||'new')
  }
  if(['select','box'].includes(tool))cancelSelection();
  setTool(t)
 });
-on('#guide button',()=>cancelSelection());
+on('#cancelSelection',()=>cancelSelection());
+on('#switchShape',()=>setTool(tool==='box'?'select':'box'));
 penColors.forEach((c,i)=>{
  const b=document.createElement('button');b.title=['墨黑','靛蓝','朱红','松绿'][i];b.className='swatch';b.dataset.color=c;b.style.color=c;b.innerHTML='<div style="background:'+c+'"></div>';b.onclick=()=>{color=c;setTool(tool==='pencil'?'pencil':'pen');save()};$('#colors').append(b)
 });
@@ -208,7 +214,19 @@ function markSelection(v,path,mode){
  if(mode==='box')x.rect(a,b,u-a,z-b);else{for(const p of path)x.lineTo(...point(p));x.closePath()}
  x.stroke();x.fill();x.restore()
 }
-function snapshot(v,path=null,grading=false,previewMode=''){
+// A two-corner drag is also natural on the lasso tool. Use the same shape for
+// the live outline, the saved selection, and the image sent to the tutor.
+function selectionShape(v,g){
+ const path=g.path;
+ if(g.mode==='box'||g.free)return g.mode;
+ const [x,y]=path[0],[u,z]=path.at(-1);
+ const dx=(u-x)*v.w,dy=(z-y)*v.h,length=Math.hypot(dx,dy);
+ const tolerance=Math.max(6,length*.05);
+ if(path.some(([a,b])=>length<1?Math.hypot((a-x)*v.w,(b-y)*v.h)>tolerance:
+   Math.abs((a-x)*v.w*dy-(b-y)*v.h*dx)>tolerance*length))g.free=true;
+ return g.free?'select':'box'
+}
+function snapshot(v,path=null,grading=false,previewMode='',shape=tool){
  const c=v.canvas;
  let x0=0,x1=1,y0=0,y1=1;
  if(path){
@@ -222,7 +240,7 @@ function snapshot(v,path=null,grading=false,previewMode=''){
  const tmp=document.createElement('canvas'),factor=Math.min(1,(previewMode?850:1550)/Math.max(cx,cy));
  tmp.width=Math.max(1,Math.round(cx*factor));tmp.height=Math.max(1,Math.round(cy*factor));
  const g=tmp.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,tmp.width,tmp.height);
- if(previewMode==='select'&&path?.length>2){
+ if((previewMode||shape)==='select'&&path?.length>2){
   g.beginPath();
   for(const [x,y] of path)g.lineTo((x-x0)*tmp.width/(x1-x0),(y-y0)*tmp.height/(y1-y0));
   g.closePath();g.clip()
@@ -231,7 +249,8 @@ function snapshot(v,path=null,grading=false,previewMode=''){
  const image={url:tmp.toDataURL('image/jpeg',.93),side:v===left?'题目':'作答',number:v===left?srcNo():book.at+1,full:!path};
  if(v===right&&!previewMode){
   if(embedded && path){
-   image.area={path,mode:tool};
+   image.area={path,mode:shape};
+   image.cropOnly=true;
    // Preserve the page as it looked when the student pointed. The answer can
    // refer to preceding algebra; the help ledger only counts the marked strokes.
    const sheet=document.createElement('canvas'),scale=Math.min(1,1560/Math.max(c.width,c.height));
@@ -239,7 +258,10 @@ function snapshot(v,path=null,grading=false,previewMode=''){
    const art=sheet.getContext('2d');art.fillStyle='#fff';art.fillRect(0,0,sheet.width,sheet.height);
    art.drawImage(c,0,0,sheet.width,sheet.height);
    art.strokeStyle='#cf2552';art.lineWidth=3;
-   art.strokeRect(x0*sheet.width,y0*sheet.height,(x1-x0)*sheet.width,(y1-y0)*sheet.height);
+   if(shape==='select'){
+    art.beginPath();for(const [x,y] of path)art.lineTo(x*sheet.width,y*sheet.height);
+    art.closePath();art.stroke()
+   }else art.strokeRect(x0*sheet.width,y0*sheet.height,(x1-x0)*sheet.width,(y1-y0)*sheet.height);
    image.contextUrl=sheet.toDataURL('image/jpeg',.94)
   }
   // Keep the ink shown in this exact crop, even if the user keeps writing.
@@ -308,7 +330,11 @@ function attach(v){
    }
    extendStroke(v,g.s,from)
   }else if(g.mode==='erase')eraseAt(paperPoint(v,p));
-  else{const f=fraction(v,p).map(n=>clamp(n,0,1));if(g.mode==='box')g.path.length=1;g.path.push(f);markSelection(v,g.path,g.mode)}
+  else{
+   const f=fraction(v,p).map(n=>clamp(n,0,1));
+   if(g.mode==='box')g.path.length=1;
+   g.path.push(f);g.shape=selectionShape(v,g);markSelection(v,g.path,g.shape)
+  }
   g.last=p
  }
  v.box.onpointermove=move;
@@ -332,9 +358,10 @@ function attach(v){
   }else if(g.mode==='erase'){if(page().strokes!==g.before)push(g.before)}
   else if(g.mode==='select'||g.mode==='box'){
     const grading=selectMode==='grade'||(selectMode==='append'&&session?.grade);
-    const img=snapshot(v,g.path,grading);
-    if(!img)return notify(grading?'请完整圈住题目或已有作答笔迹':'请把需要提问的内容完整圈住');
-    selectionReady(img);if(v===right&&embedded)Assignment.select(g.path,g.mode)
+    const shape=g.shape||g.mode,path=shape==='box'?[g.path[0],g.path.at(-1)]:g.path;
+    const img=snapshot(v,path,grading,'',shape);
+    if(!img)return notify(grading?'请选择题目或已有作答笔迹':'选区太小，请拖出一个框或圈住内容');
+    selectionReady(img);if(v===right&&embedded&&session?.images.includes(img))Assignment.select(path,shape)
   }
  }
  v.box.onpointerup=e=>finish(e);v.box.onpointercancel=e=>finish(e,true);

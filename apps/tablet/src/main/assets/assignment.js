@@ -244,7 +244,7 @@ window.Assignment=(()=>{
    if(session&&!$('#tutor').hidden&&!session.busy){
     const i=session.images.findIndex(image=>image.side==='作答'&&image.pageId===page().id&&
      image.area&&JSON.stringify(image.area.path)===JSON.stringify(selection?.path));
-    if(i>=0){session.images.splice(i,1);renderTutor();storeSession()}
+    if(i>=0)return removeShot(i)
    }
    select(null)
   });

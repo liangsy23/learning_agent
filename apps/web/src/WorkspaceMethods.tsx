@@ -288,14 +288,9 @@ function Teaching({method,messages,stateRef,conversationId,replay,close,openSour
 
 function VisualMethod(props:Props){
   const topic=props.sourceText||props.draft||'';
-  const [showWave,setShowWave]=useState(()=>props.replay?.state.kind==='wave'||
-    /反射系数|电压反射|传输线|特性阻抗|负载阻抗/.test(topic)||Object.keys(waveTerms(topic)).length>=2);
-  if(!showWave)return <div className="chat-visual-choice">
-    <span>输入想观察的变化，或选择实验。</span>
-    <select aria-label="选择实验" value="" onChange={event=>{if(event.target.value==='wave')setShowWave(true)}}>
-      <option value="">选择实验</option><option value="wave">电压反射试算</option>
-    </select>
-  </div>;
+  const relevant=props.replay?.state.kind==='wave'||/反射系数|电压反射|传输线|特性阻抗|负载阻抗/.test(topic)||Object.keys(waveTerms(topic)).length>=2;
+  const [showWave,setShowWave]=useState(props.replay?.state.kind==='wave');
+  if(!showWave)return relevant?<button type="button" className="calm-link" onClick={()=>setShowWave(true)}>电压反射试算</button>:null;
   return <WaveEntry courseId={props.courseId} topic={topic} title="电压反射试算"
     text={topic} initialWave={props.replay?.state.kind==='wave'?props.replay.state:undefined}
     storageKey={'alan.wave.v1:'+props.user+':'+props.conversationId} stateRef={props.stateRef} send={props.send}

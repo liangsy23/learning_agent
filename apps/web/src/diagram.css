@@ -1,0 +1,11 @@
+/* A real inline document. showModal lifts the same frame without reloading it. */
+.alan-diagram{min-width:0;width:100%;margin:4px auto}
+.alan-diagram .diagram-surface{display:flex;flex-direction:column;padding:0;overflow:hidden;background:white;border:1px solid #dfe5ef;border-radius:16px;box-sizing:border-box;min-width:0}
+.alan-diagram .diagram-surface:not([open]){position:relative;inset:auto;margin:0;width:100%;height:clamp(290px,54dvh,510px)}
+.alan-diagram .diagram-surface[open]{position:fixed;inset:0;width:min(1150px,97vw);height:94dvh;max-height:94dvh;max-width:97vw;margin:auto}
+.diagram-surface::backdrop{background:#10192a77}
+.alan-diagram .diagram-surface iframe{display:block;order:-1;width:100%;flex:1;min-height:0;border:0}
+.alan-diagram .diagram-tools{display:flex;align-items:center;gap:6px;padding:2px 7px;background:white;border-top:1px solid #e7ebf0}
+.alan-diagram .diagram-tools button,.alan-diagram .diagram-tools a{background:transparent;color:#47566c;text-decoration:none;border:none;font:inherit;font-size:13px;padding:0 9px;border-radius:9px;min-height:38px;display:flex;align-items:center;cursor:pointer}
+.alan-diagram .diagram-tools button:first-child{margin-right:auto;font-weight:600}
+.alan-diagram .diagram-tools :is(button,a):hover{background:#edf3ff;color:#2455b7}

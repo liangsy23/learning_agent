@@ -347,9 +347,8 @@
 .alan-desk .desktop-assistant .talk-trial{width:fit-content;max-width:100%;gap:0;border-radius:11px;background:#ebf2ff}
 .alan-desk .desktop-assistant .talk-trial>button{background:transparent;color:#315282;border:0;min-height:36px;padding:5px 11px;font-size:14px}
 .alan-desk .desktop-assistant .talk-trial>button:last-child{display:grid;place-items:center;min-width:36px}
-.alan-desk .desktop-assistant .calm-jump{width:36px;height:36px;left:auto;right:max(14px,calc(50% - 430px));transform:none}
-.alan-desk .desktop-assistant:has(.talk-trial) .calm-jump{bottom:-41px;right:max(14px,calc(50% - 358px));z-index:5}
-.alan-desk .desktop-assistant:has(.talk-trial) .talk-trial{max-width:calc(100% - 42px);flex-wrap:nowrap}
+.alan-desk .desktop-assistant .calm-jump{width:44px;height:44px;left:50%;right:auto;bottom:12px;transform:translateX(-50%);z-index:5}
+
 
 .semester-receipt{margin:10px 0;font-size:14px;line-height:1.7}
 .semester-receipt>button{display:flex;align-items:center;gap:11px;max-width:100%;padding:12px 15px;background:#f2f6fb;color:#254467;border-radius:14px;font-size:15px;text-align:left}
@@ -396,3 +395,10 @@ button.classroom-clip:hover{background:#edf3fc}
 }
 .chat-delivery > button:hover { background:#f1f5fc }
 .chat-delivery > button:disabled { opacity:.55; cursor:default }
+
+.desktop-app .capture-strip,.calm-app .capture-strip{display:flex;align-items:center;justify-content:center;order:-1;flex:none;align-self:center;gap:2px;max-width:100%;background:white;color:#42516a;font-variant-numeric:tabular-nums}
+.desktop-app .capture-strip button,.calm-app .capture-strip button{background:transparent;border:0;color:inherit;font-size:14px;height:38px;min-height:38px;min-width:44px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;gap:7px;border-radius:12px}
+.desktop-app .capture-strip button:hover,.calm-app .capture-strip button:hover{background:#f0f3f7}
+.capture-strip i{width:7px;height:7px;border-radius:50%;background:#d84046}
+.capture-strip i.is-paused{background:#a6aeba}
+.capture-strip .capture-stop svg{color:#b93540}

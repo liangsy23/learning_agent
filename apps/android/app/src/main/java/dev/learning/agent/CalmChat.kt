@@ -83,6 +83,14 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
     var focused by remember { mutableStateOf("") }
     var searchError by remember { mutableStateOf("") }
     var contextPage by remember { mutableStateOf<List<ChatMessage>?>(null) }
+    // Preserve intentional reading above the tail. Layout changes, including a
+    // replaced optimistic message, are not a user scroll.
+    var readingOlder by remember(list) { mutableStateOf(false) }
+    LaunchedEffect(list) {
+        snapshotFlow { list.isScrollInProgress to list.canScrollBackward }.collect { (moving, away) ->
+            if (!away) readingOlder = false else if (moving) readingOlder = true
+        }
+    }
     var scrollOnSend by remember(list) { mutableStateOf(false) }
     val showLive = contextPage == null && query.isBlank()
     // The message list only needs to know when the composer becomes empty.
@@ -201,6 +209,7 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
     }
     LaunchedEffect(scrollOnSend) {
         if (scrollOnSend) {
+            readingOlder = false
             list.requestScrollToItem(0)
             scrollOnSend = false
         }
@@ -218,6 +227,10 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
     }
     val newestStudy = visibleMessages.firstOrNull()?.takeIf {
         showLive && previewRun == null && !showQuestion && it.data.optJSONArray("activities")?.length()?.let { count -> count > 0 } == true
+    }
+    LaunchedEffect(list, previewRun, visibleMessages.firstOrNull()?.id, showQuestion) {
+        if (showLive && !readingOlder && focused.isBlank() && newestStudy == null && backFromQuote == null)
+            list.requestScrollToItem(0)
     }
     var touchedStudy by remember(list, newestStudy?.id) { mutableStateOf(false) }
     LaunchedEffect(list, newestStudy?.id, touchedStudy) {
@@ -282,14 +295,6 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
         }
         if(backFromQuote!=null)TextButton(onClick={backFromQuote?.invoke()}){Text("返回引用处")}
         else if(contextPage!=null)TextButton(onClick={contextPage=null;focused="";list.requestScrollToItem(0)}){Text("回到最新消息")}
-        else if (!following && query.isBlank() && client.messages.isNotEmpty() &&
-            (newestStudy == null || list.firstVisibleItemIndex > 0)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.End){
-                TextButton(onClick={scope.launch { list.animateScrollToItem(0) }}) {
-                    Text("回到最新消息 ↓", fontSize=13.sp)
-                }
-            }
-        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 state = list, reverseLayout = true, modifier = Modifier.fillMaxSize().testTag("chat-messages").pointerInput(newestStudy?.id) {
@@ -518,10 +523,10 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
                             message.data.optJSONArray("reminders")?.objects()?.forEach { goal ->
                                 ReminderReceipt(client, goal, showGoal)
                             }
-                            message.data.optJSONArray("products")?.objects()?.forEach { product ->
+                            message.data.optJSONArray("products")?.objects()?.forEachIndexed { index,product ->
                                 product.optJSONObject("mastery_question")?.let { card -> AgentMasteryCard(client, card) }
                                 product.optJSONObject("research_outline")?.let { outline -> AgentResearchOutline(client, message, outline) }
-                                product.optJSONObject("visualization")?.let { value -> AgentVisualization(value) }
+                                product.optJSONObject("visualization")?.let { value -> AgentVisualization(client,"${client.conversationId}/${message.id}/$index",value) }
                                 product.optJSONObject("research_report")?.let { AgentReport(client,message,openFile=openFile) }
                                 if (product.optJSONObject("research_report")?.optBoolean("partial") == true) Text("部分研究未完成，可补充资料后继续。", color = CalmMuted)
                             }
@@ -540,7 +545,7 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
                                     catch(_:Exception){searchError="学习成果暂时无法保存"}
                                 }}
                                 if(report)TextButton(onClick={action(null)}){Text("收进资料库")}
-                                repeat(visuals){index->TextButton(onClick={action(index)}){Text(if(visuals>1)"保存图 "+(index+1)+" 到资料库" else "收进资料库")}}
+                                if(visuals>1)repeat(visuals){index->TextButton(onClick={action(index)}){Text(if(visuals>1)"保存图 "+(index+1)+" 到资料库" else "收进资料库")}}
                             }
                             message.data.optJSONArray("files")?.objects()?.forEach { file ->
                                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
@@ -636,6 +641,13 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
                     }
                 }
             }
+            if (showLive && !following && client.messages.isNotEmpty() && backFromQuote == null &&
+                (newestStudy == null || list.firstVisibleItemIndex > 0)) {
+                Surface(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), shape = CircleShape,
+                    color = Color.White.copy(alpha = .97f), shadowElevation = 3.dp) {
+                    CalmIcon("down", "回到最新消息") { scope.launch { list.animateScrollToItem(0); readingOlder=false } }
+                }
+            }
         }
         // Keep the composer and send button outside the scrollable context tray.
         val short = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
@@ -651,7 +663,8 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
         }
         if (!showEmpty && client.messages.isNotEmpty()) key(client.conversationId) {
             val tail = visibleMessages.firstOrNull()?.data
-            val unfinished = tail?.has("page_wait") == true || tail?.has("study_pages") == true ||
+            val unfinished = tail?.optJSONArray("products")?.objects()?.any { it.has("visualization") } == true ||
+                tail?.has("page_wait") == true || tail?.has("study_pages") == true ||
                 tail?.has("reference_pages") == true || tail?.optJSONObject("study_guide")?.optString("status") == "active" ||
                 tail?.has("guide_material") == true || tail?.has("guide_retry") == true || tail?.has("study_retry") == true ||
                 (tail?.optJSONArray("guide_options")?.length() ?: 0) > 0 ||
@@ -736,6 +749,12 @@ internal fun ChatContextAndFiles(client: Client, openFile: (org.json.JSONObject)
         Row(Modifier.padding(horizontal=20.dp),verticalAlignment=Alignment.CenterVertically) {
             Text("“ " + item.text, Modifier.weight(1f).clickable{followQuote(item.id)}, maxLines=2, overflow=TextOverflow.Ellipsis, color=CalmMuted)
             CalmIcon("close","移除引用"){ client.quote=null }
+        }
+    }
+    if(client.lineTrial==null && client.mode==LearningMode.Auto && client.chatContext==null) client.diagramReading?.let { values ->
+        Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically){
+            Text(values,Modifier.weight(1f),fontSize=12.sp,color=CalmMuted,maxLines=2,overflow=TextOverflow.Ellipsis)
+            CalmIcon("close","不带图中参数"){client.diagramReading=null}
         }
     }
     if (client.mode.teaching || client.mode==LearningMode.Research || client.mode==LearningMode.Visual) MethodPanel(client,openFile)

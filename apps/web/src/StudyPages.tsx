@@ -49,9 +49,9 @@ export function StudyPages({pages,run,disabled,open,ask}:Props) {
   return <section className={"study-pages"+(picture?" has-original":"")} aria-label="找到的原文">
     <div className="study-pages__header">
       <span>{page.course}{scope?" · 范围原文":""}</span>
-      {available.length>1 && <nav aria-label="切换资料">{available.map((p,i)=>
-        <button key={p.index} type="button" aria-label={`第 ${i+1} 处，${p.name} ${pageName(p)}`}
-          aria-pressed={page===p} onClick={()=>select(p.index)}>{i+1}</button>)}</nav>}
+      {available.length>1 && <select aria-label="切换找到的原文" value={page.index} onChange={e=>select(Number(e.currentTarget.value))}>
+        {available.map(p=><option key={p.index} value={p.index}>{p.name} · {pageName(p)}</option>)}
+      </select>}
     </div>
     <div className="study-pages__paper">
       <div className="study-pages__file">

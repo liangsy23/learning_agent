@@ -19,27 +19,138 @@ import androidx.compose.ui.viewinterop.AndroidView
 import org.json.JSONArray
 import org.json.JSONObject
 
-@SuppressLint("SetJavaScriptEnabled")
+private fun readDiagram(client:Client,key:String,view:WebView) {
+    view.evaluateJavascript("window.alanView && window.alanView.read()") { raw ->
+        if(raw==null || raw.length>2400 || !client.signedIn || !key.startsWith(client.conversationId+"/"))return@evaluateJavascript
+        runCatching {
+            val snapshot=JSONObject(raw)
+            if(snapshot.optInt("version")<1)return@runCatching
+            val values=snapshot.getJSONArray("values")
+            val summary=(0 until minOf(values.length(),12)).mapNotNull { n ->
+                val row=values.optJSONArray(n)?:return@mapNotNull null
+                val name=row.optString(0)
+                val shown=row.optString(2)
+                if(!name.matches(Regex("[a-zA-Z0-9\\u3400-\\u9fffα-ωΩλ]{1,14}")) ||
+                    !shown.matches(Regex("[-+\\d. ]{1,12}[a-zA-ZΩ°%]{0,6}")))null
+                else "$name $shown"
+            }.joinToString(" · ")
+            if(summary.isBlank() || client.diagramViews[key]==raw)return@runCatching
+            if(client.diagramViews.size>=32)client.diagramViews.remove(client.diagramViews.keys.first())
+            client.diagramViews[key]=raw
+            client.diagramReading=summary
+            client.lineTrial=null
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled","ClickableViewAccessibility")
 @Composable
-internal fun AgentVisualization(value: JSONObject) {
+internal fun AgentVisualization(client:Client,key:String,value: JSONObject) {
     val type = value.optString("render_type")
     val payload = value.optJSONObject("payload")?.opt("data")
     val title = value.optJSONObject("presentation")?.optString("title").orEmpty().ifBlank { "交互式学习图" }
     if (type !in listOf("html", "svg") || payload !is String) { Text("这项成果的预览格式尚未接入。"); return }
-    var open by remember { mutableStateOf(false) }
-    val label=if(type=="svg")"静态示意图" else "交互图"
-    AndroidView(modifier=Modifier.fillMaxWidth().height(112.dp),factory={ctx->
-        WebView(ctx).apply{
-            settings.allowContentAccess=false;settings.allowFileAccess=false;settings.blockNetworkLoads=true
-            settings.javaScriptEnabled=false
-            webViewClient=object:WebViewClient(){
-                override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest)=true
+    val context=androidx.compose.ui.platform.LocalContext.current
+    val document=remember(key,payload) {
+        val script=context.assets.open("diagram.js").bufferedReader().use{it.readText()}
+        """<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1">$payload<script>$script</script>"""
+    }
+    var expanded by remember(key){mutableStateOf(false)}
+    var web by remember(key){mutableStateOf<WebView?>(null)}
+    fun resize(next:Boolean) {
+        val current=web
+        if(current==null){expanded=next;return}
+        // Finish reading a slider even when the user closes immediately.
+        readDiagram(client,key,current)
+        current.evaluateJavascript("true"){expanded=next}
+    }
+    @Composable fun diagram(modifier:Modifier) {
+        var painted by remember(key){mutableStateOf(false)}
+        AndroidView(modifier=modifier.semantics{
+            contentDescription=title
+            stateDescription=if(painted)"可视化已载入" else "可视化正在载入"
+        },factory={ctx->
+            WebView(ctx).apply {
+                web=this
+                settings.javaScriptEnabled=true
+                settings.domStorageEnabled=false
+                settings.allowContentAccess=false;settings.allowFileAccess=false;settings.blockNetworkLoads=true
+                settings.javaScriptCanOpenWindowsAutomatically=false
+                settings.setSupportMultipleWindows(true)
+                settings.builtInZoomControls=expanded;settings.displayZoomControls=false
+                val probe=Runnable{ if(isAttachedToWindow)readDiagram(client,key,this) }
+                var previousY=0f
+                setOnTouchListener { v,event ->
+                    when(event.actionMasked){
+                        android.view.MotionEvent.ACTION_DOWN -> {
+                            previousY=event.y
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                        }
+                        android.view.MotionEvent.ACTION_MOVE -> {
+                            val delta=previousY-event.y
+                            if(kotlin.math.abs(delta)>6 && !v.canScrollVertically(if(delta>0)1 else -1))
+                                v.parent?.requestDisallowInterceptTouchEvent(false)
+                            previousY=event.y
+                        }
+                        android.view.MotionEvent.ACTION_UP,android.view.MotionEvent.ACTION_CANCEL -> {
+                            v.parent?.requestDisallowInterceptTouchEvent(false)
+                            v.removeCallbacks(probe);v.postDelayed(probe,80)
+                        }
+                    }
+                    false
+                }
+                webViewClient=object:WebViewClient(){
+                    override fun shouldInterceptRequest(view:WebView,request:WebResourceRequest)=WebResourceResponse("text/plain","UTF-8",java.io.ByteArrayInputStream(byteArrayOf()))
+                    override fun shouldOverrideUrlLoading(view:WebView,request:WebResourceRequest)=true
+                    override fun onPageFinished(view:WebView,url:String){
+                        val cached=client.diagramViews[key]
+                        if(cached!=null)view.evaluateJavascript("window.alanView?.restore(JSON.parse("+JSONObject.quote(cached)+"))",null)
+                        painted=true
+                    }
+                }
+                loadDataWithBaseURL("https://alan-visual.invalid/",document,"text/html","UTF-8",null)
             }
-            loadDataWithBaseURL("https://alan-visual.invalid/","<style>svg{max-width:100%;height:auto}</style>"+payload,"text/html","UTF-8",null)
+        },onRelease={if(web===it)web=null;it.destroy()})
+    }
+    // Keep the expansion control outside the generated document. Its first
+    // row may contain the title, a slider, or a draggable point.
+    val screen = androidx.compose.ui.platform.LocalConfiguration.current
+    val inlineHeight = (screen.screenHeightDp * .34f).coerceIn(212f, 390f).dp
+    if(expanded){
+        Spacer(Modifier.fillMaxWidth().height(inlineHeight + 44.dp))
+        Dialog(onDismissRequest={resize(false)},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=false)){
+            Surface(Modifier.fillMaxSize()){Column(Modifier.fillMaxSize().padding(agentDialogPadding())){
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
+                    TextButton(onClick={web?.zoomIn()}){Text("放大")}
+                    TextButton(onClick={resize(false)}){Text("关闭")}
+                }
+                diagram(Modifier.fillMaxWidth().weight(1f))
+            }}
         }
-    },onRelease={it.destroy()})
-    TextButton(onClick = { open = true }) { Text("打开"+label+" · "+title) }
-    if (open) InteractiveDocument(title,payload,type) {open=false}
+    }else{
+        Surface(Modifier.fillMaxWidth(),shape=androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+            border=androidx.compose.foundation.BorderStroke(1.dp,androidx.compose.ui.graphics.Color(0xffe3e8ef))){
+            Column {
+                diagram(Modifier.fillMaxWidth().height(inlineHeight))
+                Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.End,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    TextButton(onClick={resize(true)},modifier=Modifier.semantics{contentDescription="打开交互图"},
+                        contentPadding=PaddingValues(horizontal=14.dp)) {
+                        androidx.compose.foundation.Canvas(Modifier.size(14.dp)){
+                            val ink=androidx.compose.ui.graphics.Color(0xff354760)
+                            for(x in listOf(0f,size.width))for(y in listOf(0f,size.height)){
+                                val point=androidx.compose.ui.geometry.Offset(x,y)
+                                drawLine(ink,point,point.copy(x=x*.24f+size.width*.38f),1.6.dp.toPx())
+                                drawLine(ink,point,point.copy(y=y*.24f+size.height*.38f),1.6.dp.toPx())
+                            }
+                        }
+                        Spacer(Modifier.width(7.dp))
+                        Text("放大查看", color=CalmMuted)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

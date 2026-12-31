@@ -88,7 +88,7 @@ private data class QueueAction(val label:String,val enabled:Boolean=true,val cli
 @Composable
 internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->Unit, report:(String,String)->Unit,
     recordings:List<LocalRecording> = emptyList(),historyMode:Boolean=false,
-    askMarked:(JSONObject)->Unit={},remind:(String)->Unit={},onQuestions:(Set<String>)->Unit = {}) {
+    askMarked:(JSONObject)->Unit={},reminder:(String)->NoticeReminder={ NoticeReminder("提醒暂不可用") },onQuestions:(Set<String>)->Unit = {}) {
     val recordingsById=remember(recordings){recordings.associateBy{it.id}}
     val scope=rememberCoroutineScope()
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
@@ -278,7 +278,7 @@ internal fun FollowQueue(client:Client, read:(JSONObject)->Unit, exam:(String)->
     if(historyMode){previous.forEach { render(it) };return}
     val (notices,other)=active.partition { it.optString("kind")=="notice" }
     notices.groupBy{it.optString("course_id")+"-"+it.optString("day")}.forEach{ (id,entries) ->
-        key(id){FollowDate(entries,read,remind){card,op->act(card,op)}}
+        key(id){FollowDate(entries,read,reminder){card,op->act(card,op)}}
     }
     previous.firstOrNull{it.getString("key")==last}?.let{card->
         Row(verticalAlignment=Alignment.CenterVertically){

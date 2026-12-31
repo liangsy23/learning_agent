@@ -100,14 +100,17 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
       const before=older.length?previous.before:value.before;
       return {...value,before,messages:[...older,...value.messages]};
     });setRun(value.active_run);setPartial(old=>value.active_run?.id===running.current?.id&&old?old:value.active_run?.answer||'');},[]);
+  // Only the newest read of this conversation can reconcile the local turn.
+  const readVersion=useRef(0);
   const reload=useCallback(async()=>{
-    const token=epoch.current;
+    if(pending.current)return;
+    const token=epoch.current,version=++readVersion.current;
     try{
       const value=selected.current?await agentCall<Conversation>('conversations/'+selected.current+'?limit=60'):await agentCall<Conversation>('current?limit=60',post({}));
-      if(!alive.current||token!==epoch.current)return;
+      if(!alive.current||token!==epoch.current||version!==readVersion.current)return;
       selected.current=value.id; apply(value);setConnecting(false);
       return value;
-    }catch(e){if(alive.current&&token===epoch.current){setError(errorText(e));setConnecting(false);}}
+    }catch(e){if(alive.current&&token===epoch.current&&version===readVersion.current){setError(errorText(e));setConnecting(false);}}
   },[apply]);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;epoch.current++;};},[]);
   // A confirmed report has its own run and native session. Poll its durable
@@ -204,6 +207,7 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
   },[active,run?.id,reload]);
 
   const submit=async(request:PendingTurn)=>{
+    ++readVersion.current;
     setSubmitting(true);setRetryable(false);setError('');lastCommand.current=null;
     try{
       const value=await agentCall<AgentRun>(request.retryRun?'runs/'+request.retryRun+'/retry':`conversations/${request.conversation}/turns`,post(request.body));
@@ -250,6 +254,7 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
     const data={text,answers};
     const old=lastCommand.current;
     const body=old?.run===run.id&&old.kind===kind&&old.body.text===text&&JSON.stringify(old.body.answers)===JSON.stringify(answers)?old.body:{id:crypto.randomUUID(),...data};
+    ++readVersion.current;
     lastCommand.current={run:run.id,kind,body};
     setError('');setSubmitting(true);
     try{await agentCall('runs/'+run.id+'/'+kind,post(body));lastCommand.current=null;await reload();}

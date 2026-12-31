@@ -5,6 +5,7 @@ import android.media.MediaPlayer
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,6 +15,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -189,7 +193,8 @@ private fun transcript(remote: JSONObject?): String = when (remote?.optString("s
 internal fun RecordingActions(
     client: Client, row: LocalRecording, player: RecordingPlayback, remote: JSONObject?,
     cloudChecked: Boolean, openPage: ((JSONObject) -> Unit)? = null,
-    askSegment: ((JSONObject) -> Unit)? = null, refreshCloud: () -> Unit,
+    askSegment: ((JSONObject) -> Unit)? = null, dateLabel: String, review: ((ReviewStart) -> Unit)?,
+    selected: Boolean, select: (Boolean) -> Unit, refreshCloud: () -> Unit,
 ) {
     val context = LocalContext.current
     val owner = client.workbookOwner
@@ -258,46 +263,120 @@ internal fun RecordingActions(
         }) { Text(if (confirm == "delete") "永久删除" else "确认") } },
         dismissButton = { TextButton(onClick = { confirm = "" }) { Text("取消") } })
     val label = if (file == null) "本机无副本" else "本机 $size"
-    Text(label + remoteState, style = MaterialTheme.typography.bodySmall, color = CalmMuted)
     val syncTimes = listOfNotNull(stamp?.let { "上传于 $it" }, row.downloadedAt?.let {
         "本机下载于 " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it))
     })
-    if (syncTimes.isNotEmpty()) Text(syncTimes.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = CalmMuted)
     val secondary=ButtonDefaults.textButtonColors(contentColor=CalmMuted)
-    @OptIn(ExperimentalLayoutApi::class)
-    FlowRow(modifier=Modifier.fillMaxWidth()) {
+    val segments = remember(remote) { remote?.optJSONArray("segments")?.objects().orEmpty() }
+    var expanded by remember(row.id, selected) { mutableStateOf("") }
+    val manage = expanded == "manage"
+    val showTranscript = expanded == "transcript"
+    val showMarks = expanded == "marks"
+    fun toggle(section: String) { expanded = if (expanded == section) "" else section }
+    val lesson = row.lessonId
+    val reviewLesson = if (uploaded && lesson != null) review else null
+    val failure = uploaded && (remote?.optString("status") == "failed" ||
+        (cloudChecked && (remote == null || remote.optBoolean("audio_released") || !remote.optBoolean("audio_available", true))))
+    val stillSelected by rememberUpdatedState(selected)
+    fun download(offset: Long? = null) = perform {
+        val wasPlaying = player.id
+        client.restoreRecording(row, requireNotNull(remote).getString("sha256"))
+        if (offset != null && stillSelected && owner == client.workbookOwner && player.id == wasPlaying) {
+            val local = client.recordingItems().firstOrNull { it.id == row.id && it.localAudio != null }
+                ?: error("原声暂时不可用。")
+            player.play(local, offset)
+            ""
+        } else "原声已下载"
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (file != null) {
-            TextButton(onClick = { player.play(row) }, enabled = !current || !player.preparing) {
-                Text(if (!current) "回听原声" else if (player.preparing) "准备播放…" else if (player.playing) "暂停" else "播放")
+            val action = if (!current) "回听原声" else if (player.preparing) "准备播放" else if (player.playing) "暂停" else "播放"
+            FilledTonalIconButton(onClick = { select(true); player.play(row) }, enabled = !current || !player.preparing,
+                modifier = Modifier.semantics { contentDescription = action }) {
+                if (current && player.preparing) CircularProgressIndicator(Modifier.size(19.dp), strokeWidth = 2.dp)
+                else PlayPauseGlyph(current && player.playing)
             }
-            TextButton(enabled = !busy, colors=secondary, onClick = {
+        }
+        else if (verified) {
+            FilledTonalIconButton(onClick = { download() }, enabled = !busy,
+                modifier = Modifier.semantics { contentDescription = if (busy) "下载中" else "下载原声" }) {
+                if (busy) CircularProgressIndicator(Modifier.size(19.dp), strokeWidth = 2.dp)
+                else CalmGlyph("download", Modifier.size(20.dp))
+            }
+        } else Box(Modifier.size(48.dp),contentAlignment=Alignment.Center) { CalmGlyph("audio") }
+        val hint = if (selected) "收起录音" else "展开录音"
+        Row(Modifier.weight(1f).heightIn(min = 52.dp).clickable(onClickLabel = hint) { select(!selected) },
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(row.course ?: "临时录音", style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val state = when {
+                    current && player.playing -> "播放中"
+                    failure -> if (remote?.optString("status") == "failed") "处理失败" else "原声异常"
+                    row.state == RecordingUploadState.FAILED -> "上传失败"
+                    row.state == RecordingUploadState.UNASSIGNED -> "待关联"
+                    row.state == RecordingUploadState.UPLOADING -> "上传中"
+                    row.state == RecordingUploadState.SAVED -> "待上传"
+                    archived -> "已归档"
+                    else -> ""
+                }
+                Text(listOfNotNull(dateLabel, if (row.offsets.isEmpty()) null else "${row.offsets.size} 处疑点",
+                    state.ifBlank { null }).joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+                    color = if (failure || row.state == RecordingUploadState.FAILED) MaterialTheme.colorScheme.error else CalmMuted)
+            }
+            CompositionLocalProvider(LocalContentColor provides CalmMuted) {
+                CalmGlyph(if (selected) "chevron-down" else "forward",Modifier.size(17.dp))
+            }
+        }
+    }
+    if (!selected) return
+    if (failure) Text(remoteState.removePrefix(" · "), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.error)
+    else if (file == null && !verified && cloudChecked) Text("原声暂时不可用，请刷新云端状态。",
+        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    if (manage) {
+        Text(label + if (failure) "" else remoteState, style = MaterialTheme.typography.bodySmall, color = CalmMuted)
+        if (syncTimes.isNotEmpty()) Text(syncTimes.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = CalmMuted)
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(modifier=Modifier.fillMaxWidth()) {
+            if (file != null) TextButton(enabled = !busy, colors=secondary, onClick = {
                 val time = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date(row.createdAt))
                 try { export.launch("课堂原声-$time.wav") }
                 catch (_: Exception) { player.notice = "无法打开系统文件选择器。" }
             }) { Text("导出 WAV") }
-        } else if (verified) {
-            TextButton(enabled = !busy, onClick = { perform {
-                client.restoreRecording(row, requireNotNull(remote).getString("sha256"))
-                "已下载到本机，内容校验通过。"
-            } }) { Text(if (busy) "下载中…" else "下载原声") }
+            if (verified && file != null) TextButton(enabled = !busy, colors=secondary,onClick = { confirm = "release" }) { Text("释放本机副本") }
+            if (verified && !archived) TextButton(enabled = !busy, colors=secondary,onClick = { confirm = "archive" }) { Text("归档原声") }
+            if (archived) TextButton(enabled = !busy,colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error),
+                onClick = { confirm = "delete" }) { Text("永久删除云端原声") }
         }
-        if (verified && file != null) TextButton(enabled = !busy, colors=secondary,onClick = { confirm = "release" }) { Text("释放本机副本") }
-        if (verified && !archived) TextButton(enabled = !busy, colors=secondary,onClick = { confirm = "archive" }) { Text("归档原声") }
-        if (archived) TextButton(enabled = !busy,colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error),
-            onClick = { confirm = "delete" }) { Text("永久删除云端原声") }
+    }
+    @OptIn(ExperimentalLayoutApi::class)
+    FlowRow(modifier=Modifier.fillMaxWidth()) {
+        if (row.offsets.isNotEmpty() && (file != null || reviewLesson != null)) {
+            TextButton(onClick = { toggle("marks") }) {
+                Text(if (showMarks) "收起疑点" else "疑点 · ${row.offsets.size}")
+            }
+        }
+        if (segments.isNotEmpty() && file != null) {
+            TextButton(colors = secondary, onClick = { toggle("transcript") }) {
+                Text(if (showTranscript) "收起转写" else "按句回听")
+            }
+        }
+        if (reviewLesson != null && lesson != null && row.pageMarks.isNotEmpty() && !row.pagesPending) TextButton(colors = secondary, onClick = {
+            player.pause()
+            reviewLesson(ReviewStart(lesson = lesson, mark = row.pageMarks.first().id))
+        }) { Text("课堂补读") }
+        CalmIcon(if (manage) "close" else "more", if (manage) "收起录音管理" else "管理录音与导出") { toggle("manage") }
         if (verified && !archived && remote?.optString("status") in listOf("saved", "failed")) {
             TextButton(enabled = !busy, onClick = { perform {
                 client.apiCall("classroom/recordings/${row.id}/process", "POST", JSONObject())
                 refreshCloud()
                 "已请求处理录音，原声保留在本机或云端。"
-            } }) { Text(if (remote?.optJSONArray("segments") != null) "重试整理" else "开始或重试转写") }
+            } }) { Text(if (remote?.optJSONArray("segments") != null) "重试整理" else if (failure) "重试转写" else "开始转写") }
         }
     }
-    val segments = remember(remote) { remote?.optJSONArray("segments")?.objects().orEmpty() }
-    if (segments.isNotEmpty() && file != null) {
-        var showTranscript by remember(row.id){mutableStateOf(false)}
-        TextButton(onClick={showTranscript=!showTranscript}){Text(if(showTranscript)"收起转写" else "按转写句回听")}
-        if(showTranscript){
+    if (segments.isNotEmpty() && file != null && showTranscript) {
             val list=androidx.compose.foundation.lazy.rememberLazyListState()
             val active=if(!current) -1 else segments.indexOfFirst{
                 player.position>=it.optLong("start_ms") && player.position<it.optLong("end_ms")
@@ -312,27 +391,30 @@ internal fun RecordingActions(
                     }
                 }
             }
-        }
     }
     if (current && !player.preparing) {
         var dragging by remember { mutableStateOf<Float?>(null) }
         val ms = dragging?.toLong() ?: player.position
-        Text(clock(ms) + " / " + clock(player.duration), style = MaterialTheme.typography.bodySmall)
-        Slider(value = ms.toFloat(), valueRange = 0f..player.duration.coerceAtLeast(1).toFloat(),
-            onValueChange = { dragging = it }, onValueChangeFinished = {
-                dragging?.let { player.seek(it.toLong(), player.playing) }
-                dragging = null
-            })
-        @OptIn(ExperimentalLayoutApi::class)
-        FlowRow(Modifier.fillMaxWidth()) {
-            TextButton(colors=secondary,onClick = { player.seek(ms - 5000, player.playing) }) { Text("后退 5 秒") }
-            TextButton(colors=secondary,onClick = { player.seek(ms + 5000, player.playing) }) { Text("前进 5 秒") }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { player.seek(ms - 5000, player.playing) },
+                modifier = Modifier.semantics { contentDescription = "后退 5 秒" }) { Text("−5s", color = CalmMuted) }
+            Slider(modifier = Modifier.weight(1f), value = ms.toFloat(), valueRange = 0f..player.duration.coerceAtLeast(1).toFloat(),
+                onValueChange = { dragging = it }, onValueChangeFinished = {
+                    dragging?.let { player.seek(it.toLong(), player.playing) }
+                    dragging = null
+                })
+            IconButton(onClick = { player.seek(ms + 5000, player.playing) },
+                modifier = Modifier.semantics { contentDescription = "前进 5 秒" }) { Text("+5s", color = CalmMuted) }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(clock(ms) + " / " + clock(player.duration), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
             TextButton(colors=secondary,onClick = player::cycleSpeed) { Text(player.speed.toString() + "×") }
-            TextButton(enabled = !busy && row.state != RecordingUploadState.UPLOADING, onClick = { perform {
+            val canMark = !busy && row.state != RecordingUploadState.UPLOADING
+            IconButton(enabled = canMark, modifier = Modifier.semantics { contentDescription = "标疑点" }, onClick = { perform {
                 client.updateTimeMark(row, ms, false)
                 refreshCloud()
                 "已标记 " + clock(ms)
-            } }) { Text("标记此刻") }
+            } }) { DoubtBookmark(canMark, false) }
         }
         val currentIndex = segments.indexOfFirst { ms >= it.optLong("start_ms") && ms < it.optLong("end_ms") }
         if (currentIndex >= 0) {
@@ -347,7 +429,7 @@ internal fun RecordingActions(
                     .put("page",link.getInt("page")).put("link_id",link.optionalText("link_id"))
                 return target
             }
-            Text(segment.optString("text"), color = CalmBlue, style = MaterialTheme.typography.titleSmall)
+            if (!showTranscript) Text(segment.optString("text"), color = CalmBlue, style = MaterialTheme.typography.titleSmall)
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 if (openPage != null) links.forEach { linked ->
                     val asset = linked.getString("material_id")
@@ -369,16 +451,32 @@ internal fun RecordingActions(
             TextButton(onClick = { player.returnToPrevious() }) { Text("回到 " + clock(at)) }
         }
     }
-    if (file != null && row.offsets.isNotEmpty()) {
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            row.offsets.forEach { offset ->
-                TextButton(onClick = { player.play(row, offset) }) { Text("听 " + clock(offset)) }
-                if (offset in row.marksMs) TextButton(enabled = !busy, onClick = { perform {
+    val offsets = row.offsets
+    if (showMarks && offsets.isNotEmpty()) {
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 224.dp)) {
+          items(offsets.size, key = { offsets[it] }) { index ->
+            val offset = offsets[index]
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(Modifier.fillMaxWidth()) {
+                if (file != null) TextButton(enabled = !current || !player.preparing,
+                    onClick = { player.play(row, offset) }) { Text("回听 " + clock(offset)) }
+                else if (verified) TextButton(enabled = !busy, onClick = { download(offset) }) {
+                    Text(if (busy) "下载中…" else "下载并回听 " + clock(offset))
+                }
+                else Text(clock(offset),Modifier.padding(vertical = 12.dp),color = CalmMuted)
+                if (reviewLesson != null && lesson != null && (row.pagesPending || offset in row.marksMs)) {
+                    TextButton(colors = secondary, onClick = {
+                        player.pause()
+                        reviewLesson(ReviewStart(lesson = lesson, recording = row.id, offsetMs = offset))
+                    }) { Text("补标页码") }
+                }
+                if (file != null && offset in row.marksMs) TextButton(enabled = !busy, colors = secondary, onClick = { perform {
                     client.updateTimeMark(row, offset, true)
                     refreshCloud()
                     "已移除时间标记，原页疑点保留。"
                 } }) { Text("移除") }
             }
+          }
         }
     }
 }

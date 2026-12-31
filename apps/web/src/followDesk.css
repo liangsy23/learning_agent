@@ -96,6 +96,21 @@
 .follow-queue .follow-date-head .exam-evidence{padding:4px 8px;min-height:40px;background:none;font-size:13px;font-weight:500;color:#2653a4;vertical-align:baseline}
 .follow-date-head .exam-evidence svg{width:17px;height:17px}
 .follow-queue .notice-quotes .listen-context{display:block;margin:2px 0 6px}
+.follow-queue button.class-reminder{
+ display:flex;align-items:center;gap:10px;width:100%;padding:12px 0 1px;margin-top:12px;
+ background:none;border-top:1px solid #d5e1f8;border-radius:0;text-align:left;line-height:1.55
+}
+.class-reminder>svg{color:#315497}
+.class-reminder .class-reminder-text{flex:1;min-width:0;color:#546783;font-size:13px;overflow-wrap:anywhere}
+.class-reminder-text strong{display:block;color:#1b3458;font-weight:580;font-size:14px}
+.class-reminder-text>span,.class-reminder-text time{display:block}
+.class-reminder-text time{font-variant-numeric:tabular-nums;color:#2b466e}
+.class-reminder:is([data-delivery=blocked],[data-delivery=invalid],[data-delivery=disabled],[data-delivery=expired],[data-delivery=rest]) .class-reminder-text>span{color:#8d4e12}
+.class-reminder-edit{flex:none;color:#2454ae;font-size:14px}
+.follow-page button.class-reminder:hover .class-reminder-edit{text-decoration:underline}
+.follow-page .class-reminder-form .follow-receipt{color:#536887;line-height:1.5;font-size:14px}
+.follow-page .class-reminder-form label{margin-top:12px}
+.follow-page .class-reminder-form input[type=datetime-local]{min-width:0;max-width:100%;width:100%}
 
 @media(min-width:761px){
  .desktop-app.alan-desk .desktop-main:has(>[data-panel=tasks].desktop-with-assistant) .desktop-topbar.alan-top-tasks{

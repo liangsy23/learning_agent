@@ -20,7 +20,10 @@
 .exam-index button{flex:none;width:36px;height:36px;cursor:pointer;border-radius:11px;background:#f1f4f9;color:#546781;text-align:center;font-size:15px;padding:0}
 .exam-index button[data-status="已答"]{color:#245bb6;background:#e7f0ff}
 .exam-index button[data-status="正确"]{color:#15614b;background:#e2f6ee}
-.exam-index button:is([data-status="未得分"],[data-status="部分得分"]){color:#ac4b1c;background:#fff0e4}
+.exam-index button:is([data-status="已作答，未得分"],[data-status="部分得分"]){color:#ac4b1c;background:#fff0e4}
+.exam-index button[data-status$="未作答"]{color:#69501e;background:#fff5d8}
+.timed-exam .exam-outcome{font-size:14px;color:#425a7a;line-height:1.5}
+.timed-exam .exam-outcome[data-blank=true]{color:#8e4d16;font-weight:570}
 .exam-index button[aria-current]{outline:2px solid var(--exam-blue);outline-offset:1px}
 .exam-index button:hover{filter:brightness(.95)}
 .exam-question{padding:22px 0 10px;border-bottom:1px solid var(--line);scroll-margin-top:82px}
@@ -28,16 +31,16 @@
 .exam-prompt .chat-markdown p,.exam-opt .chat-markdown p,.exam-comparison .chat-markdown p{margin:0}
 .exam-question .chat-markdown{overflow-wrap:anywhere;min-width:0}
 .exam-question .katex-display{max-width:100%;overflow:auto hidden}
-.exam-opt{display:flex;position:relative;align-items:center;gap:13px;padding:12px 16px;min-height:54px;margin:10px 0;border:1px solid #dce5f0;border-radius:14px;cursor:pointer}
+.timed-exam label.exam-opt{display:flex;position:relative;align-items:flex-start;gap:13px;padding:12px 16px;min-height:54px;margin:10px 0;border:1px solid #dce5f0;border-radius:14px;cursor:pointer}
 .exam-opt:has(input:disabled){cursor:default}
 .exam-opt:has(input:enabled):hover{border-color:#92b2ee}
 .exam-opt:has(input:checked){border-color:#74a0f3;background:#f1f6ff}
 .exam-opt:focus-within{outline:2px solid #286ae0;outline-offset:1px}
-.exam-opt input{position:absolute;opacity:0;width:1px;height:1px}
+.timed-exam label.exam-opt>input{position:absolute;top:50%;left:18px;opacity:0;width:1px;height:1px;margin:0;padding:0}
 .exam-opt>span{display:grid;place-items:center;width:30px;height:30px;flex:none;border-radius:50%;font-weight:600;color:#40587e;background:#f0f4fa}
 .exam-opt>input[type=checkbox]+span{border-radius:9px}
 .exam-opt>input:checked+span{background:#2c65db;color:#fff}
-.exam-ink svg{display:block;width:100%;touch-action:none;background:white;border:1px solid #cbd7e9;border-radius:12px}
+.timed-exam .exam-ink>details>svg{display:block;width:100%;height:auto;aspect-ratio:840/400;touch-action:none;background:white;border:1px solid #cbd7e9;border-radius:12px}
 .exam-ink small{display:block}
 .exam-feedback{margin-top:14px}
 .exam-feedback details{margin:0}
@@ -64,9 +67,11 @@
   .exam-controls button,.exam-review-actions button{padding:8px 10px;min-height:44px}
   .exam-controls .exam-primary{padding-inline:14px}
   .exam-controls>span:not(.exam-space){flex-basis:100%;margin-bottom:5px}
-  .exam-opt{align-items:baseline;padding:10px 12px}
+  .timed-exam label.exam-opt{gap:9px;padding:10px 11px}
+  .timed-exam .exam-opt .chat-markdown{font-size:16px;line-height:1.7}
+  .timed-exam .exam-index:not(.is-single) .exam-outcome{font-size:12px}
 }
 
 .exam-controls.is-summary{position:static}
 
-.exam-index.is-single>div{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.exam-index.is-single>div{display:flex;flex-direction:row;gap:5px 16px;align-items:center;flex-wrap:wrap;flex-shrink:1}

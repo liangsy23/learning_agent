@@ -1,0 +1,18 @@
+/* Keep the toggle outside the scrolling list so a long bibliography never pushes the note out of view. */
+.addition-source details.note-evidence[open],
+.addition-source .evidence-groups details[open]{display:block;width:100%}
+.addition-source .note-evidence>summary{gap:4px;min-height:38px;cursor:pointer}
+.note-evidence:not([open]) .hide-evidence,.note-evidence[open] .show-evidence{display:none}
+.note-evidence summary::-webkit-details-marker{display:none}
+.note-evidence summary::after{content:"";display:inline-block;flex:none;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:-3px 0 0 5px}
+.note-evidence[open]>summary::after,.evidence-groups details[open]>summary::after{transform:rotate(225deg);margin-top:3px}
+.addition-source .evidence-groups{margin-top:7px;padding:0 12px;border:1px solid #e2e9f5;border-radius:12px;max-height:min(36dvh,320px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.addition-source .evidence-groups details{margin:0;padding:0}
+.addition-source .evidence-groups details+details{border-top:1px solid #e7edf5}
+.addition-source .evidence-groups summary{display:flex;width:100%;align-items:center;gap:8px;min-height:44px;padding:9px 2px;background:none;color:#233d60;font-size:14px;cursor:pointer}
+.evidence-groups summary span{flex:1;overflow-wrap:anywhere;font-weight:550}
+.addition-source .evidence-groups summary small{color:#61708a;font-weight:400;white-space:nowrap;font-size:13px}
+.evidence-options{display:flex;flex-wrap:wrap;gap:2px 5px;padding-bottom:8px}
+.addition-source .evidence-options button{margin:0;padding:6px 9px;overflow-wrap:anywhere;background:none;min-height:38px;color:#2453a6;font-size:14px;line-height:1.5}
+.addition-source .evidence-options button:is(:hover,:focus-visible){background:#edf3ff}
+.note-evidence summary:focus-visible{outline:2px solid #759cee;outline-offset:-2px}

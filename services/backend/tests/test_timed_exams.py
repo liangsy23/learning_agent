@@ -53,6 +53,7 @@ def test_sealing_partial_score_retry_and_calibration(accounts, monkeypatch):
             exams.submit(task.id, user, db)
         assert exams.get_exam(task.id, user, db)["state"] == "submitted"
         row = exams.submit(task.id, user, db)
+        assert row["timed_out"] is True
         assert row["result"]["total"] == 1 and row["result"]["max_points"] == 3
         assert exams.submit(task.id, user, db) == row and calls.count(exams.Marking) == 2
         lookup["created"] = now*1000
@@ -76,7 +77,9 @@ def test_early_blank_submit_does_not_ask_model_to_invent_awards(accounts, monkey
         user = SimpleNamespace(id=db.scalar(select(User.id).where(User.name == accounts[0][0])))
         task = exams.Create(id=uuid4(), topic="练习", minutes=30)
         exams.create(task, user, db)
-        score = exams.submit(task.id, user, db)["result"]
+        sealed = exams.submit(task.id, user, db)
+        assert sealed["timed_out"] is False
+        score = sealed["result"]
         assert score["total"] == 0 and score["items"][0]["feedback"] == "未作答。"
 
 

@@ -72,9 +72,35 @@ internal fun NoticeHistory(card:JSONObject,read:(JSONObject)->Unit,act:(JSONObje
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+internal data class NoticeReminder(
+    val status:String,
+    val detail:String="",
+    val action:String="",
+    val open:(()->Unit)?=null,
+    val exists:Boolean=false,
+)
+
 @Composable
-internal fun FollowDate(items:List<JSONObject>,read:(JSONObject)->Unit,remind:(String)->Unit,act:(JSONObject,String)->Unit) {
+private fun ReminderLine(reminder:NoticeReminder, exam:Boolean=false) {
+    val action=reminder.open
+    val enabled=action!=null
+    Row(Modifier.fillMaxWidth().padding(top=6.dp)
+        .clip(RoundedCornerShape(11.dp)).background(Color.White)
+        .clickable(enabled=enabled, onClickLabel=reminder.action.ifBlank {null}) { action?.invoke() }
+        .heightIn(min=48.dp).padding(horizontal=12.dp,vertical=9.dp), verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(9.dp)) {
+        CompositionLocalProvider(LocalContentColor provides noticeBlue){CalmGlyph("bell",Modifier.size(17.dp))}
+        Column(Modifier.weight(1f)) {
+            Text((if(exam)"考试 · " else "")+reminder.status,color=titleInk,fontSize=14.sp,
+                lineHeight=20.sp,fontWeight=FontWeight.Medium)
+            if(reminder.detail.isNotBlank())Text(reminder.detail,color=Color(0xff895221),fontSize=13.sp,lineHeight=19.sp)
+        }
+        if(enabled)Text(reminder.action,color=noticeBlue,fontSize=14.sp)
+    }
+}
+
+@Composable
+internal fun FollowDate(items:List<JSONObject>,read:(JSONObject)->Unit,reminder:(String)->NoticeReminder,act:(JSONObject,String)->Unit) {
     val item=items.first()
     val day=item.getString("day").split("-")
     val month=day[1].toInt()
@@ -85,6 +111,8 @@ internal fun FollowDate(items:List<JSONObject>,read:(JSONObject)->Unit,remind:(S
     val test=items.firstOrNull{it.optString("action")=="exam"}
     val title=item.optString("course")+if(test!=null)"考试" else ""
     val task=date+if(work?.optBoolean("early")==true)"前交作业" else "交作业"
+    val examReminder=if(test!=null && work!=null)reminder(title) else null
+    val mainReminder=reminder(if(work!=null)item.optString("course")+" · "+task else title)
     val time=test?.optString("reason")?.substringAfter("日")?.trim()?.takeIf{it.contains("–")}
     var expanded by rememberSaveable(item.getString("day"),title){mutableStateOf("")}
     Column(Modifier.fillMaxWidth().padding(bottom=12.dp).background(Color(0xffeff4ff),RoundedCornerShape(19.dp)).padding(16.dp)){
@@ -113,9 +141,11 @@ internal fun FollowDate(items:List<JSONObject>,read:(JSONObject)->Unit,remind:(S
             Options("安排选项",buildList{
                 if(test!=null)add("收起考试" to {act(test,"ignored")})
                 if(work!=null)add("收起作业" to {act(work,"ignored")})
-                if(test!=null && work!=null)add("设置考试提醒" to {remind(title)})
+                if(examReminder!=null && !examReminder.exists)
+                    examReminder.open?.let { click -> add("设置考试提醒" to click) }
             })
         }
+        if(examReminder?.exists==true) ReminderLine(examReminder,exam=true)
         if(work!=null) {
             HorizontalDivider(Modifier.padding(top=16.dp,bottom=6.dp),color=Color(0xffd5e1f8))
             Row(Modifier.fillMaxWidth().semantics{contentDescription="已交作业"}.clickable{act(work,"done")}.heightIn(min=42.dp),
@@ -134,20 +164,17 @@ internal fun FollowDate(items:List<JSONObject>,read:(JSONObject)->Unit,remind:(S
             }
             Text(reason,color=Color(0xff536782),fontSize=14.sp,lineHeight=22.sp,modifier=Modifier.padding(start=26.dp))
         }
-        FlowRow(modifier=Modifier.padding(top=10.dp,start=if(work!=null)24.dp else 0.dp),
-            horizontalArrangement=Arrangement.spacedBy(9.dp)){
-            val colors=ButtonDefaults.filledTonalButtonColors(containerColor=Color.White,contentColor=Color(0xff274670))
-            if(work!=null)FilledTonalButton(onClick={expanded=if(expanded=="homework")"" else "homework"},
-                colors=colors,shape=RoundedCornerShape(10.dp),contentPadding=PaddingValues(horizontal=10.dp)){
-                CalmGlyph("audio",Modifier.size(16.dp))
-                Text(if(work.optJSONArray("anchors")?.length()==2)" 两段原话 " else " 课堂原话 ",fontSize=13.sp)
-                CalmGlyph(if(expanded=="homework")"up" else "chevron-down",Modifier.size(14.dp))
-            }
-            FilledTonalButton(onClick={remind(if(work!=null)item.optString("course")+" · "+task else title)},
-                colors=colors,shape=RoundedCornerShape(10.dp),contentPadding=PaddingValues(horizontal=11.dp)){
-                CalmGlyph("bell",Modifier.size(16.dp));Text(" 设个提醒",fontSize=13.sp)
-            }
+        if(work!=null)TextButton(onClick={expanded=if(expanded=="homework")"" else "homework"},
+            modifier=Modifier.padding(start=15.dp),colors=ButtonDefaults.textButtonColors(contentColor=noticeBlue)){
+            CalmGlyph("audio",Modifier.size(16.dp))
+            Text(when {
+                expanded=="homework" -> " 收起原话 "
+                work.optJSONArray("anchors")?.length()==2 -> " 两段原话 "
+                else -> " 课堂原话 "
+            },fontSize=14.sp)
+            CalmGlyph(if(expanded=="homework")"up" else "chevron-down",Modifier.size(14.dp))
         }
+        ReminderLine(mainReminder)
         items.firstOrNull{it.optString("action")==expanded}?.let{ReplaySources(it,read)}
     }
 }

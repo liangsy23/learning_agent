@@ -1,4 +1,6 @@
 import {useState,useRef,useEffect} from 'react';
+import instrumentation from '../../../shared/diagram.js?raw';
+import './diagram.css';
 import {CalmIcon} from './CalmIcon';
 import ChatMarkdown from './ChatMarkdown';
 import {agentCall,type MasteryCard,type MasteryGrade,type Question,type ResearchOutline,type Visualization} from './AgentClient';
@@ -90,15 +92,54 @@ export function ResearchPlan({outline,disabled,onConfirm}:{outline:ResearchOutli
    <Progress value={outline.progress}/>{editing?items.map((item,i)=><label key={i}>方向 {i+1}<input aria-label={'研究方向 '+(i+1)} value={item.title} onChange={e=>setItems(old=>old.map((v,n)=>n===i?{...v,title:e.target.value}:v))}/></label>):<ol>{items.map((item,i)=><li key={i}>{item.title}</li>)}</ol>}<div className="agent-card-actions"><button type="button" className="agent-card-submit" disabled={disabled||items.some(i=>!i.title.trim())} onClick={()=>onConfirm(items,scope)}>开始研究</button><button type="button" className="plain" disabled={disabled} onClick={()=>setEditing(v=>!v)}>{editing?'收起编辑':'调整范围'}</button></div></section>;
 }
 
-export function NativeVisualization({value,conversation,message,index,collect}:{value:Visualization;conversation:string;message:string;index:number;collect?:()=>void}){
-  const [open,setOpen]=useState(false),dialog=useRef<HTMLDialogElement>(null);
-  useEffect(()=>{if(open)dialog.current?.showModal();else dialog.current?.close();},[open]);
-  if(!['html','svg'].includes(value.render_type))return <p>这项成果的预览格式尚未接入。</p>;
+type DiagramSnapshot={values:string[][];version:number;hit?:number[]};
+const recentDiagrams=new Map<string,DiagramSnapshot>();
+function observed(data:DiagramSnapshot){
+  if(!data||!Array.isArray(data.values)||data.values.length>12)return '';
+  return data.values.flatMap(row=>{
+    if(!Array.isArray(row)||row.length!==3||!row.every(v=>typeof v==='string'&&v.length<=24))return [];
+    const [name,raw,shown]=row;
+    if(!/^[a-zA-Z0-9\u3400-\u9fffα-ωΩλ]{1,14}$/.test(name)||!Number.isFinite(+raw)||!/^[-+\d. ]{1,12}[a-zA-ZΩ°%]{0,6}$/.test(shown))return [];
+    return [name+' '+shown];
+  }).join(' · ');
+}
+export function NativeVisualization({value,conversation,message,index,collect,onObserve}:{value:Visualization;conversation:string;message:string;index:number;collect?:()=>void;onObserve?:(summary:string)=>void}){
+  const [open,setOpen]=useState(false),dialog=useRef<HTMLDialogElement>(null),frame=useRef<HTMLIFrameElement>(null);
   const url=`/api/agent/conversations/${conversation}/messages/${message}/visualizations/${index}`;
   const kind=value.render_type==='svg'?'静态示意图':'交互图';
   const title=value.presentation?.title||kind;
-  return <section className="agent-visual"><button type="button" className="agent-visual-open" aria-label={'打开'+kind} onClick={()=>setOpen(true)}>
-    <iframe loading="lazy" title={kind+'预览'} tabIndex={-1} src={url} sandbox="" referrerPolicy="no-referrer" style={{pointerEvents:'none',width:116,height:76,border:0}}/><span><strong>{title}</strong><small>打开{kind}</small></span><span aria-hidden="true">↗</span></button>{collect&&<button type="button" className="desktop-save-answer" onClick={collect}>收进资料库</button>}<dialog ref={dialog} className="agent-visual-dialog" onCancel={()=>setOpen(false)}><header><strong>{title}</strong><a href={url+'?download=true'} download>保存</a><button type="button" onClick={()=>setOpen(false)}>关闭</button></header>{open&&<iframe title={title} src={url} sandbox="allow-scripts" referrerPolicy="no-referrer"/>}</dialog></section>;
+  const observer=useRef(onObserve);observer.current=onObserve;
+  useEffect(()=>{
+    function receive(e:MessageEvent){
+      if(!frame.current||e.source!==frame.current.contentWindow)return;
+      const data=e.data?.alanDiagram as DiagramSnapshot;
+      const summary=observed(data);
+      if(!summary)return;
+      const hit=Array.isArray(data.hit)&&data.hit.length===3&&data.hit.every(Number.isFinite)?data.hit.slice():undefined;
+      recentDiagrams.set(url,{values:data.values.map(row=>Array.isArray(row)?row.slice(0,3).map(v=>String(v).slice(0,24)):[]),hit,version:0});
+      if(recentDiagrams.size>32)recentDiagrams.delete(recentDiagrams.keys().next().value!);
+      observer.current?.(summary);
+    }
+    window.addEventListener('message',receive);
+    return ()=>window.removeEventListener('message',receive);
+  },[url]);
+  if(!['html','svg'].includes(value.render_type))return <p>这项成果的预览格式尚未接入。</p>;
+  const data=value.payload?.data;
+  const markup=typeof data==='string'?`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1">${data}<script>${instrumentation}</script>`:undefined;
+  // One browsing context for both sizes, including canvas-only interactions.
+  return <section className="alan-diagram">
+    <dialog className="diagram-surface" ref={dialog} aria-label={title} onClose={()=>setOpen(false)}>
+      <div className="diagram-tools">
+        <button type="button" aria-label={open?'关闭':'打开'+kind} onClick={()=>{
+          if(open)dialog.current?.close();else{dialog.current?.showModal();setOpen(true)}
+        }}>{open?'收起':'放大查看'}</button>
+        {collect&&<button type="button" onClick={()=>{dialog.current?.close();collect()}}>收进资料库</button>}
+        {open&&<a href={url+'?download=true'} download>下载</a>}
+      </div>
+      <iframe loading="lazy" ref={frame} title={title} srcDoc={markup} src={markup?undefined:url} sandbox="allow-scripts" referrerPolicy="no-referrer"
+        onLoad={()=>{const data=recentDiagrams.get(url);if(data)frame.current?.contentWindow?.postMessage({alanRestore:data},'*')}}/>
+    </dialog>
+  </section>;
 }
 
 export function MasteryQuestion({card,grade,disabled,answered,onAnswer,onSkip}:{card:MasteryCard;grade?:MasteryGrade;disabled:boolean;answered:boolean;onAnswer:(text:string,answers?:Record<string,string>)=>void;onSkip:()=>void}){

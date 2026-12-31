@@ -178,6 +178,7 @@ def view(row, detail=True):
     summary["question_count"] = len(row.paper)
     # Older self-tests keep their original help rules. Queued chat papers that
     # predate the migration become independent only upon explicit Start.
+    summary["timed_out"] = (row.delivery or {}).get("timed_out")
     summary["mode"] = (row.delivery or {}).get("mode", "legacy")
     summary["title"] = paper_title(row)
     if (row.delivery or {}).get("parent"):
@@ -439,7 +440,8 @@ def submit(key: UUID, user: Principal, db: Db):
     if row.state in ("active", "practice"):
         # Seal before the network call: a model failure can retry grading,
         # and cannot reopen the paper for edits.
-        db.execute(update(exams).where(exams.c.id == row.id).values(state="submitted"))
+        delivery = dict(row.delivery or {}, timed_out=row.state == "active" and time.time() >= row.ends_at)
+        db.execute(update(exams).where(exams.c.id == row.id).values(state="submitted", delivery=delivery))
         db.commit()
         row = owned(db, user.id, key, lock=True)
     if row.state == "graded":

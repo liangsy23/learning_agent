@@ -20,6 +20,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
@@ -47,13 +60,65 @@ internal fun rememberRecordingItems(client: Client): List<LocalRecording> {
     return list
 }
 
+/** The glyph stays small, but each action owns a separate 48 dp wide hit area. */
+@Composable
+private fun CaptureIcon(label:String, enabled:Boolean, state:String="", action:()->Unit,
+                        glyph:@Composable ()->Unit) {
+    Box(Modifier.width(48.dp).height(36.dp)
+        .clickable(enabled=enabled,role=Role.Button,onClick=action)
+        .semantics {
+            contentDescription=label
+            if(state.isNotEmpty()) {
+                stateDescription=state
+                liveRegion=LiveRegionMode.Polite
+            }
+        },contentAlignment=Alignment.Center) { glyph() }
+}
+
+@Composable
+internal fun DoubtBookmark(enabled:Boolean,marked:Boolean) {
+    Canvas(Modifier.size(22.dp)) {
+        val u=size.minDimension/24f
+        val ink=when {
+            marked -> Color(0xff13735d)
+            enabled -> Color(0xff355481)
+            else -> Color(0xffa8b1bd)
+        }
+        val stroke=Stroke(1.8f*u,cap=StrokeCap.Round,join=StrokeJoin.Round)
+        val outline=Path().apply {
+            moveTo(5*u,21.5f*u)
+            lineTo(5*u,4.5f*u)
+            quadraticBezierTo(5*u,2.5f*u,7*u,2.5f*u)
+            lineTo(17*u,2.5f*u)
+            quadraticBezierTo(19*u,2.5f*u,19*u,4.5f*u)
+            lineTo(19*u,21.5f*u)
+            lineTo(12*u,17.5f*u)
+            close()
+        }
+        drawPath(outline,ink,style=stroke)
+        val symbol=Path()
+        if(marked) {
+            symbol.moveTo(8.6f*u,10.3f*u)
+            symbol.lineTo(11.2f*u,13*u)
+            symbol.lineTo(15.9f*u,7.5f*u)
+        } else {
+            symbol.moveTo(9.4f*u,8.2f*u)
+            symbol.cubicTo(9.8f*u,5.1f*u,14.6f*u,5.3f*u,14.6f*u,8.2f*u)
+            symbol.cubicTo(14.6f*u,10.1f*u,12*u,10.2f*u,12*u,11.8f*u)
+            drawCircle(ink,1.05f*u,Offset(12*u,14.7f*u))
+        }
+        drawPath(symbol,ink,style=stroke)
+    }
+}
+
 /** A single control strip follows an active class across the course, document and chat. */
 @Composable
 internal fun ClassCaptureBar(capture: CaptureState, error: String, showError: (String) -> Unit, details: () -> Unit) {
     val context = LocalContext.current
     var feedback by remember(capture.recordingId) { mutableStateOf("") }
     var ending by remember(capture.recordingId) { mutableStateOf(false) }
-    LaunchedEffect(feedback) {
+    var confirmEnd by remember(capture.recordingId,capture.phase) { mutableStateOf(false) }
+    LaunchedEffect(feedback,capture.markCount) {
         if (feedback.isNotBlank()) {
             delay(1900)
             feedback = ""
@@ -81,38 +146,139 @@ internal fun ClassCaptureBar(capture: CaptureState, error: String, showError: (S
         CapturePhase.RECORDING -> if (capture.paused) "录音已暂停" else "正在录音"
         CapturePhase.IDLE -> error.ifBlank { capture.notice.orEmpty() }
     }
-    Surface(Modifier.fillMaxWidth(),color=if(recording) Color(0xfffdf3f1) else Color(0xfff3f6fa)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal=12.dp), verticalAlignment=Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).clickable(onClickLabel="查看录音详情",onClick=details).padding(horizontal=4.dp,vertical=6.dp)) {
-                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                    if(recording && !capture.paused) RecordingPulse()
-                    val duration=if(recording)String.format(Locale.ROOT,"  %02d:%02d",capture.elapsedMs/60000,capture.elapsedMs/1000%60) else ""
-                    Text(label+duration,fontSize=14.sp,color=if(recording)Color(0xffa43735) else CalmMuted,maxLines=2)
+    if (recording) {
+        val duration=String.format(Locale.ROOT,"%02d:%02d",capture.elapsedMs/60000,capture.elapsedMs/1000%60)
+        val marked=feedback=="已标记此处疑问"
+        val canMark=!ending && !capture.paused && capture.markCount<64
+        val warning=error.ifBlank { if(marked)"" else feedback }
+        Row(Modifier.fillMaxWidth().padding(start=12.dp,end=6.dp),verticalAlignment=Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).heightIn(min=36.dp)
+                .clickable(role=Role.Button,onClickLabel="查看录音详情",onClick=details)
+                .padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+                Canvas(Modifier.size(6.dp)) {
+                    drawCircle(if(capture.paused)Color(0xff9b762f) else Color(0xffca4640))
                 }
-                if(recording) Text(error.ifBlank { feedback.ifBlank { capture.course ?: "临时课堂" } },
-                    fontSize=12.sp,color=CalmMuted,maxLines=1,overflow=TextOverflow.Ellipsis)
+                Text(if(ending)"保存中" else label,fontSize=13.sp,lineHeight=18.sp,color=Color(0xff475467),maxLines=1)
+                Text(duration,fontSize=13.sp,lineHeight=18.sp,color=Color(0xff475467),maxLines=1)
+                CompositionLocalProvider(LocalContentColor provides CalmMuted) {
+                    CalmGlyph("chevron-down",Modifier.size(14.dp))
+                }
             }
-            if(recording) {
-                TextButton(enabled=!ending&&!capture.paused,onClick={
-                    showError("")
-                    feedback=if(Recorder.markDoubt(context,capture.recordingId))"已标记此处疑问" else "没能标记，请重试"
-                }) { Text("标疑问") }
-                TextButton(enabled=!ending,onClick={
-                    showError("")
-                    ending=true
-                    try { context.startService(Recorder.stopIntent(context)) }
-                    catch (_:RuntimeException) { ending=false;showError("无法停止录音，请重试") }
-                }) { Text(if(ending)"保存中" else "结束录音",color=Color(0xffa43735)) }
-            } else if(capture.phase==CapturePhase.IDLE) {
-                TextButton(onClick=details){Text("查看")}
-                if(error.isNotBlank())TextButton(onClick={showError("")}){Text("关闭")}
+            val markStatus=when {
+                marked -> feedback
+                capture.paused -> "录音已暂停"
+                capture.markCount>=64 -> "标记数已达上限"
+                else -> "已标记 "+capture.markCount+" 处"
             }
+            CaptureIcon("标疑点",canMark,markStatus,action={
+                showError("")
+                feedback=if(Recorder.markDoubt(context,capture.recordingId))"已标记此处疑问" else "没能标记，请重试"
+            }) { DoubtBookmark(canMark,marked) }
+            CaptureIcon("结束录音",!ending,action={confirmEnd=true}) {
+                Canvas(Modifier.size(20.dp)) {
+                    val edge=size.minDimension
+                    val color=if(ending)CalmMuted else Color(0xffab3d38)
+                    drawCircle(color.copy(alpha=.1f))
+                    drawRoundRect(color,topLeft=Offset(edge*.22f,edge*.22f),size=Size(edge*.56f,edge*.56f),
+                        cornerRadius=CornerRadius(edge*.09f))
+                }
+            }
+        }
+        if(warning.isNotBlank())Text(warning,Modifier.padding(horizontal=18.dp)
+            .semantics { liveRegion=LiveRegionMode.Polite },fontSize=13.sp,color=MaterialTheme.colorScheme.error)
+        if(confirmEnd)AlertDialog(onDismissRequest={confirmEnd=false},
+            title={Text("结束并保存录音？")},
+            text={Text((capture.course ?: "临时课堂")+" · "+duration+"，已标记 "+capture.markCount+" 处疑点。")},
+            dismissButton={TextButton(onClick={confirmEnd=false}){Text("取消")}},
+            confirmButton={TextButton(enabled=!ending,onClick={
+                confirmEnd=false
+                showError("")
+                ending=true
+                try { context.startService(Recorder.stopIntent(context)) }
+                catch (_:RuntimeException) { ending=false;showError("无法停止录音，请重试") }
+            }){ Text("结束并保存",color=Color(0xffab3d38)) }})
+        return
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal=16.dp).heightIn(min=36.dp),
+        verticalAlignment=Alignment.CenterVertically){
+        Text(label,Modifier.weight(1f),fontSize=13.sp,color=if(error.isNotBlank())MaterialTheme.colorScheme.error
+            else CalmMuted,maxLines=2,overflow=TextOverflow.Ellipsis)
+        if(capture.phase==CapturePhase.IDLE){
+            TextButton(onClick=details){Text("查看")}
+            if(error.isNotBlank())TextButton(onClick={showError("")}){Text("关闭")}
         }
     }
 }
 
 @Composable
-internal fun RecordingButton(capture: CaptureState, showNotice: (String) -> Unit) {
+internal fun PlayPauseGlyph(playing: Boolean) {
+    val ink = LocalContentColor.current
+    Canvas(Modifier.size(22.dp)) {
+        val u = size.minDimension / 24f
+        if (playing) {
+            for (x in listOf(6f, 14f)) drawRoundRect(ink, Offset(x*u,4*u), Size(4*u,16*u), CornerRadius(u))
+        } else {
+            drawPath(Path().apply {
+                moveTo(6*u,3*u)
+                lineTo(21*u,12*u)
+                lineTo(6*u,21*u)
+                close()
+            }, ink)
+        }
+    }
+}
+
+@Composable
+private fun LiveRecording(capture: CaptureState, ending: Boolean, stop: () -> Unit, showNotice: (String) -> Unit) {
+    val context = LocalContext.current
+    var confirm by remember(capture.recordingId) { mutableStateOf(false) }
+    val duration = recordingClock(capture.elapsedMs)
+    val canMark = !ending && !capture.paused && capture.markCount < 64
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (!capture.paused && !ending) RecordingPulse()
+            val state = if (ending) "保存中" else if (capture.paused) "已暂停" else "正在录音"
+            Text(state + " · " + (capture.course ?: "临时课堂"), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = CalmMuted, style = MaterialTheme.typography.bodyMedium)
+        }
+        Text(duration, style = MaterialTheme.typography.displayMedium, maxLines = 1,
+            modifier = Modifier.padding(vertical = 6.dp))
+        Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(28.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalIconButton(onClick = { Recorder.togglePause() }, enabled = !ending,
+                modifier = Modifier.size(50.dp).semantics { contentDescription = if (capture.paused) "继续" else "暂停" }) {
+                PlayPauseGlyph(!capture.paused)
+            }
+            FilledTonalIconButton(onClick = {
+                showNotice(if (Recorder.markDoubt(context,capture.recordingId)) "" else "未能标记，请重试")
+            }, enabled = canMark, modifier = Modifier.size(56.dp).semantics {
+                contentDescription = if (capture.markCount >= 64) "已满 64 处" else "标疑点"
+            }, colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = CalmBlue.copy(alpha = .1f))) {
+                DoubtBookmark(canMark, false)
+            }
+            val red = MaterialTheme.colorScheme.error
+            FilledTonalIconButton(onClick = { confirm = true }, enabled = !ending,
+                modifier = Modifier.size(50.dp).semantics { contentDescription = "结束录音" },
+                colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = red.copy(alpha = .09f), contentColor = red)) {
+                CalmGlyph("stop", Modifier.size(26.dp))
+            }
+        }
+        capture.lastMarkMs?.let {
+            Text("已标 ${capture.markCount} 处 · 最近 " + recordingClock(it),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                color = CalmMuted, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    if (confirm) EdgePanel(onDismissRequest = { confirm = false },
+        title = { Text("结束并保存录音？") },
+        text = { Text((capture.course ?: "临时课堂") + " · " + duration + " · " + capture.markCount + " 处疑点") },
+        confirmButton = { TextButton(onClick = { confirm = false; stop() }, enabled = !ending) { Text("结束并保存") } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text("取消") } })
+}
+
+@Composable
+internal fun RecordingButton(capture: CaptureState, detail: Boolean = false, showNotice: (String) -> Unit) {
     val context = LocalContext.current
     var pendingFrom by remember { mutableStateOf<CapturePhase?>(null) }
     val start = {
@@ -142,8 +308,7 @@ internal fun RecordingButton(capture: CaptureState, showNotice: (String) -> Unit
         CapturePhase.RECORDING -> "结束"
         CapturePhase.STOPPING -> "保存中"
     }
-    OutlinedButton(
-        onClick = {
+    val action: () -> Unit = {
             if (active) {
                 showNotice("")
                 pendingFrom = CapturePhase.RECORDING
@@ -158,7 +323,13 @@ internal fun RecordingButton(capture: CaptureState, showNotice: (String) -> Unit
             } else {
                 permission.launch(Manifest.permission.RECORD_AUDIO)
             }
-        },
+        }
+    if (detail && active) {
+        LiveRecording(capture, pendingFrom != null, action, showNotice)
+        return
+    }
+    OutlinedButton(
+        onClick = action,
         enabled = pendingFrom == null && (capture.phase == CapturePhase.IDLE || active),
         colors = if (active) ButtonDefaults.outlinedButtonColors(
             containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -172,7 +343,11 @@ internal fun RecordingButton(capture: CaptureState, showNotice: (String) -> Unit
             Text(String.format(Locale.ROOT, "%02d:%02d", capture.elapsedMs / 60000, (capture.elapsedMs / 1000) % 60))
             Spacer(Modifier.width(7.dp))
         }
-        Text(text, maxLines = 1)
+        if (detail) {
+            CalmGlyph("mic", Modifier.size(18.dp))
+            Spacer(Modifier.width(5.dp))
+        }
+        Text(if (detail && text == "开始") "开始录音" else text, maxLines = 1)
     }
 }
 
@@ -304,7 +479,7 @@ internal fun RecordingDetails(client: Client, capture: CaptureState, recordings:
     val scope = rememberCoroutineScope()
     var associating by remember { mutableStateOf<String?>(null) }
     var associationError by remember { mutableStateOf("") }
-    val date = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+    val date = remember { java.text.SimpleDateFormat("M月d日 HH:mm",Locale.CHINA) }
     val availableLessons = client.timetable.ifEmpty(client::cachedLessons).filterNot { it.optBoolean("cancelled") }
     val player = rememberPlayback(client.workbookOwner)
     val owner = client.workbookOwner
@@ -349,6 +524,7 @@ internal fun RecordingDetails(client: Client, capture: CaptureState, recordings:
     }
     var query by remember(courseId) { mutableStateOf("") }
     val recordingList = androidx.compose.foundation.lazy.rememberLazyListState()
+    var inspected by remember(owner,courseId) { mutableStateOf<String?>(null) }
     var pendingRecording by remember { mutableStateOf(capture.recordingId) }
     val matching = remember(query, visible) {
         if (query.isBlank()) visible else {
@@ -367,65 +543,90 @@ internal fun RecordingDetails(client: Client, capture: CaptureState, recordings:
         val index = visible.indexOfFirst { it.id == id && it.localAudio != null }
         if (index < 0) return@LaunchedEffect
         if (query.isNotEmpty()) { query = ""; return@LaunchedEffect }
-        recordingList.scrollToItem(index)
+        // The first list item contains the capture controls and storage details.
+        recordingList.scrollToItem(if (index == 0) 0 else index + 1)
+        inspected = id
         pendingRecording = null
     }
     var microphoneNotice by remember { mutableStateOf("") }
+    var search by remember(courseId) { mutableStateOf(false) }
+    var storage by remember(owner) { mutableStateOf(false) }
+    LaunchedEffect(capture.phase, storage, search) {
+        if (capture.phase != CapturePhase.IDLE || storage || search) recordingList.scrollToItem(0)
+    }
     StudyDrawer(false,close,showClose=false) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (courseId == null) "本机录音与云端原声" else "本课程录音", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                CalmIcon("refresh","刷新云端") { cloudRevision++ }
+                Text(if (courseId == null) "课堂录音" else "课程录音", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                if (capture.phase == CapturePhase.IDLE && (visible.size > 1 || search)) CalmIcon("search","搜索课程或日期") {
+                    search = !search
+                    if (!search) query = ""
+                }
+                CalmIcon("settings",if (storage) "收起存储与同步" else "存储与同步") { storage = !storage }
                 CalmIcon("close","关闭",close)
             }
-            if (checkedAt.isNotEmpty()) Text("上次核对云端 " + checkedAt, style = MaterialTheme.typography.bodySmall, color = CalmMuted)
-            Text("本机占用 " + Formatter.formatShortFileSize(context, total) + " · 可用 " +
-                Formatter.formatShortFileSize(context, context.filesDir.usableSpace) + " · 上传后保留原声", style = MaterialTheme.typography.bodySmall)
-            if (cloudNotice.isNotEmpty()) Text(cloudNotice, style = MaterialTheme.typography.bodySmall)
-            if (player.notice.isNotEmpty()) Text(player.notice, color = CalmBlue)
-            if (courseId == null || capture.phase != CapturePhase.IDLE) {
-                Text(capture.course ?: "开始后自动关联当前课次，无课时保存为临时录音。",
-                    style = MaterialTheme.typography.bodySmall)
-                @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(Modifier.fillMaxWidth()) {
-                    RecordingButton(capture) { microphoneNotice = it }
-                    if (capture.phase == CapturePhase.RECORDING) {
-                        TextButton(onClick = { Recorder.togglePause() }) { Text(if (capture.paused) "继续" else "暂停") }
-                        TextButton(enabled = capture.markCount < 64, onClick = { Recorder.markDoubt(context) }) {
-                            Text("标记此刻")
+            if (search && capture.phase == CapturePhase.IDLE) OutlinedTextField(query, { query = it }, placeholder = { Text("搜索课程或日期") },
+                singleLine = true, modifier = Modifier.fillMaxWidth(),
+                trailingIcon = { CalmIcon("close","清除并收起搜索") { query = ""; search = false } })
+            if (player.notice.isNotEmpty()) Text(player.notice, color = CalmBlue, style = MaterialTheme.typography.bodySmall)
+            if (associationError.isNotBlank()) Text(associationError, color = MaterialTheme.colorScheme.error)
+            LazyColumn(Modifier.fillMaxWidth().weight(1f), state = recordingList, contentPadding = PaddingValues(bottom = 20.dp)) {
+                item {
+                    if (capture.phase != CapturePhase.IDLE) {
+                        RecordingButton(capture, detail = true) { microphoneNotice = it }
+                    } else if (courseId == null) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween) {
+                            RecordingButton(capture, detail = true) { microphoneNotice = it }
+                            if (review != null) TextButton(onClick = { review(ReviewStart()) }) { Text("课堂补读") }
                         }
                     }
-                    if (review != null) TextButton(onClick = { review(ReviewStart()) }) { Text("补读") }
-                }
-                if (capture.paused) Text("已暂停采集，继续后接在同一段原声。")
-                capture.lastMarkMs?.let { Text("已标记 " + it/1000 + " 秒处，共 " + capture.markCount + " 个标记") }
-                if (microphoneNotice.isNotBlank()) Text(microphoneNotice, color = MaterialTheme.colorScheme.error)
-                capture.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                RecordingSpace.warning(context.filesDir.usableSpace)?.let { Text(it,color = MaterialTheme.colorScheme.error) }
-            }
-            if (visible.size>1 || query.isNotEmpty()) OutlinedTextField(
-                query,{query=it},label={Text("按课程或日期筛选录音")},singleLine=true,modifier=Modifier.fillMaxWidth(),
-                trailingIcon=if(query.isEmpty())null else ({TextButton(onClick={query=""}){Text("清空")}}))
-            if (matching.isEmpty() && capture.phase == CapturePhase.IDLE) Text(
-                if(query.isBlank())"暂无课堂录音" else "没有符合条件的录音")
-            if (associationError.isNotBlank()) Text(associationError, color = MaterialTheme.colorScheme.error)
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp), state = recordingList, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(matching, key = { it.id }) { row ->
-                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(row.course ?: "临时录音", style = MaterialTheme.typography.titleMedium)
-                        Text(date.format(Date(row.createdAt)), style = MaterialTheme.typography.bodySmall)
-                        Text(row.label() + if (row.markCount > 0) " · 含 ${row.markCount} 处课中疑点" else "")
-                        RecordingActions(client, row, player, remote?.get(row.id), remote != null, openPage, askSegment) { cloudRevision++ }
-                        if (row.state == RecordingUploadState.UPLOADED && review != null && row.lessonId != null) {
-                            TextButton(onClick = {
-                                review(ReviewStart(lesson = row.lessonId, mark = if (row.pagesPending) "" else row.pageMarks.firstOrNull()?.id.orEmpty()))
-                            }) { Text("查看疑点与补读") }
-                            (if (row.pagesPending) row.offsets else row.marksMs).forEach { offset ->
-                                TextButton(onClick = {
-                                    review(ReviewStart(lesson = row.lessonId, recording = row.id, offsetMs = offset))
-                                }) { Text("为 " + (offset / 1000) + " 秒处补标页码") }
-                            }
+                    if (microphoneNotice.isNotBlank()) Text(microphoneNotice, color = MaterialTheme.colorScheme.error)
+                    capture.notice?.takeIf { !it.startsWith("录音已保存") || capture.noticeUntil > SystemClock.elapsedRealtime() }
+                        ?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    RecordingSpace.warning(context.filesDir.usableSpace)?.let { Text(it,color = MaterialTheme.colorScheme.error) }
+                    if (cloudNotice.isNotEmpty() && !cloudNotice.startsWith("正在")) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(cloudNotice, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error)
+                            CalmIcon("refresh","重试核对云端") { cloudRevision++ }
                         }
+                    }
+                    if (storage) {
+                        Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("存储与同步", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                                TextButton(onClick = { cloudRevision++ }) { Text("刷新云端") }
+                            }
+                            Text("本机占用 " + Formatter.formatShortFileSize(context, total) + " · 可用 " +
+                                Formatter.formatShortFileSize(context, context.filesDir.usableSpace),
+                                style = MaterialTheme.typography.bodySmall)
+                            Text("上传后保留本机原声", style = MaterialTheme.typography.bodySmall, color = CalmMuted)
+                            if (cloudNotice.startsWith("正在")) Text(cloudNotice, style = MaterialTheme.typography.bodySmall)
+                            else if (checkedAt.isNotEmpty()) Text("上次核对云端 " + checkedAt,
+                                style = MaterialTheme.typography.bodySmall, color = CalmMuted)
+                            if (courseId == null) Text("录音自动关联当前课次，无课时保存为临时录音。",
+                                style = MaterialTheme.typography.bodySmall, color = CalmMuted)
+                            if (capture.phase != CapturePhase.IDLE && review != null)
+                                TextButton(onClick = { review(ReviewStart()) }) { Text("课堂补读") }
+                        }
+                    }
+                    if (matching.isEmpty() && capture.phase == CapturePhase.IDLE) Text(
+                        if(query.isBlank()) "暂无课堂录音" else "没有符合条件的录音",
+                        Modifier.padding(vertical = 20.dp), color = CalmMuted)
+                }
+                if (capture.phase != CapturePhase.IDLE) return@LazyColumn
+                items(matching, key = { it.id }) { row ->
+                    val selected = inspected == row.id
+                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        RecordingActions(client, row, player, remote?.get(row.id), remote != null, openPage, askSegment,
+                            date.format(Date(row.createdAt)), review, selected, { open ->
+                                inspected = if (open) row.id else null
+                            }) { cloudRevision++ }
+                        if (!selected) return@Column
+                        if (row.state != RecordingUploadState.UPLOADED) Text(row.label(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (row.state == RecordingUploadState.FAILED) MaterialTheme.colorScheme.error else CalmMuted)
                         if (row.state == RecordingUploadState.UPLOADING) {
                             if (row.size > 0) {
                                 val progress = (row.sent.toFloat() / row.size).coerceIn(0f, 1f)
@@ -476,7 +677,6 @@ internal fun RecordingDetails(client: Client, capture: CaptureState, recordings:
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
-            TextButton(onClick = close, modifier = Modifier.align(Alignment.End)) { Text("关闭") }
         }
     }
 }

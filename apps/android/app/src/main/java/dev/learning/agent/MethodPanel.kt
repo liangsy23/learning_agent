@@ -26,8 +26,11 @@ internal fun MethodPanel(client: Client,openFile:(JSONObject)->Unit) {
     var showWave by remember{mutableStateOf<JSONObject?>(null)}
     showWave?.let{WaveDialog(it,client){showWave=null}}
     var history by remember(client.conversationId, mode) { mutableStateOf(false) }
+    val relevantWave = mode==LearningMode.Visual && (client.wave!=null ||
+        Regex("反射系数|电压反射|传输线|特性阻抗|负载阻抗").containsMatchIn(client.chatDraft+" "+client.chatContext?.optJSONObject("workspace")?.optJSONObject("selection")?.optString("text").orEmpty()))
+    if(mode==LearningMode.Visual && !relevantWave && client.methodError==null)return
     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (current!=null) Row(verticalAlignment = Alignment.CenterVertically) {
             Text(mode.label + (current?.let { " · 第 " + (it.step + 1) + " 轮" } ?: ""),
                 Modifier.weight(1f), color = CalmBlue, fontSize = 14.sp)
             if (current != null) TextButton(onClick = { history = true },
@@ -38,7 +41,7 @@ internal fun MethodPanel(client: Client,openFile:(JSONObject)->Unit) {
         }
         if(mode==LearningMode.Research)ResearchScope(client.researchScope){client.researchScope=it}
         if(mode==LearningMode.Feynman)FeynmanInput(client)
-        if(mode==LearningMode.Visual)TextButton(onClick={
+        if(relevantWave)TextButton(onClick={
             val selection=client.chatContext?.optJSONObject("workspace")?.optJSONObject("selection")?.optString("text").orEmpty()
             val text=selection.ifBlank{client.chatDraft.ifBlank{client.messages.lastOrNull{it.role=="user"}?.text.orEmpty()}}
             showWave=JSONObject().put("chat",true).put("text",text).put("state",client.wave?.json()).put("title",text.take(90))
@@ -49,7 +52,6 @@ internal fun MethodPanel(client: Client,openFile:(JSONObject)->Unit) {
             error != null -> error
             mode.engine == "deeptutor" && (client.chatAttachmentIds.isNotEmpty() || client.chatContext != null) ->
                 "这项工具只读取可提取的文字。需要查看原图时请切回普通对话。"
-            mode == LearningMode.Research -> "先拟定提纲，你可以调整范围，再开始后台研究。"
             else -> null
         }
         if (hint != null) Text(hint, fontSize = 13.sp, lineHeight = 18.sp,

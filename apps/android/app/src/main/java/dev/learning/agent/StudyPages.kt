@@ -80,12 +80,18 @@ internal fun StudyPages(client: Client, message: ChatMessage, pages: List<JSONOb
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(page.optString("course") + if (scope) " · 范围原文" else "",
                 Modifier.weight(1f), color = CalmMuted, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-            if (choices.size > 1) choices.forEachIndexed { index, item ->
-                val active = page === item
-                TextButton(onClick = { selected = item.getInt("index") },
-                    modifier = Modifier.width(48.dp), contentPadding = PaddingValues(0.dp),
-                    colors = ButtonDefaults.textButtonColors(containerColor = if (active) CalmBlue else Color.Transparent)) {
-                    Text((index + 1).toString(), color = if (active) Color.White else CalmBlue)
+            if (choices.size > 1) {
+                var picking by remember(message.id) { mutableStateOf(false) }
+                Box {
+                    TextButton(onClick = { picking = true }) { Text("切换原文 ▾", color = CalmBlue) }
+                    DropdownMenu(expanded = picking, onDismissRequest = { picking = false }) {
+                        choices.forEach { item ->
+                            DropdownMenuItem(text = {
+                                Text(item.optString("name") + " · " + pageLabel(item),
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis, color = if (item === page) CalmBlue else Color.Unspecified)
+                            }, onClick = { selected = item.getInt("index"); picking = false })
+                        }
+                    }
                 }
             }
         }

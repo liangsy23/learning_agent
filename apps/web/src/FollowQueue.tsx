@@ -7,7 +7,7 @@ import {ProgressDetails} from './AgentProducts'
 import {agentCall,type AgentRun} from './AgentClient'
 
 import {ChangeReceipt,type LessonActions,type Change} from './LessonChange'
-import {FollowDate,type Notice} from './FollowDate'
+import {FollowDate,type ClassReminders,type Notice} from './FollowDate'
 import './followDesk.css'
 type Problem={prompt:string;choices:string[]}
 type Response={pick:number;reason:string}
@@ -49,7 +49,7 @@ function elapsed(ms:number){
  const pad=(val:number)=>String(val).padStart(2,'0')
  return (t>=3600?Math.floor(t/3600)+':':'')+pad(Math.floor(t/60)%60)+':'+pad(t%60)
 }
-export function FollowQueue({lessonActions,history,ask,remind,onQuestionRecordings,originFor,request,open,goBook,goExam,showReport}: {lessonActions?:LessonActions;history?:boolean;ask?:(s:StudySource)=>void;remind:(title:string)=>void;onQuestionRecordings?:(ids:string[])=>void;originFor?:OriginFor;request:Api;open:(s:StudySource)=>void;
+export function FollowQueue({lessonActions,history,ask,reminders,onQuestionRecordings,originFor,request,open,goBook,goExam,showReport}: {lessonActions?:LessonActions;history?:boolean;ask?:(s:StudySource)=>void;reminders:ClassReminders;onQuestionRecordings?:(ids:string[])=>void;originFor?:OriginFor;request:Api;open:(s:StudySource)=>void;
  showReport?:(id:string,conversation:string)=>void;
  goBook:(id:string,pageId?:string)=>void;goExam:(id:string)=>void}){
  const [items,set]=useState<Card[]>([]),[error,warn]=useState(''),[busy,mark]=useState('')
@@ -213,7 +213,7 @@ export function FollowQueue({lessonActions,history,ask,remind,onQuestionRecordin
  return <section aria-label="跟进事项" className="follow-queue">
   {error&&<p role="alert">{error} <button onClick={()=>void load()}>重试</button></p>}
   {history?<><h2>历史记录</h2>{previous.length?previous.map(view):<p>还没有收起或处理过的事项。</p>}</>:<>
-    {[...dates.entries()].map(([key,group])=><FollowDate key={key} entries={group} open={open} remind={remind} act={action} busy={!!busy}/>)}
+    {[...dates.entries()].map(([key,group])=><FollowDate key={key} entries={group} open={open} reminders={reminders} act={action} busy={!!busy}/>)}
     {lastItem&&<p role="status">{lastItem.status==='done'&&lastItem.action==='homework'?'作业已标为已交':handled[lastItem.status]} <button onClick={()=>void action(lastItem,'active')}>撤销</button></p>}
     {section('进行中',jobs)}
     {section('值得回看',waiting)}

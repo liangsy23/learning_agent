@@ -127,7 +127,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     internal var fileUploads by mutableStateOf(emptyList<FileUpload>())
         private set
     private var attachmentDrafts by mutableStateOf(emptyMap<String, List<String>>())
-    internal val chatAttachmentIds: List<String> get() = attachmentDrafts[conversationId].orEmpty()
+    internal val chatAttachmentIds: List<String> get() = attachmentDrafts[draftKey].orEmpty()
     internal val canSendChatDraft: Boolean
         get() = if (chatWaiting) chatDraft.isNotBlank()
         else (chatDraft.isNotBlank() || chatAttachmentIds.isNotEmpty()) &&
@@ -509,9 +509,32 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         private set
     var chatNeedsRefresh by mutableStateOf(false)
         private set
-    var chatDraft by mutableStateOf("")
+    private val scopedDrafts = mutableStateMapOf<String,String>()
+    private val draftKey: String get() {
+        val c = chatContext
+        val target = when {
+            c==null -> "chat"
+            c.has("exam_ref") -> c.getJSONObject("exam_ref").let { "exam:"+it.optString("paper")+":"+it.optString("question") }
+            c.has("recording_id") -> "recording:"+c.optString("recording_id")+":"+c.optString("segment")
+            c.has("note_id") -> "note:"+c.optString("note_id")
+            c.has("asset_id") -> "paper:"+c.optString("asset_id")
+            else -> "chat"
+        }
+        return "$conversationId/$target"
+    }
+    private var pendingDraftKey = ""
+    var chatDraft:String
+        get() = scopedDrafts[draftKey].orEmpty()
+        set(value) { if(value.isEmpty())scopedDrafts.remove(draftKey) else scopedDrafts[draftKey]=value }
     var chatSearchOpen by mutableStateOf(false)
-    var chatContext by mutableStateOf<JSONObject?>(null)
+    private var activeChatContext by mutableStateOf<JSONObject?>(null)
+    var chatContext:JSONObject?
+        get() = activeChatContext
+        set(value) {
+            val previous=draftKey
+            activeChatContext=value
+            if(previous!=draftKey){ quote=null; lineTrial=null;diagramReading=null }
+        }
     var chatNotice by mutableStateOf("")
         private set
     var preferenceBusy by mutableStateOf(false)
@@ -662,6 +685,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
 
     internal fun chooseMode(value: LearningMode, resume: TeachingSession? = null) {
         if(value in listOf(LearningMode.Exam,LearningMode.Research)&&chatContext?.has("exam_ref")==true)chatContext=null
+        if(value != mode){lineTrial = null;diagramReading=null}
         mode = value
         if(value!=LearningMode.Visual)wave=null
         teaching = if (value.teaching) {
@@ -682,6 +706,9 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         if (state?.optString("kind") != current.kind) return
         teaching = current.recorded(state.optString("session_id"), state.optInt("step"), text)
     }
+    internal val diagramViews = linkedMapOf<String,String>()
+    internal var diagramReading by mutableStateOf<String?>(null)
+    private var submittedDiagram:String?=null
     internal var lineTrial by mutableStateOf<JSONObject?>(null)
     internal var lastConsumedRef by mutableStateOf("")
     internal fun extendDraft(text:String):Boolean {
@@ -815,7 +842,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
     }
 
     private fun applyConversation(value: JSONObject) {
-        if(conversationId!=value.getString("id")) lineTrial=null
+        if(conversationId!=value.getString("id")) {lineTrial=null;diagramReading=null}
         if(conversationId!=value.getString("id")||!chatLoaded){
             val context=value.getJSONArray("messages").objects().lastOrNull{it.optString("role")=="user"}?.optJSONObject("data")?.optJSONObject("context")
             knowledgeIds=context?.optJSONArray("knowledge_ids")?.let{a->List(a.length()){a.optString(it)}}.orEmpty()
@@ -875,11 +902,13 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         }
     }
 
+    private var readVersion = 0L
     private suspend fun syncAgentConversation() {
+        val version = ++readVersion
         val epoch = chatEpoch
         val value = if (conversationId.isBlank()) apiCall("agent/current", "POST", JSONObject(), query="limit" to "60")
             else apiCall("agent/conversations/$conversationId", query="limit" to "60")
-        if (epoch != chatEpoch || !signedIn) return
+        if (epoch != chatEpoch || version != readVersion || !signedIn || pendingTurn != null) return
         applyConversation(value as JSONObject)
         activeAgentRun?.let { watchAgentRun(it.getString("id")) }
     }
@@ -1009,7 +1038,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         val chosen = id ?: (apiCall("agent/conversations", "POST", JSONObject().put("id", UUID.randomUUID().toString())) as JSONObject).getString("id")
         val result = apiCall("agent/current", "POST", JSONObject().put("id", chosen), query="limit" to "60") as JSONObject
         chatEpoch++; chatCall?.cancel(); chatJob?.cancel(); watchingRun = null
-        chatNotice = ""; chatDraft = ""; rejectedDraft = null; chooseMode(LearningMode.Auto); researchRun = null; chatContext = null; quote = null; applyConversation(result)
+        chatNotice = ""; rejectedDraft = null; chooseMode(LearningMode.Auto); researchRun = null; chatContext = null; quote = null; applyConversation(result)
         activeAgentRun?.let { watchAgentRun(it.getString("id")) }
     }
 
@@ -1019,6 +1048,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             message.runId.isBlank() || messages.lastOrNull()?.id != message.id) return
         pendingDraft = null
         pendingPaper = null
+        readVersion++
         pendingTurn = JSONObject().put("_retry", message.runId)
         chatBusy = true
         chatLoadJob = viewModelScope.launch {
@@ -1063,9 +1093,12 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             }
             if (pendingDraft != null) payload.optJSONArray("attachment_ids")?.let { sent ->
                 val ids = List(sent.length()) { index -> sent.getString(index) }.toSet()
-                attachmentDrafts = attachmentDrafts + (conversationId to chatAttachmentIds.filterNot { it in ids })
+                attachmentDrafts = attachmentDrafts + (pendingDraftKey to attachmentDrafts[pendingDraftKey].orEmpty().filterNot { it in ids })
             }
-            if (pendingDraft != null && pendingDraft == chatDraft) chatDraft = ""
+            if(submittedDiagram==diagramReading)diagramReading=null
+            submittedDiagram=null
+            if (pendingDraft != null && pendingDraft == scopedDrafts[pendingDraftKey]) scopedDrafts.remove(pendingDraftKey)
+            if (payload.optString("capability")=="visualize" && mode==LearningMode.Visual) chooseMode(LearningMode.Auto)
             if (pendingDraft != null && payload.optionalText("quoted_message_id") == quote?.id) quote = null
             if (pendingDraft != null && payload.has("line_state") && payload.optJSONObject("line_state") === lineTrial) lineTrial=null
             if (pendingDraft != null && payload.has("exam_ref") && payload.optJSONObject("exam_ref")===chatContext?.optJSONObject("exam_ref"))chatContext=null
@@ -1130,13 +1163,17 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             "请帮我看一下这些附件。"
         }
         if (chatWaiting && extra == null) { pendingDraft = chatDraft.takeIf { utterance == null }; replyAgent(text); return }
+        pendingDraftKey = draftKey
         pendingDraft = chatDraft.takeIf { utterance == null && extra == null }
         if(mode==LearningMode.Visual&&wave!=null&&extra==null&&utterance==null&&Regex("改成|改为|调整为|调到|调为|设为").containsMatchIn(text)){
             val next=wave?.adjust(text)
             if(next==null){chatNotice="参数缺失或超出范围，试算没有变化。";return}
             wave=next
         }
-        val payload = JSONObject().put("id", UUID.randomUUID().toString()).put("text", text)
+        submittedDiagram=diagramReading?.takeIf{pendingDraft!=null && lineTrial==null && mode==LearningMode.Auto && chatContext==null}
+        val question=submittedDiagram?.let{"$text\n\n图中参数：$it"}?:text
+        if(question.length>16000){chatNotice="请缩短问题或移除图中参数";return}
+        val payload = JSONObject().put("id", UUID.randomUUID().toString()).put("text", question)
             .put("engine", mode.engine).put("capability", mode.capability)
             .put("knowledge_ids", JSONArray(knowledgeIds))
         if (mode == LearningMode.Auto && extra == null)
@@ -1180,8 +1217,9 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             }))
         }
         pendingPaper=chatContext?.takeIf { it.optBoolean("_paper") && extra==null && utterance==null }
+        readVersion++
         pendingTurn = payload
-        messages = messages + ChatMessage("user", text, runId = payload.getString("id"), data = data)
+        messages = messages + ChatMessage("user", question, runId = payload.getString("id"), data = data)
         chatBusy = true
         chatLoadJob = viewModelScope.launch {
             try { submitAgentTurn() }
@@ -1433,6 +1471,8 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         fileUploadJob?.cancel()
         fileUploads.forEach { stagedUpload(it.id).delete() }
         fileUploads = emptyList()
+        diagramViews.clear();diagramReading=null
+        scopedDrafts.clear()
         attachmentDrafts = emptyMap()
         classes.logout()
         timetable = emptyList()
@@ -1487,7 +1527,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         if (available <= 0 || selected.isEmpty()) return
         val assignment = FileAssignment(chatContext?.optionalText("course_id"))
         val ids = queueUploads(resolver, selected.take(available), assignment)
-        attachmentDrafts = attachmentDrafts + (conversationId to (chatAttachmentIds + ids))
+        attachmentDrafts = attachmentDrafts + (draftKey to (chatAttachmentIds + ids))
     }
 
     internal fun restoreQuestion(message:ChatMessage) {
@@ -1541,7 +1581,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
             chatNotice="引用的原件已不可用，取回的问题不含该关联。"
         }
         val ids=message.data.optJSONArray("files")?.objects()?.map{it.getString("id")}.orEmpty()
-        attachmentDrafts=attachmentDrafts+(conversationId to ids)
+        attachmentDrafts=attachmentDrafts+(draftKey to ids)
         if(ids.any { key -> files.none { it.id==key } } && !filesBusy) loadFiles()
     }
 
@@ -1549,7 +1589,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         if (!signedIn || !chatLoaded || chatBusy || chatWaiting || chatNeedsRefresh || conversationId.isBlank()) return
         if (files.none { it.id == id } || id in chatAttachmentIds) return
         if (chatAttachmentIds.size >= 5) { chatNotice = "每条最多 5 件，请先移除一件或分次发送。"; return }
-        attachmentDrafts = attachmentDrafts + (conversationId to chatAttachmentIds + id)
+        attachmentDrafts = attachmentDrafts + (draftKey to chatAttachmentIds + id)
     }
 
     internal fun cancelChatUpload(id: String) {
@@ -1561,7 +1601,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
 
     internal fun removeChatAttachment(id: String) {
         cancelChatUpload(id)
-        attachmentDrafts = attachmentDrafts + (conversationId to chatAttachmentIds.filterNot { it == id })
+        attachmentDrafts = attachmentDrafts + (draftKey to chatAttachmentIds.filterNot { it == id })
         dismissFileUpload(id)
     }
 

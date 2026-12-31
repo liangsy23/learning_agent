@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
-import ChatMarkdown from './ChatMarkdown';
+import {ExamMarkdown} from './ExamMarkdown';
 import {jsonBody,type Api} from './CalmApp';
 
 type Pen=[number,number];
@@ -68,7 +68,7 @@ export function ExamInk({request,id,data,editing,allowHelp,pending,update}:{requ
     </details>}
     {editing&&allowHelp&&<>{!data.help.hint&&<button disabled={busy} onClick={()=>void submit('hint')}>给我一点提示</button>}
       {!data.help.solution&&<button disabled={busy} onClick={()=>void submit('solution')}>查看解答并标为受助</button>}</>}
-    {Object.entries(data.help).map(([kind,text])=><div className="exam-guidance" key={kind}><b>{kind==='hint'?'已使用提示':'已看解答'}</b><ChatMarkdown text={text}/></div>)}
+    {Object.entries(data.help).map(([kind,text])=><div className="exam-guidance" key={kind}><b>{kind==='hint'?'已使用提示':'已看解答'}</b><ExamMarkdown text={text}/></div>)}
     {error&&<p role="alert">{error}</p>}
     {editing&&error&&<button onClick={async()=>{
       if(!replacing){confirmReplace(true);return}

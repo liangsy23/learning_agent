@@ -13,6 +13,7 @@ import {type Note,noteLabels,extractHeadings,fileExt,isAttachmentAsset,naturalCo
 import {DesktopDialog} from './DesktopDialog';
 import {CalmIcon} from './CalmIcon';
 import ChatMarkdown from './ChatMarkdown';
+import {NoteEvidence} from './NoteEvidence';
 
 type Props={
   onCrop:(crop:Crop)=>void;
@@ -447,9 +448,7 @@ export function DesktopReader({
                 </select>}
                 {entry.source.book_id&&original&&<button onClick={()=>original(entry.source.book_id!,entry.source.page_id)}>
                   原作业 · {entry.source.name} · 第 {entry.source.number} 页 ↗</button>}
-                {entry.source.links?.length?<details><summary>查看依据 · {entry.source.links.length}</summary>
-                  {entry.source.links.map((link,i)=><button key={i} onClick={()=>onOpenSource({...link.source,preview:true})}>{link.label}</button>)}
-                </details>:null}
+                {entry.source.links?.length?<NoteEvidence key={entry.id} links={entry.source.links} body={renderedNoteBody} open={onOpenSource}/>:null}
                 {entry.intact?<button className="addition-undo" disabled={busy} onClick={()=>void undoAddition(entry.id)}>撤销这次添加</button>:
                   <small>这段内容已变动，请在原文核对。</small>}
               </div>}

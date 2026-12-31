@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -225,6 +226,7 @@ private fun ExamPaper(client: Client, initial: JSONObject, back: () -> Unit, dis
     val marks=result?.getJSONArray("items")?.objects().orEmpty()
     val provisional=marks.any { it.optBoolean("pending") }
     val grade=marks.getOrNull(i)
+    val timedOut=paper.optBoolean("timed_out") && !practice
     val item=paper.getJSONArray("questions").getJSONObject(i)
     val data=paper.getJSONArray("question_data").getJSONObject(i)
     val options=data.optJSONArray("options")?:JSONArray()
@@ -270,6 +272,15 @@ private fun ExamPaper(client: Client, initial: JSONObject, back: () -> Unit, dis
     BackHandler { if(confirm)confirm=false else leave() }
     CalmSecondaryPage(if(practice)"错题复练" else "模拟考试", ::leave, status, actions={
         val seconds = ceil(end - now).toLong().coerceIn(0L, 60L * paper.getInt("minutes"))
+        if(result!=null && grade!=null) {
+            val label=when {
+                answers.size==1 -> examItemStatus(grade,i in missing,timedOut)
+                missing.isNotEmpty() -> missing.size.toString()+if(timedOut)" 题超时未答" else " 题未答"
+                else -> ""
+            }
+            if(label.isNotEmpty())Text(label,Modifier.padding(end=10.dp),fontSize=14.sp,fontWeight=FontWeight.Medium,
+                color=if(label=="正确") Color(0xff15715a) else Color(0xff97501f))
+        }
         Text(when {
             result != null -> (if(provisional)"暂定 " else "得分 ") + "${result.getInt("total")} / ${result.getInt("max_points")}"
             practice -> "不限时"
@@ -287,11 +298,12 @@ private fun ExamPaper(client: Client, initial: JSONObject, back: () -> Unit, dis
             if(notice.isNotEmpty())Text(notice,color=CalmMuted,fontSize=13.sp)
             if(answers.size>1||result==null) {
                 val kind=if(options.length()==0)"" else if(data.optBoolean("multiple"))"多选 · " else "单选 · "
-                Text("第 ${i+1} 题 · "+kind+(if(grade!=null)grade.optInt("points").toString()+" / " else "")+
+                val statusLabel=if(grade!=null)examItemStatus(grade,i in missing,timedOut)+" · " else ""
+                Text("第 "+(i+1)+" 题 · "+kind+statusLabel+(if(grade!=null)grade.optInt("points").toString()+" / " else "")+
                     item.getInt("points")+" 分",color=CalmMuted,fontSize=14.sp)
             }
             key(qid) {
-                LearningText(item.getString("prompt"))
+                ExamText(item.getString("prompt"))
                 ExamAnswers(options,data.optBoolean("multiple"),answers[i],editable,busy,i+1){ answer->
                     answers=ArrayList(answers).apply{set(i,answer)}
                 }
@@ -312,7 +324,7 @@ private fun ExamPaper(client: Client, initial: JSONObject, back: () -> Unit, dis
                         wave=JSONObject().put("title","第 "+(i+1)+" 题").put("id",qid)
                             .put("source",origin).put("text",item.getString("prompt")).put("back","返回第 "+(i+1)+" 题")
                     }){Text("用本题的波形验证")}
-                }else if(!editable)LearningText(response)
+                }else if(!editable)ExamText(response)
             }
             if(result!=null&&!practice){
                 CalmDivider()
@@ -392,7 +404,7 @@ private fun ExamSummary(paper:JSONObject,result:JSONObject,busy:Boolean,open:(JS
     val saved=paper.examAnswers()
     var teacher by rememberSaveable { mutableStateOf("") }
     ExamDisclosure(if(items.size>1)"整卷复盘" else "复盘与订正"){
-        LearningText(result.getString("next_step"))
+        ExamText(result.getString("next_step"))
         val review=paper.getJSONArray("questions").objects().mapIndexedNotNull{index,q->
             val mark=items[index]
             if(mark.optInt("points")==mark.optInt("max_points")&&!mark.optBoolean("pending"))null
@@ -413,8 +425,8 @@ private fun ExamSummary(paper:JSONObject,result:JSONObject,busy:Boolean,open:(JS
         if(items.size>1)OutlinedButton(onClick=ask){Text("带着试卷问阿蓝")}
         paper.optJSONObject("calibration")?.let {
             Text("核对老师批改",fontWeight=FontWeight.Medium)
-            LearningText(it.getString("explanation"))
-            LearningText(it.getString("next_step"))
+            ExamText(it.getString("explanation"))
+            ExamText(it.getString("next_step"))
         }
         ExamDisclosure("对照老师的批改"){
             OutlinedTextField(teacher,{teacher=it.take(8000)},label={Text("老师的实际反馈")},modifier=Modifier.fillMaxWidth())

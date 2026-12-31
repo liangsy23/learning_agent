@@ -143,12 +143,6 @@
 .desktop-app .calm-record-sheet:not(.study-week-sheet)>.calm-head{position:sticky;top:-1px;background:white;z-index:2}
 .desktop-app .calm-record-sheet:not(.study-week-sheet){padding-top:0}
 .desktop-app .calm-record-sheet .calm-record-clock{font-size:30px;margin:14px 0}
-.desktop-app .calm-recordings .study-recording{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
-.desktop-app .calm-recordings .study-recording :is(strong,small,audio){grid-column:1/-1;min-width:0;overflow-wrap:anywhere}
-.desktop-app .calm-recordings .study-recording small{margin:0 0 4px;line-height:1.65}
-.desktop-app .calm-recordings .study-recording :is(button,a){color:#36485a;min-height:36px;justify-content:center;background:#f1f4f7;border-radius:8px;margin:0;padding:6px;font-size:13px}
-.desktop-app .calm-recordings .study-recording .study-cloud-open{background:#e9f0fa;color:#224e86;font-weight:550}
-.desktop-app .calm-recordings .study-recording .study-archive{color:#636b78;background:white;border:1px solid #e6eaf0}
 .desktop-app .study-cloud-refresh{margin-top:8px;font-size:13px}
 .desktop-app .desktop-main>.calm-recording-live{position:static;order:-1;flex:none;align-self:center;min-height:32px;margin:3px 0;padding:5px 14px!important}
 
@@ -243,7 +237,6 @@
  .desktop-app .study-library .library-pills button:nth-child(n+4){grid-column:span 5}
 }
 .desktop-app .study-playback .desktop-record-status:empty{display:none}
-.desktop-app .calm-recordings .study-recording .study-archive{grid-column:1/-1}
 .desktop-app .study-reader .desktop-reader-toolbar .workspace-back{max-width:185px;flex-shrink:0}
 .desktop-app .study-reader .reader-switcher-list span{line-height:1.6}
 .desktop-app .study-reader .desktop-reader-toolbar .reader-doc-name{line-height:1.6}

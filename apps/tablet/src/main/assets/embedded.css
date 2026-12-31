@@ -58,10 +58,11 @@
 .embedded #tutor:not(.small){border-color:#e0e5ed;box-shadow:0 6px 28px #12253c21}
 .embedded #tutor #handle{background:#fff}
 .embedded #actions{gap:7px;align-items:center}
-.embedded #actions button,.embedded #actions select{min-height:36px;margin:0;flex:none;display:flex;align-items:center;font-size:13px;border-radius:9px;color:#334457;background:#f1f4f8;padding:0 9px}
-.embedded #actions select{width:auto;max-width:120px;border:0}
-.embedded #previews:not(:has(img)){height:auto;margin-top:6px}
-.embedded #previews:not(:has(img)) .append{border:0;flex-direction:row;gap:5px;background:#eff4ff;min-height:36px}
+.embedded #actions button,.embedded #actions select{min-height:36px;margin:0;flex:none;display:flex;align-items:center;font-size:13px;border-radius:9px;color:#334457;background:transparent;padding:0 8px}
+.embedded #actions select{width:auto;max-width:116px;border:0;color:#52657a;cursor:pointer;margin-left:auto}
+.embedded #actions button.append{gap:4px;background:#f2f5f9}
+.embedded #actions button.append svg{width:16px;height:16px}
+.embedded #actions :is(button,select):hover{background:#eaf0f8}
 @media(max-width:740px){
  .embedded #top{height:49px;gap:0;padding-inline:4px}
  .embedded #top #title{font-size:15px}
@@ -75,9 +76,6 @@
  .embedded #tutor:not(.small){border-radius:15px 15px 0 0}
  .embedded #tutor:not(.small) #resize{display:none}
  .embedded #tutor #handle{padding:4px 10px}
- .embedded #tutor #previews{height:58px;margin:5px 10px 0}
- .embedded #tutor #previews:not(:has(img)){height:36px;min-height:36px}
- .embedded #tutor #actions{padding:5px 10px}
  .embedded #compose{margin:4px 10px 10px}
  .embedded #compose textarea{height:40px}
  .embedded #assignmentBar button{font-size:12px;padding:5px 8px}
@@ -158,11 +156,6 @@
  .embedded #tutor:not(.small) #tutorTitle{margin-right:auto;font-size:16px}
  .embedded #tutor:not(.small) :is(#resize,#handle>svg,#min){display:none}
 }
-.embedded #tutor #previews:has(img){height:82px;min-height:76px;margin:6px 14px;gap:8px}
-.embedded #tutor #previews .work-focus{position:relative;display:block;padding:4px 32px 27px 5px;background:#f5f8fc;border:0}
-.embedded #tutor #previews .work-focus .tag{font-weight:400;background:none;color:#46648e;font-size:12px;padding:5px 8px}
-.embedded #tutor #previews .crop-only{position:absolute;bottom:0;right:2px;min-height:26px;padding:2px 6px;color:#2452a7;background:none;font-size:12px}
-.embedded #tutor #previews .append{min-width:53px;padding:3px;font-size:12px;color:#536d90;border-color:#d2ddea;border-style:solid}
 .embedded #talk{font-size:15px;line-height:1.78;padding:8px 16px}
 .embedded #talk .msg:not(.me){padding:5px 0 12px;background:none}
 .embedded #talk .msg.me{width:fit-content;margin:10px 0 10px auto;color:#203149;background:#f1f4f7}
@@ -171,21 +164,26 @@
 .embedded #talk .open-notebook{display:block;color:#244b82;padding:8px 12px;background:#edf3fe;margin-top:7px;text-align:left;border-radius:9px}
 .embedded #talk .vaultHint{line-height:1.6;font-size:13px}
 .embedded #tutor #compose{border-radius:17px;background:#fff;box-shadow:0 4px 22px #142c4708}
-.embedded #tutor #actions{flex-wrap:wrap;padding:5px 14px}
-.embedded #tutor #actions :is(button,select){height:33px;min-height:33px;font-size:13px;font-weight:400}
-.embedded #tutor.answered #actions button:not(:only-child){background:none}
+.embedded #tutor #actions{padding:4px 13px}
+.embedded #tutor #actions :is(button,select){font-weight:400}
 .embedded #tutor #bookMic{min-width:42px}
+.embedded body:has(#guide:not([hidden])) #tools{visibility:hidden}
 @media(max-width:839px){
  .embedded #tutor:not(.small){border-radius:16px 16px 0 0}
  .embedded #tutor:not(.small) #resize{display:none}
- .embedded #tutor #previews:has(img){height:62px;min-height:62px}
- .embedded #tutor.answered #previews:has(img){height:42px;min-height:42px}
- .embedded #tutor.answered #previews .work-focus .tag{position:static}
- .embedded #tutor.answered #previews .work-focus{display:flex;align-items:center;padding:0 30px 0 4px}
- .embedded #tutor.answered #previews .work-focus img{width:50px}
- .embedded #tutor.answered #previews .crop-only{display:none}
- .embedded #tutor #actions{gap:4px}
- .embedded #tutor #actions :is(button,select){padding-inline:6px}
+ .embedded #tutor:not(.small,.answered){height:auto!important;top:auto!important;bottom:0;max-height:90%}
+ .embedded #tutor:not(.answered) #query{flex:0 1 auto}
+ .embedded #tutor #talk:has(.vaultHint[hidden]:only-child){display:none}
+ .embedded #tutor #previews{margin:6px 10px 2px}
+ .embedded #tutor #previews .shot{height:clamp(68px,13vh,110px)}
+ .embedded #tutor.answered #previews .shot{height:clamp(48px,8vh,74px)}
+ .embedded #tutor #actions{padding:4px 10px}
+ .embedded #tutor #handle>svg{visibility:hidden}
+ .embedded #tutor #handle{cursor:default}
+}
+@media(max-height:530px){
+ .embedded #tutor #query #previews .shot{height:52px}
+ .embedded #tutor #compose{min-height:78px}
 }
 
 /* Keep the original in view when the assistant appears, even when the Android

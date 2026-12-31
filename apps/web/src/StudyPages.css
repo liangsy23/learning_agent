@@ -194,3 +194,6 @@ dialog.source-peek::backdrop{background:#15243a2b}
 .peek-note .peek-player .evidence-link{min-height:36px;margin-inline-end:12px;font-size:14px;padding:4px 12px;border-radius:9px;background:#edf3fb;text-decoration:none}
 .peek-player small{color:#68758a;line-height:1.65}
 .peek-player audio{display:block;margin-bottom:8px}
+
+.assistant .study-pages__header:has(select) {flex-wrap:wrap; gap:6px;}
+.assistant .study-pages__header select {max-width:100%;min-width:0; font:inherit; color:inherit; background:#f3f6fa; border:0; border-radius:9px; padding:7px 9px; text-overflow:ellipsis;}
