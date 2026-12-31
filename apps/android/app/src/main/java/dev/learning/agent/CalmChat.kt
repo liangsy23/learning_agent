@@ -813,7 +813,8 @@ private fun ChatComposer(client: Client, add: () -> Unit, dictate:()->Unit, send
                 textStyle = LocalTextStyle.current.copy(fontSize = 17.sp, lineHeight = 27.sp),
                 maxLines = if(compact)2 else 4, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { send() }),
-                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 11.dp, bottom = 1.dp)
+                // Reserve the insertion handle's overhang above the action row.
+                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 11.dp, bottom = 13.dp)
                     .semantics { contentDescription = "向阿蓝提问" },
                 decorationBox = { inner ->
                     if (client.chatDraft.isEmpty()) Text(when {
