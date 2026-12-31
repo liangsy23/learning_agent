@@ -217,22 +217,24 @@ private val tips=mapOf(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun RowScope.PromptOptions(client:Client) {
+@Composable internal fun RowScope.PromptOptions(client:Client, compact:Boolean, iconsOnly:Boolean) {
     var menu by remember{mutableStateOf("")}
     val chosen=client.mode!=LearningMode.Auto
     val help=client.helpLevel
     val deep=client.reasoningEffort=="high"
     @Composable fun Option(label:String,icon:String,description:String,selected:Boolean,onClick:()->Unit){
         TextButton(onClick=onClick,contentPadding=PaddingValues(horizontal=5.dp),
-            modifier=Modifier.weight(1f,fill=false).semantics{contentDescription=description},
+            modifier=Modifier.defaultMinSize(minWidth=48.dp).then(if (compact) Modifier.weight(1f,fill=false) else Modifier).semantics{contentDescription=description},
             colors=ButtonDefaults.textButtonColors(contentColor=if(selected)CalmBlue else Color(0xff495e78))){
             CalmGlyph(icon,Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(label,fontSize=13.sp,overflow=TextOverflow.Ellipsis,maxLines=1)
+            if (!iconsOnly) {
+                Spacer(Modifier.width(4.dp))
+                Text(label,fontSize=13.sp,overflow=TextOverflow.Ellipsis,maxLines=1)
+            }
         }
     }
     val label=when(client.mode){LearningMode.Auto->"学习方式";LearningMode.Socratic->"引导";LearningMode.Visual->"可视化";else->client.mode.label}
-    Option(label,"book","学习方式 · "+client.mode.label,chosen){menu="methods"}
+    Option(if(compact && label.length>2) (if(chosen) label.take(2) else "方式") else label,"book","学习方式 · "+client.mode.label,chosen){menu="methods"}
     Option(when(help){"light"->"轻度";"medium"->"中度";"deep"->"深度";else->if(deep)"深思" else "帮助"},
         "settings","帮助与思考",help!="auto"||deep){menu="help"}
     val choices:@Composable ()->Unit={

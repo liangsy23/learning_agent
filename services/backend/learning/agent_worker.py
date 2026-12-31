@@ -763,7 +763,7 @@ async def execute(key, lease, *, local_turn=None):
             recovered = recover_qwenpaw(run, detail)
             if recovered and recovered["state"] != "running":
                 await finish_native(recovered["state"], clean_reply(recovered["answer"]),
-                    "原生任务未完成" if recovered["state"] == "failed" else "")
+                    "模型服务没有返回答案。" if recovered["state"] == "failed" else "")
                 return
             if not recovered:
                 store.finish(key, lease, "interrupted", answer, "尚不能确认原生服务是否已接收请求，没有自动重复执行")
@@ -932,7 +932,9 @@ async def execute(key, lease, *, local_turn=None):
                 if state not in ("completed", "failed", "cancelled"):
                     state = "failed"
                 answer = clean_reply(data.get("answer") or answer)
-                await finish_native(state, answer, "原生任务未完成" if state == "failed" else "")
+                from .chat_retry import failure_hint
+                hint = failure_hint(data.get("error")) if state == "failed" else ""
+                await finish_native(state, answer, (hint or "模型服务没有返回答案。") if state == "failed" else "")
                 return
             elif kind == "transport_exception":
                 raise event["error"]
@@ -942,7 +944,7 @@ async def execute(key, lease, *, local_turn=None):
                     recovered = recover_qwenpaw(run, await adapter.detail())
                     if recovered and recovered["state"] != "running":
                         await finish_native(recovered["state"], clean_reply(recovered["answer"]),
-                            "原生任务未完成" if recovered["state"] == "failed" else "")
+                            (data.get("failure_hint") or "模型服务没有返回答案。") if recovered["state"] == "failed" else "")
                         return
                 raise NativeFailure("原生流结束，正在核对执行记录")
             if time.monotonic() - heartbeat > 10:

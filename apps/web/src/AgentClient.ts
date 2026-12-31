@@ -26,7 +26,7 @@ export type AgentMessage = {id:string; ordinal?:number; role:string; text:string
   products?:Product[]; kind?:string;schedule_id?:string;title?:string;state?:string;action_text?:string;
   context?:{line_state?:import("./LineExplorer").LineTrial;explicit?:boolean;method?:LearningMethod;method_state?:MethodState;workspace_unavailable?:boolean;workspace_ref?:string;workspace?:WorkspaceRef;quoted_message_id?:string;exam_ref?:{paper:string;question?:string};knowledge_ids?:string[];knowledge_titles?:string[];source?:StudySource;note_id?:string;
     help_level?:'light'|'medium'|'deep';reasoning_effort?:'auto'|'high';research_scope?:'course'|'web'};
-  can_restore?:boolean;preferences?:{help_level:string;reasoning_effort:string;profile:boolean;method?:LearningMethod};
+  can_restore?:boolean;failure_reason?:string;can_retry?:boolean;preferences?:{help_level:string;reasoning_effort:string;profile:boolean;method?:LearningMethod};
   next_action?:{label:string;activity_id?:string;source?:StudySource;workspace_ref?:string};
   files?:ChatFile[]; mastery_answer?:{question_id:string;text:string}; completed_skip?:{question_id:string}; receipts?:any[];
   study_skill?:string; activities?:Activity[]; study_source?:StudySource; study_receipt?:string;
@@ -88,7 +88,7 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
   const cursors=useRef(new Map<string,number>());
   const selected=useRef<string|null>(initialConversationId ?? null), alive=useRef(true), epoch=useRef(0),running=useRef<AgentRun|null>(null);
   running.current=run;
-  type PendingTurn={conversation:string; body:Record<string,unknown>;accepted?:()=>void;rejected?:()=>void};
+  type PendingTurn={conversation:string;retryRun?:string; body:Record<string,unknown>;accepted?:()=>void;rejected?:()=>void};
   const pending=useRef<PendingTurn|null>(null);
   const lastCommand=useRef<{run:string; kind:string; body:Record<string,unknown>}|null>(null);
 
@@ -151,7 +151,7 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
           if(!response.ok)throw new AgentError('无法读取任务进度',response.status);
           reader=response.body?.pipeThrough(new TextDecoderStream()).getReader();
           if(!reader)throw new Error('浏览器无法读取回复流');
-          let buffer='',ended=false;
+          let buffer='',ended=false,runError='';
           while(!controller.signal.aborted){
             const chunk=await reader.read();if(chunk.done)break;buffer+=chunk.value;
             let newline;
@@ -176,12 +176,16 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
               if(event.event==='command_ack'&&data.accepted&&data.kind==='reply')setRun(previous=>previous?.id===key?{...previous,state:'running',waiting:null}:previous);
               if(event.event==='snapshot'){
                 setRun(data);
-                if(terminal(data.state)){if(data.error)setError(data.error);ended=true;}
+                if(terminal(data.state)){if(data.error)runError=data.error;ended=true;}
               }
-              if(event.event==='terminal'){if(data.error)setError(data.error);ended=true;}
+              if(event.event==='terminal'){if(data.error)runError=data.error;ended=true;}
             }
           }
-          if(ended){await reload();cursors.current.delete(key);return;}
+          if(ended){
+            const fresh=await reload();
+            if(runError&&fresh&&!fresh.messages.some(m=>m.run_id===key&&m.data.failure_reason))setError(runError);
+            cursors.current.delete(key);return;
+          }
           throw new Error('回复流中断');
         }catch(e){
           if(controller.signal.aborted)return;
@@ -190,7 +194,7 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
           // Re-read a durable snapshot before attaching to the cursor again.
           try{const current=await agentCall<AgentRun>('runs/'+key,{},controller.signal);setRun(current);
             if(current.workspace_action&&current.workspace_action.run_id===key)actionHandler.current?.(current.workspace_action);
-            if(terminal(current.state)){cursors.current.delete(key);if(current.error)setError(current.error);await reload();return;}
+            if(terminal(current.state)){cursors.current.delete(key);const fresh=await reload();if(current.error&&fresh&&!fresh.messages.some(m=>m.run_id===key&&m.data.failure_reason))setError(current.error);return;}
           }catch{ /* The existing task stays intact while the connection recovers. */ }
           await new Promise<void>(resolve=>{const timer=window.setTimeout(resolve,Math.min(3000,failures*500));controller.signal.addEventListener('abort',()=>{clearTimeout(timer);resolve();},{once:true});});
         }finally{await reader?.cancel().catch(()=>{});reader?.releaseLock();}
@@ -202,7 +206,7 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
   const submit=async(request:PendingTurn)=>{
     setSubmitting(true);setRetryable(false);setError('');lastCommand.current=null;
     try{
-      const value=await agentCall<AgentRun>(`conversations/${request.conversation}/turns`,post(request.body));
+      const value=await agentCall<AgentRun>(request.retryRun?'runs/'+request.retryRun+'/retry':`conversations/${request.conversation}/turns`,post(request.body));
       if(!alive.current||selected.current!==request.conversation)return;
       pending.current=null;
       if(value.background_research)setConversation(old=>old?{...old,research_run:value}:old);
@@ -235,6 +239,12 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
     setConversation(value=>value?{...value,messages:[...value.messages,{id,role:'user',text,data:{files}}]}:value);
     await submit(request);return true;
   };
+  const retryQuestion=async(id:string)=>{
+    if(!conversation||submitting||pending.current||run&&!terminal(run.state)||conversation.messages.at(-1)?.run_id!==id)return;
+    const request={conversation:conversation.id,body:{},retryRun:id};
+    pending.current=request;
+    await submit(request);
+  };
   const command=async(kind:'reply'|'cancel',text='',answers:{questionId:string;text:string}[]=[])=>{
     if(!run)return;
     const data={text,answers};
@@ -263,6 +273,6 @@ export function useAgentConversation(active:boolean, initialConversationId?:stri
       ...value,before:page.before,messages:[...page.messages,...value.messages],
     }:value);
   }
-  return {conversation,run,partial,loadOlder,error,setError,connecting,submitting,retryable,phase,readingPages,reload,send,command,choose,
+  return {conversation,run,partial,loadOlder,error,setError,connecting,submitting,retryable,phase,readingPages,reload,send,retryQuestion,command,choose,
     retry:async()=>{if(pending.current)await submit(pending.current);else await reload();}};
 }

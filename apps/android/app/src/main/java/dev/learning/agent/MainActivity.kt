@@ -978,7 +978,12 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                                 }
                             }
                         }
-                        if (ended) { syncAgentConversation(); return@launch }
+                        if (ended) {
+                            val error = chatNotice
+                            syncAgentConversation()
+                            showTurnError(id, error)
+                            return@launch
+                        }
                         throw IOException("回复流中断")
                     } catch (e: CancellationException) { throw e }
                     catch (e: SessionRejected) { throw e }
@@ -988,7 +993,7 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                         val snapshot = runCatching { apiCall("agent/runs/$id") as JSONObject }.getOrNull()
                         if (snapshot != null && terminalAgent(snapshot.optString("state"))) {
                             snapshot.optJSONObject("workspace_action")?.let { receiveWorkspaceAction(id,it) }
-                            syncAgentConversation(); chatNotice = snapshot.optString("error"); return@launch
+                            syncAgentConversation(); showTurnError(id, snapshot.optString("error")); return@launch
                         }
                         kotlinx.coroutines.delay(1000)
                     }
@@ -1008,6 +1013,27 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
         activeAgentRun?.let { watchAgentRun(it.getString("id")) }
     }
 
+    internal fun retryQuestion(message: ChatMessage) {
+        if (!signedIn || chatBusy || chatWaiting || chatNeedsRefresh || agentSubmitting ||
+            pendingTurn != null || pendingCommand != null || !message.data.optBoolean("can_retry") ||
+            message.runId.isBlank() || messages.lastOrNull()?.id != message.id) return
+        pendingDraft = null
+        pendingPaper = null
+        pendingTurn = JSONObject().put("_retry", message.runId)
+        chatBusy = true
+        chatLoadJob = viewModelScope.launch {
+            try { submitAgentTurn() }
+            catch (e: CancellationException) { throw e }
+            catch (e: SessionRejected) { clearSession(); notice = e.message.orEmpty() }
+            catch (e: Exception) { chatNotice = e.localizedMessage ?: "未能确认重试结果，请再试一次。" }
+        }
+    }
+
+    private fun showTurnError(runId: String, error: String) {
+        // A failed message already has its own status and recovery action.
+        chatNotice = if (messages.any { it.runId == runId && it.data.has("failure_reason") }) "" else error
+    }
+
     private suspend fun submitAgentTurn() {
         val payload = pendingTurn ?: return
         agentSubmitting = true; chatBusy = true; chatNotice = ""
@@ -1021,7 +1047,15 @@ class Client(app: android.app.Application) : androidx.lifecycle.AndroidViewModel
                     paper.optionalText("revision"),paper.optJSONObject("selection"))
                 payload.put("workspace_ref",snapshot.getString("workspace_ref"))
             }
-            val result = apiCall("agent/conversations/$conversationId/turns", "POST", payload) as JSONObject
+            val retry = payload.optionalText("_retry")
+            val result = if (retry == null) apiCall("agent/conversations/$conversationId/turns", "POST", payload) as JSONObject
+                else apiCall("agent/runs/$retry/retry", "POST", JSONObject()) as JSONObject
+            if (retry != null) messages = messages.map { item ->
+                if (item.runId != retry) item else item.copy(runId = result.getString("id"),
+                    data = JSONObject(item.data.toString()).apply {
+                        remove("can_retry"); remove("failure_reason"); remove("can_restore")
+                    })
+            }
             if(captured!=null){
                 lastConsumedRef=captured.optString("_box")
                 if(chatContext===captured)chatContext=null

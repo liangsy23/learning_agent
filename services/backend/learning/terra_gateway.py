@@ -103,32 +103,39 @@ async def _inspect_start(res):
     # Streaming Responses may open with HTTP 200 and only then report a
     # billing error. Do not mix providers' IDs, tool calls or text deltas.
     chunks = res.aiter_bytes()
-    initial = []
-    pending = b""
+    # response.created and response.in_progress may each include the entire
+    # tool catalog. Inspect complete data lines regardless of TCP framing.
+    # A single growing buffer also bounds the number of objects for tiny chunks.
+    opening = bytearray()
+    line_start = 0
     decision = None
-    total = 0
     try:
         async for chunk in chunks:
-            initial.append(chunk)
-            total += len(chunk)
-            if total > 65536 or len(initial) > 128:
-                break
-            lines = (pending + chunk).split(b"\n")
-            pending = lines.pop()
-            for line in lines:
-                if not line.startswith(b"data:"):
+            search = len(opening)
+            opening.extend(chunk)
+            while (end := opening.find(b"\n", search)) != -1:
+                start, line_start = line_start, end + 1
+                search = line_start
+                if not opening.startswith(b"data:", start, end):
                     continue
                 try:
-                    decision = _before_output(json.loads(line[5:]))
+                    decision = _before_output(json.loads(opening[start + 5:end]))
                 except (ValueError, RecursionError):
                     decision = 0
                 if decision is not None:
                     break
             if decision is not None:
                 break
+            if len(opening) > 8 * 1024 * 1024:
+                # Fail closed rather than treating excessive transport metadata
+                # as a successfully started answer.
+                raise HTTPException(502, "Invalid response stream preamble")
+        if decision is None:
+            raise httpx.RemoteProtocolError("Model closed stream before output")
         if decision:
             await res.aclose()
             return decision, None
+        initial = (bytes(opening),)
         # aiter_bytes already decoded content-encoding.
         headers = {k: v for k, v in res.headers.items() if k not in ("content-encoding", "content-length")}
         return 0, httpx.Response(res.status_code, headers=headers, request=res.request,
@@ -169,7 +176,7 @@ class ProviderRouter:
                         pass
                     finally:
                         await res.aclose()
-                elif status == 200 and data.get("stream") and "text/event-stream" in res.headers.get("content-type", ""):
+                elif status == 200 and data.get("stream") and "text/event-stream" in res.headers.get("content-type", "").lower():
                     wait, stream = await _inspect_start(res)
                     if not wait:
                         return stream

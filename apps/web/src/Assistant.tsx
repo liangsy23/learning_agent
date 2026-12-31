@@ -19,7 +19,7 @@ import {StudySheet} from "./StudySheet";
 import {GuidedStep, GuideChoices, uploadChatFile} from './StudyGuide';
 import {ReminderReceipt} from "./ReminderReceipt";
 import {formatBytes,toolNames,type Activity} from "./desktopData";
-import {useEffect,useLayoutEffect,useRef,useState,type DragEvent,type FormEvent,type KeyboardEvent} from "react";
+import {Fragment,useEffect,useLayoutEffect,useRef,useState,type DragEvent,type FormEvent,type KeyboardEvent} from "react";
 import {WorkspaceMethods,MethodMessage,type MethodState} from './WorkspaceMethods';
 import {freezeReader,type ReaderContext,type WorkspaceAction} from './workspaceReferences';
 import type {StudySource} from "./StudyWorkspace";
@@ -766,7 +766,7 @@ export function Assistant(props: Props) {
           const copyText=message.data.action_text||message.text||message.data.files?.map(file=>file.name).join('\n')||
             message.data.products?.find(item=>item.visualization)?.visualization?.presentation?.title||'学习成果';
           const interactive=!!(cards.length||pages?.length||issue||materials?.length||message.data.study_retry||message.data.study_resumed);
-          return <article key={message.id} ref={element=>{if(element)articles.current.set(message.id,element);else articles.current.delete(message.id);}} tabIndex={0} className={'chat-message chat-message--'+(mine?'mine':'agent')+(focused===message.id?' chat-search-match':'')+(interactive?' chat-message--study':'')} onContextMenu={e=>{e.preventDefault();setMessageMenu(message.id);}} onKeyDown={e=>{if(e.key==='F10'&&e.shiftKey){e.preventDefault();setMessageMenu(message.id);}}}>
+          return <Fragment key={message.id}><article ref={element=>{if(element)articles.current.set(message.id,element);else articles.current.delete(message.id);}} tabIndex={0} className={'chat-message chat-message--'+(mine?'mine':'agent')+(focused===message.id?' chat-search-match':'')+(interactive?' chat-message--study':'')} onContextMenu={e=>{e.preventDefault();setMessageMenu(message.id);}} onKeyDown={e=>{if(e.key==='F10'&&e.shiftKey){e.preventDefault();setMessageMenu(message.id);}}}>
             {cards.map((card,i)=>{
               if(message.data.study_guide) {
                 const guide=message.data.study_guide;
@@ -822,29 +822,6 @@ export function Assistant(props: Props) {
               }}><CalmIcon name={material.asset_id?'file':'mic'}/>
                 {reference.note_id?'查看笔记':material.asset_id?'第 '+(material.page||1)+' 页'+(snapshot?.selection?.kind==='region'?' · 原页选区':snapshot?.selection?.text?' · '+snapshot.selection.text.slice(0,52):' · 查看原页'):'回听课堂标记'}
               </button>}
-            {mine&&message.data.can_restore&&<button type="button" className="message-source" disabled={disabled||busy||waiting} onClick={()=>{
-              if(draft.trim()||attachments.length||quote)return fail(new Error('当前草稿已保留。请先处理草稿，再取回这条问题。'));
-              if(context)return fail(new Error('已保留当前关联。请先移除关联，再取回原问题。'));
-              const previousIds=reference?.knowledge_ids||[];
-              if(knowledgeIds.length&&knowledgeIds.join()!==previousIds.join())
-                return fail(new Error('已保留当前学习资料。请先移除学习资料，再取回原问题。'));
-              client.setError('');
-              setDraft(message.text);
-              setDraftFiles(old=>[...old,...(message.data.files||[]).map(saved=>({conversation:client.conversation!.id,id:saved.id,file:new File([],saved.name),saved}))]);
-              setKnowledgeIds(previousIds);setKnowledgeTitles(reference?.knowledge_titles||[]);
-              setHelp(reference?.help_level?({light:'只给提示',medium:'补一步',deep:'完整讲解'})[reference.help_level]:'');
-              props.preferences?.setReasoning(reference?.reasoning_effort||'auto');
-              chooseMethod(reference?.method,reference?.method_state);
-              // Older failed research turns have no saved scope. Require a
-              // deliberate switch before allowing web research on a retry.
-              if(reference?.method==='research')setResearchScope(reference.research_scope||'course');
-              if(quotedId)setQuoted({conversation:client.conversation!.id,id:quotedId,text:messages.find(m=>m.id===quotedId)?.text||'引用消息'});
-              if(material&&!reference?.workspace_unavailable){
-                const reader=snapshot?{view_id:snapshot.view_id,focus_epoch:snapshot.focus_epoch,selection:snapshot.selection,revision:Promise.resolve({revision:snapshot.target.revision})}:undefined;
-                setAnchored({...material,note_id:reference?.note_id,asset_name:snapshot?.title||material.name,reader});
-              }
-              field.current?.focus();
-            }}>未完成 · 取回原问题</button>}
             {mine?<p className="chat-user-text">{message.text}</p>:isCurrentQuestion?<Clarification key={client.run!.id} questions={client.run!.waiting?.questions||[]} disabled={client.submitting} onReply={(text,answers)=>void client.command('reply',text,answers).catch(fail)}/>:!interactive&&!message.data.products?.some(p=>p.visualization||p.research_report)&&(message.data.kind==='scheduled_result'?
               <details><summary>{message.data.title||'安排的工作'} · {message.data.state==='error'?'运行未成功':'查看运行结果'}</summary><ChatMarkdown text={message.text}/></details>
               :<ChatMarkdown text={message.text} links={message.data.semester?.links} open={props.openStudy}/>)}
@@ -936,7 +913,36 @@ export function Assistant(props: Props) {
               {used.profile&&' · 已附个人偏好'}
             </small>}
             {messageMenu===message.id&&<div className="calm-message-tools"><button type="button" onClick={()=>void navigator.clipboard.writeText(copyText).then(()=>setMessageMenu(null)).catch(()=>client.setError('复制失败，可选中文字复制'))}>复制</button><button type="button" onClick={()=>setMessageMenu(null)}>关闭</button></div>}
-          </article>;
+          </article>
+          {mine&&message.data.can_restore&&<div className="chat-delivery" role="status">
+            <span>{message.data.failure_reason||'回复未完成。'}</span>
+            {message.data.can_retry&&message.run_id&&tailId===message.id
+              ? <button type="button" disabled={disabled||busy||waiting||client.retryable} onClick={()=>void client.retryQuestion(message.run_id!).catch(fail)}>重试</button>
+              : <button type="button" className="message-source" disabled={disabled||busy||waiting} onClick={()=>{
+              if(draft.trim()||attachments.length||quote)return fail(new Error('当前草稿已保留。请先处理草稿，再取回这条问题。'));
+              if(context)return fail(new Error('已保留当前关联。请先移除关联，再取回原问题。'));
+              const previousIds=reference?.knowledge_ids||[];
+              if(knowledgeIds.length&&knowledgeIds.join()!==previousIds.join())
+                return fail(new Error('已保留当前学习资料。请先移除学习资料，再取回原问题。'));
+              client.setError('');
+              setDraft(message.text);
+              setDraftFiles(old=>[...old,...(message.data.files||[]).map(saved=>({conversation:client.conversation!.id,id:saved.id,file:new File([],saved.name),saved}))]);
+              setKnowledgeIds(previousIds);setKnowledgeTitles(reference?.knowledge_titles||[]);
+              setHelp(reference?.help_level?({light:'只给提示',medium:'补一步',deep:'完整讲解'})[reference.help_level]:'');
+              props.preferences?.setReasoning(reference?.reasoning_effort||'auto');
+              chooseMethod(reference?.method,reference?.method_state);
+              // Older failed research turns have no saved scope. Require a
+              // deliberate switch before allowing web research on a retry.
+              if(reference?.method==='research')setResearchScope(reference.research_scope||'course');
+              if(quotedId)setQuoted({conversation:client.conversation!.id,id:quotedId,text:messages.find(m=>m.id===quotedId)?.text||'引用消息'});
+              if(material&&!reference?.workspace_unavailable){
+                const reader=snapshot?{view_id:snapshot.view_id,focus_epoch:snapshot.focus_epoch,selection:snapshot.selection,revision:Promise.resolve({revision:snapshot.target.revision})}:undefined;
+                setAnchored({...material,note_id:reference?.note_id,asset_name:snapshot?.title||material.name,reader});
+              }
+              field.current?.focus();
+            }}>取回草稿</button>}
+          </div>}
+          </Fragment>;
         })}
         {waiting&&!messages.some(m=>m.data.kind==='question'&&m.run_id===client.run?.id)&&<article className="chat-message chat-message--agent"><Clarification key={client.run!.id} questions={client.run!.waiting?.questions||[]} disabled={client.submitting} onReply={(text,answers)=>void client.command('reply',text,answers).catch(fail)}/></article>}
         {(busy||client.submitting&&!waiting)&&<article className="chat-message chat-message--agent chat-message--streaming">{client.partial?<ChatMarkdown text={client.partial} streaming/>:<><p className="reply-pending" role="status">{waitingText(client)}</p>

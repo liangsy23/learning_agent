@@ -369,3 +369,30 @@ button.classroom-clip:hover{background:#edf3fc}
 .classroom-clip span:first-child{background:#e0eafd;flex:none;width:35px;height:35px;display:grid;place-items:center;border-radius:50%;color:#245bbd}
 .classroom-clip svg{width:18px;height:18px}
 .classroom-clip small{display:block;font-size:13px;line-height:1.5;color:#596c84;font-variant-numeric:tabular-nums;font-weight:400}
+
+.chat-delivery {
+  display:flex;
+  align-self:flex-end;
+  align-items:center;
+  justify-content:flex-end;
+  max-width:100%;
+  gap:8px;
+  color:#74615a;
+  font-size:13px;
+  line-height:1.5;
+  text-align:right;
+}
+.chat-delivery > button {
+  flex:none;
+  min-height:36px;
+  padding:4px 10px;
+  border:1px solid #d5dce6;
+  border-radius:10px;
+  color:#284b82;
+  background:transparent;
+  font:inherit;
+  font-weight:500;
+  cursor:pointer;
+}
+.chat-delivery > button:hover { background:#f1f5fc }
+.chat-delivery > button:disabled { opacity:.55; cursor:default }

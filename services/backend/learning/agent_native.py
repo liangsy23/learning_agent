@@ -384,7 +384,9 @@ class QwenPaw:
                 if event.get("status") == "failed" or event.get("type") == "error":
                     # Persisted turn metadata distinguishes a real cancellation
                     # from a provider failure during reconciliation.
-                    yield {"kind": "reconcile", "data": {}}
+                    from .chat_retry import failure_hint
+                    hint = failure_hint([event.get(k) for k in ("code", "error", "message", "data")])
+                    yield {"kind": "reconcile", "data": {"failure_hint": hint}}
                     return
         yield {"kind": "reconcile", "data": {}}
 

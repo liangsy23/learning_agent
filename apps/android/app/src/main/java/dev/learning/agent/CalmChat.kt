@@ -576,8 +576,21 @@ internal fun CalmChat(client: Client, openExam: (String,Boolean) -> Unit, record
                                 }
                             }
                         }) { selectedMessage = message.takeIf { it.ordinal > 0 && it.role in setOf("user","assistant") }; selected = it }
-                        if(message.role=="user"&&message.data.optBoolean("can_restore"))
-                            TextButton(onClick={client.restoreQuestion(message)},enabled=!client.chatBusy&&!client.chatSubmitting&&!client.chatWaiting&&!client.chatNeedsRefresh){Text("未完成 · 取回原问题")}
+                        if (message.role == "user" && message.data.optBoolean("can_restore")) {
+                            val retry = message.data.optBoolean("can_retry") && message == client.messages.lastOrNull()
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.End) {
+                                Text(message.data.optString("failure_reason").ifBlank { "回复未完成。" },
+                                    modifier = Modifier.weight(1f, fill = false), fontSize = 13.sp,
+                                    lineHeight = 19.sp, color = CalmMuted)
+                                TextButton(onClick = {
+                                    if (retry) client.retryQuestion(message) else client.restoreQuestion(message)
+                                }, enabled = !client.chatBusy && !client.chatSubmitting &&
+                                    !client.chatWaiting && !client.chatNeedsRefresh) {
+                                    Text(if (retry) "重试" else "取回草稿", color = CalmBlue)
+                                }
+                            }
+                        }
                         val reference = message.data.optJSONObject("context")
                         ResearchProgress(message.data.optJSONObject("research_progress"))
                         if(message.data.has("research_from")&&message.data.optString("research_state")!="completed")
@@ -820,8 +833,16 @@ private fun ChatComposer(client: Client, add: () -> Unit, dictate:()->Unit, send
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 if(client.chatLoaded&&!client.chatWaiting&&!client.chatBusy&&!client.chatNeedsRefresh&&!client.chatSubmitting)
                     CalmIcon("plus","添加附件"){keyboard?.hide();focus.clearFocus();add()}
-                if(!client.chatWaiting)PromptOptions(client)
-                Spacer(Modifier.weight(.01f))
+                // Let the options own all flexible space. The two trailing
+                // touch targets never depend on the length of a method name.
+                BoxWithConstraints(Modifier.weight(1f)) {
+                    if (!client.chatWaiting) {
+                        val width = maxWidth.value / androidx.compose.ui.platform.LocalDensity.current.fontScale
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            PromptOptions(client, compact = width < 154f, iconsOnly = width < 120f)
+                        }
+                    }
+                }
                 CalmIcon("mic","语音输入"){keyboard?.hide();focus.clearFocus();dictate()}
                 val canSend = client.chatLoaded && !client.chatRunning && !client.chatNeedsRefresh && client.canSendChatDraft && client.methodError == null
             val action = when {

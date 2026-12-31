@@ -196,3 +196,31 @@ def test_never_replay_committed_or_unknown_events(first):
             assert router.retry_after == 0
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("size", [73, 32768, 500000])
+@pytest.mark.parametrize("commit", [False, True])
+def test_large_tool_catalog_stream(size, commit):
+    tools = [{"type": "function", "name": f"lesson_{i}", "description": "a" * 1100} for i in range(46)]
+    def frame(event):
+        return b"data: " + json.dumps(event).encode() + b"\r\n\r\n"
+    start = b"".join(frame(dict(type=kind, response={"id": "primary", "tools": tools, "output": []}))
+                     for kind in ("response.created", "response.in_progress"))
+    assert len(start) > 100000
+    item = frame({"type": "response.output_item.added", "item": {"type": "function_call"}})
+    raw = start + (item if commit else b"") + frame({"type": "error", "code": "credit_balance_exhausted"})
+    backup = []
+    async def chunks():
+        for i in range(0, len(raw), size):
+            yield raw[i:i+size]
+    def primary(req):
+        return httpx.Response(200, content=chunks(), headers={"content-type": "text/event-stream"})
+    def fallback(req):
+        backup.append(json.loads(req.content)["tools"])
+        return httpx.Response(200, content=b"secondary")
+    async def run():
+        async with router_for(primary, fallback) as router:
+            res = await router.send({"stream": True, "tools": tools, "input": "test"})
+            assert await res.aread() == (raw if commit else b"secondary")
+            assert backup == ([] if commit else [tools])
+    asyncio.run(run())

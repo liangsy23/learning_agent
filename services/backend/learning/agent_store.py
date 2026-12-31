@@ -251,6 +251,8 @@ def conversation_view(db, owner, key, limit=None, before=None, at=None):
     from .chat_navigation import project as followup_actions
     followup_actions(db,owner,projected)
     add_to_messages(db, owner, projected)
+    from .chat_retry import project as project_failures
+    projected = project_failures(db, owner, row.id, projected)
     from .terra import enabled as supports_high
     return dict(row) | {"messages": projected, "supports_high":supports_high(owner),
                         "active_run": run_view(active) if active else None,
@@ -284,7 +286,7 @@ def fingerprint_for(conversation, data):
     return hashlib.sha256(json.dumps([str(conversation), data], ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
-def enqueue(db, owner, conversation, key, text, engine, capability, payload, fingerprint=None):
+def enqueue(db, owner, conversation, key, text, engine, capability, payload, fingerprint=None, *, retry_message=None):
     item = owned_conversation(db, owner, conversation, lock=True)
     if item.archived:
         raise HTTPException(409, "请先恢复这段对话")
@@ -338,8 +340,18 @@ def enqueue(db, owner, conversation, key, text, engine, capability, payload, fin
     for name in ("mastery_answer", "mastery_skip"):
         if payload.get(name):
             user_data[name] = payload[name]
-    append_message(db, str(conversation), uuid5(NAMESPACE_URL, str(key) + ":user"), "user",
-                   payload.get("study_choice_text", text), user_data, run=str(key))
+    if retry_message is None:
+        append_message(db, str(conversation), uuid5(NAMESPACE_URL, str(key) + ":user"), "user",
+                       payload.get("study_choice_text", text), user_data, run=str(key))
+    else:
+        # Keep the question's identity, creation time, position and links. The
+        # earlier attempt and its event history remain in the execution log.
+        changed = db.execute(update(messages).where(
+            messages.c.conversation_id == str(conversation), messages.c.role == "user",
+            messages.c.id == retry_message.id, messages.c.run_id == retry_message.run_id
+        ).values(run_id=str(key), data=user_data)).rowcount
+        if changed != 1:
+            raise HTTPException(409, "这条问题已经更新，请刷新对话。")
     add_event(db, str(key), "queued", {})
     changed = {"updated": stamp}
     if item.title == "新对话":

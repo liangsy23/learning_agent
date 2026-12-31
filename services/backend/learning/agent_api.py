@@ -2,7 +2,7 @@
 import asyncio
 import json
 from typing import Literal
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
@@ -163,6 +163,37 @@ def edit_conversation(key: UUID, body: ConversationEdit, user: Principal, db: Db
 
 @router.post("/conversations/{key}/turns", status_code=202)
 def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
+    return _submit_turn(key, body, user, db)
+
+
+@router.post("/runs/{key}/retry", status_code=202)
+def retry_failed_turn(key: UUID, user: Principal, db: Db):
+    from .chat_retry import latest, replay_safe
+    original = owned_run(db, user.id, key)
+    conversation = UUID(original.conversation_id)
+    owned_conversation(db, user.id, conversation, lock=True)
+    # A double tap, another device or a lost HTTP response must reuse this attempt.
+    token = uuid5(key, "alan.retry")
+    if db.scalar(select(runs.c.id).where(runs.c.id == str(token))):
+        prior = owned_run(db, user.id, token)
+        if prior.conversation_id != original.conversation_id or prior.payload.get("retry_of") != str(key):
+            raise HTTPException(409, "这条问题已更新。")
+        return run_view(prior, db)
+    last = latest(db, original.conversation_id)
+    if (not last or last.run_id != str(key) or last.role != "user" or not last.data.get("can_restore")
+            or not replay_safe(db, original)):
+        raise HTTPException(409, "对话已有变化，请核对原问题。")
+    # Re-authorize the original references through normal admission. Never
+    # reuse cached source text, an automatically chosen index or a client's draft.
+    saved = original.payload
+    fields = {k: saved[k] for k in ("source", "workspace_ref", "quoted_message_id", "note_id",
+              "help_level", "reasoning_effort", "material_scope", "knowledge_ids") if saved.get(k)}
+    fields["attachment_ids"] = [item["id"] for item in saved.get("attachments") or []]
+    body = TurnInput(id=token, text=original.text, config={"auto_route": False}, **fields)
+    return _submit_turn(conversation, body, user, db, retry_message=last)
+
+
+def _submit_turn(key, body, user, db, *, retry_message=None):
     owned_conversation(db, user.id, key, lock=True)
     request = body.model_dump(mode="json", exclude={"id"})
     # Preserve old request fingerprints when a pre-upgrade client retries.
@@ -479,7 +510,10 @@ def send_turn(key: UUID, body: TurnInput, user: Principal, db: Db):
     if body.capability == "chat" and not navigation and not change and not classroom_question and not body.config.get("speaking_practice"):
         if plot := line_explorer.plot(body.text, payload):
             payload["line_plot"] = plot
-    row, created = enqueue(db, user.id, key, body.id, body.text, body.engine, body.capability, payload, fingerprint)
+    if retry_message is not None:
+        payload["retry_of"] = retry_message.run_id
+    row, created = enqueue(db, user.id, key, body.id, body.text, body.engine, body.capability, payload, fingerprint,
+                           retry_message=retry_message)
     if created and payload.get("method_state"):
         workspace_methods.record(db, row)
     result = run_view(row, db)
