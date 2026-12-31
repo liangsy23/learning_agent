@@ -554,8 +554,14 @@ internal fun RecordingDetails(client: Client, capture: CaptureState, recordings:
     LaunchedEffect(capture.phase, storage, search) {
         if (capture.phase != CapturePhase.IDLE || storage || search) recordingList.scrollToItem(0)
     }
-    StudyDrawer(false,close,showClose=false) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    val live = capture.phase != CapturePhase.IDLE
+    ModalBottomSheet(
+        onDismissRequest = close,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color.White,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = CalmMuted.copy(alpha = .35f)) },
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).navigationBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (courseId == null) "课堂录音" else "课程录音", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 if (capture.phase == CapturePhase.IDLE && (visible.size > 1 || search)) CalmIcon("search","搜索课程或日期") {
@@ -570,7 +576,7 @@ internal fun RecordingDetails(client: Client, capture: CaptureState, recordings:
                 trailingIcon = { CalmIcon("close","清除并收起搜索") { query = ""; search = false } })
             if (player.notice.isNotEmpty()) Text(player.notice, color = CalmBlue, style = MaterialTheme.typography.bodySmall)
             if (associationError.isNotBlank()) Text(associationError, color = MaterialTheme.colorScheme.error)
-            LazyColumn(Modifier.fillMaxWidth().weight(1f), state = recordingList, contentPadding = PaddingValues(bottom = 20.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), state = recordingList, contentPadding = PaddingValues(bottom = if (live) 26.dp else 44.dp)) {
                 item {
                     if (capture.phase != CapturePhase.IDLE) {
                         RecordingButton(capture, detail = true) { microphoneNotice = it }
